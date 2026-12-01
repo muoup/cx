@@ -4,7 +4,7 @@ struct Token : @nocopy {
 
 enum union Slot : @nocopy {
     held :: Token,
-    vacant :: void
+    vacant
 };
 
 int main() {

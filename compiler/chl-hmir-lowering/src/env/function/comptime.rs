@@ -7,7 +7,7 @@ use chl_util::identifier::CHLIdent;
 use crate::{
     env::function::{
         memory::{Memory, Page},
-        scope::Scopes,
+        scope::{Bindings, Scopes},
     },
     value::place::{HMIRPageID, HMIRPlaceID},
 };
@@ -15,6 +15,7 @@ use crate::{
 #[derive(Debug, Default)]
 pub struct ComptimeContext {
     scopes: Scopes<ComptimeScope>,
+    pub(crate) runtime_captures: Rc<Bindings>,
     slots: FxHashMap<HMIRPlaceID, ComptimeSlot>,
     function: Option<HMIRDefID>,
     pub(crate) aggregate_result: Option<HMIRTypeID>,

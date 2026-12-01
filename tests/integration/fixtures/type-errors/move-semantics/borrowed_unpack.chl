@@ -4,7 +4,7 @@ struct Pair {
 };
 
 enum union MaybePair {
-    none :: void,
+    none,
     some :: Pair
 };
 

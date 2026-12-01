@@ -13,14 +13,14 @@ int main() {
     std::opt(int) integer = match (1) {
         0 => std::opt(int)::some(1),
         _ => .{
-            forward_yield();
+            forward_yield()!;
             yield std::opt(int)::some(1);
         }
     };
     std::opt(float) floating = match (1) {
         0 => std::opt(float)::some(1.0f),
         _ => .{
-            forward_yield();
+            forward_yield()!;
             yield std::opt(float)::some(1.0f);
         }
     };

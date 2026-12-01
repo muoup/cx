@@ -545,7 +545,7 @@ module.exports = grammar({
                 optional(seq(op($, "="), $.expression)),
             ),
 
-        union_variant: ($) => seq($.identifier, op($, "::"), $.type),
+        union_variant: ($) => seq($.identifier, optional(seq(op($, "::"), $.type))),
 
         declaration_specifier: ($) =>
             choice(

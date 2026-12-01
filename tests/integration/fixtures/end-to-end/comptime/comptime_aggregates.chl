@@ -13,7 +13,7 @@ struct Wrapper {
 };
 
 enum union Choice {
-    none :: void,
+    none,
     some :: Policy
 };
 

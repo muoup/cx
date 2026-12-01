@@ -599,7 +599,7 @@ fn execute(
             unreachable!("a function body returns or diagnoses fallthrough")
         }
     };
-    let value = comptime::converge(context, value, span)?;
+    let value = comptime::converge(context, value, span)?.with_escape(false);
     let env = context.env();
     if let Some(slot) = context.comptime().unconsumed(|ty| env.is_nodrop(ty)) {
         let place = slot

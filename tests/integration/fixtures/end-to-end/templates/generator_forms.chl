@@ -6,7 +6,7 @@ comptime type pair(comptime type A, comptime type B) {
     return struct { A first; B second; };
 }
 
-comptime type maybe(comptime type T) => enum union { nothing :: void, just :: T };
+comptime type maybe(comptime type T) => enum union { nothing, just :: T };
 
 comptime type ptr(comptime type T) => T*;
 

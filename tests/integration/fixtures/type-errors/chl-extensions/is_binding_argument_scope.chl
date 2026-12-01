@@ -1,6 +1,6 @@
 enum union Output {
     integer :: int,
-    error   :: void
+    error
 };
 
 void show(bool matched) {}

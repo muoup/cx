@@ -1,0 +1,8 @@
+comptime ^int leave() => emit return 7;
+
+comptime ^int wrapped() => emit .{
+    int value = leave()!;
+    yield value;
+};
+
+int main() => wrapped();

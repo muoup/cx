@@ -1,4 +1,4 @@
-enum union Choice { none :: void, some :: int };
+enum union Choice { none, some :: int };
 int main() {
     Choice c = Choice::some(1);
     match (c) {

@@ -1,0 +1,33 @@
+/* CHL-STDOUT: 42 22 42 */
+
+#include <stdio.h>
+
+comptime type Callback = fn(^int, ^int) -> ^int;
+enum union Choice { none, some :: Callback };
+struct Result { int value; };
+
+int sum(int lhs, int rhs) => lhs + rhs;
+comptime Choice add = Choice::some(sum);
+comptime Choice subtract = Choice::none();
+
+struct Result run(comptime Choice choice, int& lhs, int rhs) {
+    return comptime match (choice) {
+        some(auto& apply) => emit .{
+            lhs = apply(emit lhs, emit rhs);
+            yield { .value = lhs };
+        },
+        none() => emit { .value = lhs - rhs },
+    };
+}
+
+int main() {
+    int lhs = 32;
+    int sum = run(add, lhs, 10).value;
+    int other = 32;
+    int values[2] = comptime match (1) {
+        1 => emit { sum, lhs },
+        _ => emit { 0, 0 },
+    };
+    printf("%d %d %d\n", values[0], run(subtract, other, 10).value, values[1]);
+    return 0;
+}

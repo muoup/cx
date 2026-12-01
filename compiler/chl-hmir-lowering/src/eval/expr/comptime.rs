@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use chl_hmir::{
     HMIRBodyContext, HMIRUnitID,
     body::HMIRLocalID,
@@ -14,9 +16,12 @@ use crate::{
     emit,
     env::function::{ComptimeContext, FnContext, LocalLoweringContext},
     eval::{
-        EvalResult, coerce, deduce, eval_expected,
+        EvalResult,
+        binding::UnboundLocal,
+        coerce, deduce, eval_expected,
         flow::{EvalExit, Evaluation, StopReason},
         name::type_value,
+        staged,
     },
     log::hmir_error,
     value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmediate},
@@ -31,7 +36,40 @@ pub(crate) fn freeze(
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let span = body.expr(expr).span();
     frozen(context, span, |child| {
-        evaluate(child, body, expr, expected, span)
+        evaluate(child, body, expr, expected, false, span)
+    })
+}
+
+pub(crate) fn explicit(
+    context: &mut LocalLoweringContext,
+    body: &HMIRBodyContext,
+    expr: HMIRExprID,
+    span: &TokenRange,
+    expected: Option<HMIRTypeID>,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    if context.is_comptime() {
+        return eval_expected(context, body, expr, expected);
+    }
+    let span = span.clone();
+    let annotate = move |result: EvalResult<Evaluation<HMIRValue>>| {
+        result.map_err(|exit| match exit {
+            EvalExit::Diagnostic(error) if error.message_as::<UnboundLocal>().is_some() => {
+                EvalExit::Diagnostic(
+                    error.with_note("while evaluating this comptime expression", Some(&span)),
+                )
+            }
+            exit => exit,
+        })
+    };
+    let inner_span = body.expr(expr).span();
+    let result = frozen(context, inner_span, |child| {
+        evaluate(child, body, expr, expected, true, inner_span)
+    });
+    Ok(match annotate(result)? {
+        Evaluation::Incomplete(pending) => {
+            Evaluation::Incomplete(pending.settle(move |_, _, result| annotate(result)))
+        }
+        value => value,
     })
 }
 
@@ -61,8 +99,12 @@ pub(crate) fn child<'a, 'global, 'hmir>(
 ) -> LocalLoweringContext<'a, 'global, 'hmir> {
     let inputs = inputs(context);
     let evaluation = context.evaluation();
-    let comptime = FnContext::Comptime(ComptimeContext::new());
-    let mut child = context.child(None, comptime, Some(evaluation));
+    let mut comptime = ComptimeContext::new();
+    comptime.runtime_captures = match context.context() {
+        FnContext::Runtime(_) => Rc::new(context.visible_locals()),
+        FnContext::Comptime(parent) => Rc::clone(&parent.runtime_captures),
+    };
+    let mut child = context.child(None, FnContext::Comptime(comptime), Some(evaluation));
     for (local, value) in inputs {
         emit::storage::bind_local(&mut child, local, value);
     }
@@ -74,6 +116,7 @@ fn evaluate(
     body: &HMIRBodyContext,
     expr: HMIRExprID,
     expected: Option<HMIRTypeID>,
+    preserve_code: bool,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let value = eval_expected(context, body, expr, expected)?;
@@ -90,6 +133,11 @@ fn evaluate(
     };
     let span = span.clone();
     value.and_then(context, body, move |context, _, value| {
+        let expected = expected.filter(|&target| {
+            !preserve_code
+                || !staged::is_code(context, value.ty())
+                || staged::is_code(context, target)
+        });
         let value = match expected {
             Some(expected) => coerce::implicit::standard(context, value, expected, &span)?,
             None => coerce::promotion::std_rvalue(context, value, &span)?,
@@ -114,13 +162,14 @@ pub(crate) fn converge(
         false => value,
     };
     let ty = value.ty();
+    let allows_escape = value.allows_escape();
     match value.take_kind() {
         HMIRValueKind::Application(application) => {
             let application = application.try_map(|operand| converge(context, operand, span))?;
-            return Ok(value::application(ty, application));
+            return Ok(value::application(ty, application).with_escape(allows_escape));
         }
         kind @ (HMIRValueKind::Immediate(_) | HMIRValueKind::Quote(_)) => {
-            return Ok(HMIRValue::new(ty, kind));
+            return Ok(HMIRValue::new(ty, kind).with_escape(allows_escape));
         }
         _ => {}
     }

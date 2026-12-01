@@ -1,7 +1,7 @@
 #include <stdio.h>
 
 struct Pair { int left; int right; };
-enum union Entry { none :: void, pair :: Pair };
+enum union Entry { none, pair :: Pair };
 enum union Referenced { slot :: int& };
 
 int effects = 0;

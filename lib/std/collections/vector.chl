@@ -48,7 +48,7 @@ void vector::drop_with(vector(_: T, .A = _: A) this, comptime fn destructor(^T) 
         move value |> destructor();
     }
 
-    release(T, A, this.data, this.capacity);
+    std::allocation::from_raw(A, this.data, this.length * sizeof(T)) |> std::deallocate();
     @leak(this);
 }
 

@@ -65,6 +65,7 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
                 key.types.push(*field.ty());
                 key.names.push(field.name().map(|name| name.as_string()));
                 key.scalars.push(field.bit_width().map_or(0, |width| width as u64 + 1));
+                key.scalars.push(field.has_payload() as u64);
             }
         }
         HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => key.types.push(*element),

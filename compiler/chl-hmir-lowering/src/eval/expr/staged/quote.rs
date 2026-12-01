@@ -10,7 +10,7 @@ use chl_log::{
 };
 use chl_tokens::TokenRange;
 
-use super::{Shape, captures, materialize, shape, signature};
+use super::{Shape, captures, shape, signature};
 use crate::{
     emit,
     env::function::{
@@ -117,19 +117,16 @@ fn resolve(
     expected: HMIRTypeID,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let (Shape { params, result }, insert) = match shape(context.env(), expected) {
-        Some(shape) => (shape, false),
+    let Shape { params, result } = match shape(context.env(), expected) {
+        Some(shape) => shape,
         None if !code.params().is_empty() => {
             let conversion = ("a staged closure".into(), types::name(context.env(), expected));
             return Err(hmir_error(span, &typecheck::INVALID_CONVERSION, conversion).into());
         }
-        None => (
-            Shape {
-                params: Vec::new(),
-                result: expected,
-            },
-            true,
-        ),
+        None => Shape {
+            params: Vec::new(),
+            result: expected,
+        },
     };
     if params.len() != code.params().len() {
         let count = (
@@ -155,11 +152,7 @@ fn resolve(
         }
     }
     let ty = signature(context, params, result, span);
-    let value = HMIRValue::new(ty, code.into_kind());
-    match insert {
-        true => materialize(context, value, span),
-        false => Ok(Evaluation::Ready(value)),
-    }
+    Ok(Evaluation::Ready(HMIRValue::new(ty, code.into_kind())))
 }
 
 pub(crate) fn declared(
@@ -218,11 +211,9 @@ pub(super) fn expand<V: Clone + Into<HMIRValue>>(
         .iter()
         .map(|(&local, value)| (local, value.clone().into()))
         .collect();
-    let allows_escape = context.expectations().allows_escape();
     match context.context_mut() {
         FnContext::Runtime(runtime) => {
-            let sealed = !runtime.quoting() && !allows_escape;
-            let scope = RuntimeScope::new(false).quoted(body.id(), sealed);
+            let scope = RuntimeScope::new(false).quoted(body.id());
             runtime.scopes_mut().push(scope, None, bindings);
         }
         FnContext::Comptime(comptime) => {

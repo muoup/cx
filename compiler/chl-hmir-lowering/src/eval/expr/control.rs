@@ -26,7 +26,7 @@ use crate::{
     eval::{
         EvalResult,
         binding::eval_scoped,
-        coerce, eval, eval_expected,
+        coerce, eval, eval_expected, staged,
         flow::{self, ComptimeStop, Evaluation},
         storage,
         types::{self, alike},
@@ -64,6 +64,10 @@ pub(crate) fn eval_control(
             let expectations = context.expectations().allowing_escape();
             flow::scoped(context, expectations, |context| {
                 eval_expected(context, body, *operand, expected)
+            })?
+            .map(context, |context, value| {
+                let allowed = staged::is_code(context, value.ty());
+                Ok(value.with_escape(allowed))
             })
         }
         HMIRControlOp::Unreachable => todo!("HMIRControlOp::Unreachable"),

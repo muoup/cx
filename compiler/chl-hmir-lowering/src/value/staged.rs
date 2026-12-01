@@ -4,12 +4,31 @@ use std::{
 };
 
 use chl_hmir::{HMIRUnitID, body::HMIRLocalID, expr::HMIRExprID};
+use chl_tokens::TokenRange;
 use rustc_hash::FxHashMap;
 
 use crate::value::{
     HMIRValue, HMIRValueKind,
     immediate::{HMIRImmValue, HMIRImmediate},
 };
+
+#[derive(Debug, Default)]
+pub(crate) enum EscapeEffect {
+    #[default]
+    Closed,
+    MayEscape { jump: &'static str, span: TokenRange },
+}
+
+impl EscapeEffect {
+    pub(crate) fn include(&mut self, jump: &'static str, span: &TokenRange) {
+        if matches!(self, Self::Closed) {
+            *self = Self::MayEscape {
+                jump,
+                span: span.clone(),
+            };
+        }
+    }
+}
 
 #[derive(Debug)]
 pub(crate) struct Quote<V = HMIRValue> {

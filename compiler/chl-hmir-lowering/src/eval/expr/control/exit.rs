@@ -22,7 +22,7 @@ use crate::{
         call::contract,
         coerce, deduce, eval_expected, eval_type,
         flow::{self, ComptimeStop, EvalExit, Evaluation},
-        types,
+        staged, types,
     },
     log::hmir_error,
     value::{self, HMIRValue},
@@ -37,10 +37,17 @@ pub(super) fn eval_return(
     if deferred(context) {
         return Err(hmir_error(span, &typecheck::DEFER_JUMP, "return".into()).into());
     }
+    check_jump(context, 0, span, "return")?;
     if context.is_unevaluated() {
+        if context.runtime().checking_splices()
+            && let (Some(value), Some(ty)) = (value, context.return_type())
+        {
+            let value =
+                eval_return_operand(context, body, value)?.complete(context, body, Some(ty))?;
+            coerce::implicit::standard(context, value, ty, span)?;
+        }
         return flow::diverged();
     }
-    contained(context, 0, span, "return")?;
     let value = value.map(|value| eval_return_operand(context, body, value)).transpose()?;
     return_value(context, body, value, true, span)
 }
@@ -73,10 +80,13 @@ pub(super) fn eval_yield(
         FnContext::Comptime(comptime) => comptime.yield_target(),
     };
     let Some(expected) = target else {
+        staged::record_escape(context, 0, "yield", span);
         return untargeted(context, span, "yield", "a yielding expression");
     };
     let value = match value {
-        Some(value) => match eval_expected(context, body, value, expected)? {
+        Some(value) => match eval_expected(context, body, value, expected)?
+            .try_complete(context, body, expected)?
+        {
             Evaluation::Incomplete(pending) => Evaluation::Incomplete(pending.yielding()),
             value => value,
         },
@@ -92,10 +102,13 @@ pub(super) fn eval_yield(
             .runtime()
             .yield_target(origin)
             .expect("yield has a target");
+        staged::record_escape(context, depth, "yield", &span);
         defer::leave(context, depth + 1, &span)?;
         let runtime = context.runtime_mut();
         runtime.yield_value(depth, value);
-        runtime.set_emission(Emission::Suppressed);
+        if !runtime.checking_splices() {
+            runtime.set_emission(Emission::Suppressed);
+        }
         flow::diverged()
     })
 }
@@ -113,28 +126,33 @@ pub(super) fn eval_loop_exit(
         true => scope.exit().map(Exit::break_block),
         false => scope.exit().and_then(Exit::continue_block),
     });
+    let jump = if breaks { "break" } else { "continue" };
     let Some((depth, target)) = exit else {
+        staged::record_escape(context, 0, jump, span);
         return match breaks {
             true => untargeted(context, span, "break", "a loop or switch"),
             false => untargeted(context, span, "continue", "a loop"),
         };
     };
-    contained(context, depth, span, if breaks { "break" } else { "continue" })?;
+    check_jump(context, depth, span, jump)?;
+    if context.is_unevaluated() {
+        return flow::diverged();
+    }
     defer::leave(context, depth, span)?;
     emit::runtime::flow::jump(context, target, span);
     flow::diverged()
 }
 
-// A jump to the scope at 'depth' may not leave a quote that was spliced without '!'
-pub(super) fn contained(
-    context: &LocalLoweringContext,
+pub(super) fn check_jump(
+    context: &mut LocalLoweringContext,
     depth: usize,
     span: &TokenRange,
-    jump: &str,
+    jump: &'static str,
 ) -> CHLResult<()> {
     match context.context() {
-        FnContext::Runtime(runtime) if !context.is_unevaluated() && runtime.sealed_past(depth) => {
-            Err(hmir_error(span, &typecheck::ESCAPING_SPLICE, jump.into()))
+        FnContext::Runtime(_) => {
+            staged::record_escape(context, depth, jump, span);
+            Ok(())
         }
         FnContext::Comptime(comptime) if comptime.quoting() => {
             Err(hmir_error(span, &catalogue::mir::COMPTIME_CONTROL_ESCAPE, ()))

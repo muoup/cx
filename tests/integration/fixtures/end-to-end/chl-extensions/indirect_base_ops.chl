@@ -14,7 +14,7 @@ struct Point {
 };
 
 enum union MaybePoint {
-    none :: void,
+    none,
     some :: Point
 };
 

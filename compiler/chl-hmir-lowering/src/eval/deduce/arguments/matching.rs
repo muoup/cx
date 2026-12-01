@@ -296,7 +296,9 @@ fn structure(
                 || ty.semantics().unsafe_move != actual_semantics.unsafe_move
                 || fields.len() != actual_fields.len()
                 || fields.iter().zip(actual_fields).any(|(pattern, actual)| {
-                    pattern.name() != actual.name() || pattern.bit_width() != actual.bit_width()
+                    pattern.name() != actual.name()
+                        || pattern.bit_width() != actual.bit_width()
+                        || pattern.has_payload() != actual.has_payload()
                 })
             {
                 return Ok(());

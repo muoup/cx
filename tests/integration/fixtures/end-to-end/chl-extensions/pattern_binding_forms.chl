@@ -9,11 +9,11 @@
 
 enum color { RED, GREEN, BLUE };
 
-enum union shape { circle :: int, square :: int, empty :: void };
+enum union shape { circle :: int, square :: int, empty };
 
 struct Point { int x; int y; };
 
-enum union Maybe { none :: void, some :: Point };
+enum union Maybe { none, some :: Point };
 
 int fetched = 0;
 int touched = 0;

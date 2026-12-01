@@ -1,7 +1,9 @@
 mod captures;
+mod escape;
 mod quote;
 
 pub(crate) use captures::references;
+pub(crate) use escape::{materialize, record as record_escape};
 pub(crate) use quote::{closure, declared, eval_quote, synthesize};
 
 use chl_hmir::{
@@ -301,7 +303,7 @@ pub(crate) fn apply(
     }
 }
 
-pub(crate) fn materialize(
+fn expand(
     context: &mut LocalLoweringContext,
     code: HMIRValue,
     span: &TokenRange,
@@ -328,6 +330,7 @@ pub(crate) fn materialize(
                 (code, Vec::new())
             }
             HMIRValueKind::Immediate(HMIRImmValue::Opaque) if context.is_runtime() => {
+                record_escape(context, 0, "unknown staged code", span);
                 return opaque(context, result)
             }
             HMIRValueKind::Immediate(HMIRImmValue::Opaque) => {

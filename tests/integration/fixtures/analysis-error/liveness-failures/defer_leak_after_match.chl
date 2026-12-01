@@ -1,5 +1,5 @@
 enum union Command : @nodrop {
-    list :: void,
+    list,
     number :: int,
 };
 

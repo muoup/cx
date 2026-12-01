@@ -20,7 +20,7 @@ comptime type raw_allocation = struct : @nodrop {
 };
 
 comptime type fn_alloc = fn(^usize) -> ^std::opt(raw_allocation);
-comptime type fn_resize = fn(^raw_allocation, ^usize) -> ^std::opt(raw_allocation);
+comptime type fn_resize = fn(^raw_allocation, ^usize) -> ^raw_allocation;
 comptime type fn_free = fn(^raw_allocation) -> ^void;
 
 comptime type allocator = struct : @comptime {
@@ -57,7 +57,7 @@ auto allocate(comptime allocator A, usize size) -> allocation(A)
     => try_allocate(A, size) |> std::opt::expect("Allocation failed");
 
 void deallocate(allocation(_: A) block) {
-    if (block.size != 0) A.deallocate((raw_allocation) move block);
+    if (block.size != 0) A.deallocate(emit (raw_allocation) move block);
 }
 
 bool try_resize(allocation(_: A)& block, usize size) {
@@ -70,16 +70,26 @@ bool try_resize(allocation(_: A)& block, usize size) {
         return true;
     }
 
-    comptime match (A.realloc) {
-        some(auto& realloc) => realloc(block),
-        none() => .{
-            auto new_buffer = A.allocate(size);
+    return comptime match (A.realloc) {
+        some(auto& realloc) => emit .{
+            auto raw = @adopt((raw_allocation&) block);
+            raw_allocation new_alloc = realloc(emit move raw, emit size);
+            
+            if (new_alloc.size == size) return false;
+            std::swap((raw_allocation&) block, new_alloc);
+            @leak(new_alloc);
+            yield true;
+        },
+        none() => emit .{
+            auto new_buffer = A.allocate(emit size)
+                |> std::opt::unwrap_or(emit .{ return false; })!;
+
             memcpy(new_buffer.data, block.data, size);
             std::swap(block, new_buffer);
             new_buffer |> deallocate();
-            return true;
+            yield false;
         },
-    }
+    }!;
 }
 
 void resize(allocation(_: A)& block, usize size) {
@@ -123,11 +133,13 @@ void heap_free(raw_allocation data) {
     @leak(data);
 }
 
-auto heap_realloc(raw_allocation alloc, usize new_size) -> std::opt(raw_allocation) {
-    defer @leak(alloc);
+auto heap_realloc(raw_allocation alloc, usize new_size) -> raw_allocation {
     void* data = realloc(alloc.data, new_size);
-    
-    return std::opt::if_then(emit data != NULL, emit (raw_allocation) { .data = realloc(alloc.data, new_size), .size = new_size });
+
+    if (data == NULL) return move alloc;
+
+    @leak(alloc);
+    return { .data = data, .size = new_size };
 }
 
 auto aligned_heap_allocate(comptime usize alignment, usize size) -> std::opt(raw_allocation) {

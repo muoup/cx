@@ -104,7 +104,7 @@ pub(super) fn eval_label_address(
     )))
 }
 
-fn jumpable(context: &LocalLoweringContext, span: &TokenRange) -> CHLResult<()> {
+fn jumpable(context: &mut LocalLoweringContext, span: &TokenRange) -> CHLResult<()> {
     match context.context() {
         FnContext::Comptime(_) => Err(hmir_error(
             span,
@@ -114,7 +114,7 @@ fn jumpable(context: &LocalLoweringContext, span: &TokenRange) -> CHLResult<()> 
         FnContext::Runtime(runtime) if runtime.deferred() => {
             Err(hmir_error(span, &typecheck::DEFER_JUMP, "jump".into()))
         }
-        FnContext::Runtime(_) => super::exit::contained(context, 0, span, "goto"),
+        FnContext::Runtime(_) => super::exit::check_jump(context, 0, span, "goto"),
     }
 }
 

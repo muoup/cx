@@ -30,7 +30,7 @@ union Number {
 };
 
 enum union Shape {
-    empty :: void,
+    empty,
     square :: int,
     pair :: Holder
 };

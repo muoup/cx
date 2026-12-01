@@ -30,7 +30,7 @@ struct Borrowed {
 
 enum union Result : @nodrop {
     some :: Resource,
-    none :: void
+    none
 };
 
 int main() {

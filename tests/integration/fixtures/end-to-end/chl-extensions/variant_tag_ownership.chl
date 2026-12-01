@@ -14,12 +14,12 @@ struct Resource : @nodrop {
 
 enum union Slot : @nocopy {
     held :: Token,
-    vacant :: void
+    vacant
 };
 
 enum union Holder : @nodrop {
     some :: Resource,
-    none :: void
+    none
 };
 
 bool check(Slot& slot) {

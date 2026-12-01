@@ -1,4 +1,4 @@
-comptime type opt(comptime type T) => enum union { none :: void, some :: T };
+comptime type opt(comptime type T) => enum union { none, some :: T };
 comptime ^opt(U) map(comptime type T = _, comptime type U = _, ^opt(T) self, fn func(T) -> U)
     => emit match (move self) {
         some(auto value) => yield _::some(func(move value)),

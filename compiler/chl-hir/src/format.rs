@@ -628,11 +628,9 @@ impl Display for HIRTypeKind {
             } => {
                 let variants_str = variants
                     .iter()
-                    .map(|field| match field {
-                        HIRField::Standard { name, ty } => {
-                            format!("{name}: {ty}")
-                        }
-                        HIRField::Bitfield { .. } => "<invalid bitfield variant>".to_string(),
+                    .map(|variant| match &variant.payload {
+                        Some(ty) => format!("{} :: {ty}", variant.name),
+                        None => variant.name.to_string(),
                     })
                     .collect::<Vec<_>>()
                     .join(", ");

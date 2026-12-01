@@ -5,7 +5,7 @@ comptime type wrapper(comptime type T) =>
 
 enum union node {
     link :: wrapper(node),
-    end :: void
+    end
 };
 
 void consume(wrapper(node) value) {}

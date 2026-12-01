@@ -24,7 +24,7 @@ use crate::{
         },
         coerce, eval, eval_comptime, eval_expected,
         flow::{self, Evaluation},
-        storage, types,
+        staged, storage, types,
     },
     log::hmir_error,
     value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
@@ -339,6 +339,7 @@ fn arm_value(
             .is_some_and(|declared| context.runtime().declared_places() == declared);
         if let Some(expected) = expected
             && context.env().is_array(expected)
+            && !(context.is_comptime() && staged::is_code(context, value.ty()))
         {
             return coerce::implicit::standard(context, value, expected, &span);
         }

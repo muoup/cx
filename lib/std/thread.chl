@@ -79,5 +79,5 @@ std::opt(ret_arg) thread::join(thread(_: call_arg, _: ret_arg, .A = _: A) self) 
     std::force_initialize(emit var, emit (ret_arg*) ret_value);
     std::allocation::from_raw(A, ret_value, sizeof(ret_arg)) |> std::deallocate();
 
-    return move var;
+    return _::some(move var);
 }

@@ -1,4 +1,4 @@
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::RefCell;
 
 use chl_hmir::{
@@ -26,7 +26,7 @@ pub(super) fn collect(
     let mut walk = Locals {
         body,
         seen: FxHashSet::default(),
-        references: FxHashSet::default(),
+        references: FxHashMap::default(),
         bound: FxHashSet::default(),
     };
     for local in params {
@@ -34,23 +34,31 @@ pub(super) fn collect(
     }
     walk.visit(root);
     let mut captures = Bindings::default();
-    for local in walk.references.difference(&walk.bound) {
-        let value = context.get_local(local).cloned().ok_or_else(|| {
-            binding::unbound(
-                context,
-                *local,
-                body.local(*local).span(),
-                "this captured binding".into(),
-            )
-        })?;
-        let value = match context.context() {
-            FnContext::Runtime(_) => value,
-            FnContext::Comptime(_) => {
-                let span = body.local(*local).span();
+    for (local, use_site) in walk
+        .references
+        .iter()
+        .filter(|(local, _)| !walk.bound.contains(local))
+    {
+        let span = body.expr(*use_site).span();
+        let value = match (context.get_local(local).cloned(), context.context()) {
+            (Some(value), FnContext::Runtime(_)) => Ok(value),
+            (Some(value), FnContext::Comptime(_)) => {
                 let value = coerce::promotion::std_rvalue(context, value, span)?;
-                comptime::converge(context, value, span)?
+                Ok(comptime::converge(context, value, span)?)
             }
-        };
+            (None, FnContext::Comptime(comptime)) => Ok(comptime
+                .runtime_captures
+                .get(local)
+                .cloned()
+                .expect("Could not find local")),
+            (None, FnContext::Runtime(_)) => {
+                Err(
+                    binding::unbound(context, *local, span, "this captured binding".into())
+                        .with_note("binding declared here", Some(body.local(*local).span())),
+                )
+            }
+        }?;
+
         captures.insert(*local, value);
     }
     Ok(captures)
@@ -60,17 +68,17 @@ pub(crate) fn references(body: &HMIRBodyContext, root: HMIRExprID) -> FxHashSet<
     let mut walk = Locals {
         body,
         seen: FxHashSet::default(),
-        references: FxHashSet::default(),
+        references: FxHashMap::default(),
         bound: FxHashSet::default(),
     };
     walk.visit(root);
-    walk.references
+    walk.references.into_keys().collect()
 }
 
 struct Locals<'a> {
     body: &'a HMIRBodyContext,
     seen: FxHashSet<HMIRExprID>,
-    references: FxHashSet<HMIRLocalID>,
+    references: FxHashMap<HMIRLocalID, HMIRExprID>,
     bound: FxHashSet<HMIRLocalID>,
 }
 
@@ -103,7 +111,7 @@ impl Locals<'_> {
         let mut children = Vec::new();
         match self.body.expr(expr).kind() {
             HMIRExprKind::Local(local) => {
-                self.references.insert(*local);
+                self.references.entry(*local).or_insert(expr);
             }
             HMIRExprKind::Type(ty) => {
                 let _: Result<_, ()> = ty.map(
@@ -209,9 +217,7 @@ impl Locals<'_> {
                 | HMIROp::Dereference(operand) => children.push(*operand),
                 HMIROp::Coerce { value, target, .. }
                 | HMIROp::EnumMember { value, target }
-                | HMIROp::Assign { value, target, .. } => {
-                    children.extend([*value, *target])
-                }
+                | HMIROp::Assign { value, target, .. } => children.extend([*value, *target]),
                 HMIROp::Control(control) => match control {
                     HMIRControlOp::Return(value) | HMIRControlOp::Yield(value) => {
                         children.extend(value)

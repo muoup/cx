@@ -10,7 +10,7 @@ comptime ^void with_break(^unreachable stop) {
     return emit .{
         while (1) {
             printf("break body\n");
-            stop;
+            stop!;
         }
         printf("break complete\n");
     };
@@ -22,7 +22,7 @@ comptime ^void with_continue(^void next) {
         while (iteration < 2) {
             iteration += 1;
             printf("continue %d\n", iteration);
-            next;
+            next!;
         }
         printf("continue complete\n");
     };

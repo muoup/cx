@@ -17,7 +17,24 @@ std::opt(int) tried(std::opt(int) value) {
     return std::opt(int)::some(inner);
 }
 
+int selected_escape(comptime int select_escape, int input) {
+    return comptime match (select_escape) {
+        1 => emit .{ if (input) return 7; yield 3; },
+        _ => emit input,
+    }!;
+}
+
+int selected_closed(int input) {
+    return comptime match (0) {
+        1 => emit return 7,
+        _ => emit input,
+    };
+}
+
 int main() {
+    if (selected_escape(1, 1) != 7 || selected_escape(1, 0) != 3
+        || selected_escape(0, 4) != 4 || selected_closed(4) != 4) return 1;
+
     match (tried(std::opt(int)::none())) {
         some(auto value) => printf("tried some %d\n", value),
         none() => printf("tried none\n"),

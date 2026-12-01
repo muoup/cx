@@ -150,6 +150,7 @@ impl<V> HMIRApplication<V> {
 pub struct HMIRValue {
     ty: HMIRTypeID,
     kind: HMIRValueKind,
+    allow_escape: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -173,6 +174,7 @@ impl HMIRValue {
         Self {
             ty,
             kind: kind.into(),
+            allow_escape: false,
         }
     }
 
@@ -183,6 +185,15 @@ impl HMIRValue {
 
     pub fn ty(&self) -> HMIRTypeID {
         self.ty
+    }
+
+    pub(crate) fn with_escape(mut self, allowed: bool) -> Self {
+        self.allow_escape = allowed;
+        self
+    }
+
+    pub(crate) fn allows_escape(&self) -> bool {
+        self.allow_escape
     }
 
     pub fn kind(&self) -> &HMIRValueKind {

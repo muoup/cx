@@ -26,6 +26,11 @@ impl Expectations {
         self
     }
 
+    pub(crate) fn without_escape(mut self) -> Self {
+        self.escaping = false;
+        self
+    }
+
     pub fn allows_escape(self) -> bool {
         self.escaping
     }

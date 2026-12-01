@@ -3,7 +3,7 @@ struct Resource : @nocopy {
 };
 
 enum union Choice : @nocopy {
-    none :: void,
+    none,
     some :: Resource
 };
 

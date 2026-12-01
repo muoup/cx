@@ -15,8 +15,8 @@ use chl_hir::ast::{
     global_var::{HIREnumDefinition, HIREnumVariant, HIRGlobalVariable},
     modifiers::LinkageMode,
     types::{
-        HIRAggregateAttributes, HIRField, HIRMoveSemantics, HIRTagKind, HIRType, HIRTypeKind,
-        HIRTypeLookup, ANONYMOUS_MEMBER_PREFIX,
+        HIRAggregateAttributes, HIRField, HIRMoveSemantics, HIRTagKind, HIRTaggedVariant,
+        HIRType, HIRTypeKind, HIRTypeLookup, ANONYMOUS_MEMBER_PREFIX,
     },
     HIRStmt,
 };
@@ -360,9 +360,10 @@ fn parse_enum_variants(data: &mut ParserData) -> CHLResult<Vec<HIREnumVariant>> 
     Ok(variants)
 }
 
-fn parse_tagged_variants(data: &mut ParserData, scope: TagScope) -> CHLResult<Vec<HIRField>> {
+fn parse_tagged_variants(data: &mut ParserData, scope: TagScope) -> CHLResult<Vec<HIRTaggedVariant>> {
     let mut variants = Vec::new();
     while !try_next!(data.tokens, punctuator!(CloseBrace)) {
+        let start = data.tokens.index;
         let Some(name) = try_parse_simple_identifier(&mut data.tokens) else {
             return parse_point_error(
                 &data.tokens,
@@ -370,18 +371,23 @@ fn parse_tagged_variants(data: &mut ParserData, scope: TagScope) -> CHLResult<Ve
                 ("a tagged union variant name".into(), None),
             );
         };
-        assert_token_matches!(data.tokens, operator!(ScopeRes), "'::'");
-        let (None, ty, _) = parse_typed_declarator(data, scope)? else {
-            return parse_point_error(
-                &data.tokens,
-                &EXPECTED_SYNTAX,
-                (
-                    "an unnamed type".into(),
-                    Some("for tagged union variant".into()),
-                ),
-            );
+        let payload = if try_next!(data.tokens, operator!(ScopeRes)) {
+            let (None, ty, _) = parse_typed_declarator(data, scope)? else {
+                return parse_point_error(
+                    &data.tokens,
+                    &EXPECTED_SYNTAX,
+                    (
+                        "an unnamed type".into(),
+                        Some("for tagged union variant".into()),
+                    ),
+                );
+            };
+            Some(ty)
+        } else {
+            None
         };
-        variants.push(HIRField::standard(name.to_string(), ty));
+        let range = data.token_range(start, data.tokens.index);
+        variants.push(HIRTaggedVariant { name, payload, range });
         if !try_next!(data.tokens, operator!(Comma)) {
             assert_token_matches!(data.tokens, punctuator!(CloseBrace), "'}'");
             break;

@@ -140,6 +140,10 @@ fn write_fields<T>(
     write!(f, "{keyword} {{")?;
     for (index, field) in fields.iter().enumerate() {
         f.write_str(if index == 0 { " " } else { ", " })?;
+        if !field.has_payload() {
+            write!(f, "{}", field.name().expect("a tagged variant has a name"))?;
+            continue;
+        }
         match field.name() {
             Some(name) => write!(f, "{name}: ")?,
             None => f.write_str("_: ")?,

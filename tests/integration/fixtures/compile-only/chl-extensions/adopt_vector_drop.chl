@@ -1,4 +1,4 @@
-import std::collections::vector;
+import std::collections::vector as std;
 
 struct Resource : @nodrop {
     int data;
@@ -9,12 +9,12 @@ void destroy(Resource value) {
 }
 
 int main() {
-    std::collections::vector::vector(Resource) values = std::collections::vector::vector::new(Resource);
+    std::vector(Resource) values = std::vector::new(Resource);
     Resource value = (Resource) {
         .data = 11
     };
 
-    values |> std::collections::vector::vector::push(move value);
-    move values |> std::collections::vector::vector::drop_with(destroy);
+    values |> std::vector::push(move value);
+    move values |> std::vector::drop_with(destroy);
     return 0;
 }

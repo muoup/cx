@@ -13,12 +13,12 @@ import std::optional;
 enum union Shape {
     circle :: int,
     square :: double,
-    empty :: void
+    empty
 };
 
 typedef Shape Figure;
 
-comptime type maybe(comptime type T) => enum union { nothing :: void, just :: T };
+comptime type maybe(comptime type T) => enum union { nothing, just :: T };
 comptime type some(type T) = T;
 typedef maybe(int) IntMaybe;
 typedef std::optional::opt(int) OptInt;

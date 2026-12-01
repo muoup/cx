@@ -60,7 +60,7 @@ define_errors! {
         message.push_str("; add the missing arms or a catch-all binding such as '_ => ...'");
         message
     };
-    MATCH_PAYLOAD_BINDING: (String, String) = "T0034" => |(variant, owner)| format!("variant '{variant}' of tagged union '{owner}' has a non-void type, but no inner name was provided in the pattern");
+    MATCH_PAYLOAD_BINDING: (String, String) = "T0034" => |(variant, owner)| format!("variant '{variant}' of tagged union '{owner}' requires a payload pattern");
     INVALID_PATTERN: () = "T0035" => |()| "pattern does not fit the matched value".into();
     MISSING_YIELD: String = "T0036" => |subject| format!("{subject} must yield a value on every path");
     MIXED_YIELDS: (Option<String>, Option<String>) = "T0037" => |(expected, found)| {

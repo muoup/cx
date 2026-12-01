@@ -3,7 +3,7 @@ struct Resource : @nodrop {
 };
 
 enum union MaybeResource : @nodrop {
-    none :: void,
+    none,
     some :: Resource
 };
 

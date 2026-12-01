@@ -3,7 +3,7 @@ struct Leaf : @nodrop {
 };
 
 enum union Outer : @nodrop {
-    none :: void,
+    none,
     leaf :: Leaf
 };
 

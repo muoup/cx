@@ -30,6 +30,7 @@ pub struct HMIRFieldDef<T> {
     name: Option<CHLIdent>,
     ty: T,
     bit_width: Option<usize>,
+    has_payload: bool,
 }
 
 // Where a bitfield sits within the storage unit its reference addresses, in bits
@@ -88,11 +89,25 @@ impl<T> HMIRFieldDef<T> {
             name,
             ty,
             bit_width,
+            has_payload: true,
         }
     }
 
     pub fn name(&self) -> Option<&CHLIdent> {
         self.name.as_ref()
+    }
+
+    pub fn payloadless(name: CHLIdent, void: T) -> Self {
+        Self {
+            name: Some(name),
+            ty: void,
+            bit_width: None,
+            has_payload: false,
+        }
+    }
+
+    pub fn has_payload(&self) -> bool {
+        self.has_payload
     }
 
     pub fn ty(&self) -> &T {
@@ -108,6 +123,7 @@ impl<T> HMIRFieldDef<T> {
             name: self.name.clone(),
             ty: ty(&self.ty)?,
             bit_width: self.bit_width,
+            has_payload: self.has_payload,
         })
     }
 }

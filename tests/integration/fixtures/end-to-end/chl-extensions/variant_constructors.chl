@@ -15,14 +15,13 @@
 enum union Shape {
     circle :: int,
     square :: double,
-    empty :: void
+    empty
 };
 
 typedef Shape Figure;
-typedef void nothing;
 
 enum union Maybe {
-    none :: nothing,
+    none,
     some :: int
 };
 

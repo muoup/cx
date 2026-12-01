@@ -48,18 +48,18 @@ pub(crate) fn variant(
         let unknown = (types::name(context.env(), ty), name.to_string());
         return Err(hmir_error(span, &typecheck::UNKNOWN_VARIANT, unknown));
     };
-    let void = context.env().is_void(found.payload);
+    let has_payload = variant::payload(context.env(), ty, found.index).is_some();
     match inner.as_deref() {
-        None if !void => {
+        None if has_payload => {
             let missing = (name.to_string(), types::name(context.env(), ty));
             return Err(hmir_error(span, &typecheck::MATCH_PAYLOAD_BINDING, missing));
         }
-        Some(HMIRPattern::Binding(_) | HMIRPattern::Wildcard) | None => {}
-        Some(_) if void => {
+        Some(_) if !has_payload => {
             let name = variant::name(context.env(), ty, found.index);
-            let invalid = (format!("the pattern of void variant '{name}'"), "payload".into());
+            let invalid = (format!("the pattern of payloadless variant '{name}'"), "payload".into());
             return Err(hmir_error(span, &typecheck::INVALID_FORM, invalid));
         }
+        Some(HMIRPattern::Binding(_) | HMIRPattern::Wildcard) | None => {}
         Some(_) => {
             let feature = "nested payload patterns".into();
             return Err(hmir_error(span, &typecheck::UNSUPPORTED_FEATURE, feature));

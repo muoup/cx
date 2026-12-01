@@ -13,7 +13,7 @@ enum union Output {
     fp      :: double,
     string  :: const char*,
     data    :: struct { int a; double b; char c; },
-    error   :: void
+    error
 };
 
 Output generate_output(int i) {

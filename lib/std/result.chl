@@ -53,7 +53,7 @@ where
     pre: (!@type.is_nodrop(Err))
     => emit match (self) {
         ok(auto val) => move val,
-        err(auto err) => default_value,
+        err(auto err) => default_value!,
     };
 
 comptime ^T result::expect(^result(_: T, _) self, ^_str& error)
@@ -72,7 +72,7 @@ comptime ^T result::try_or(^result(_: T, _) self, ^void on_err)
     => emit match (self) {
         ok(auto value) => move value,
         err(auto err) => .{
-            on_err;
+            on_err!;
             return _::err(move err);
         }
     };
@@ -80,11 +80,9 @@ comptime ^T result::try_or(^result(_: T, _) self, ^void on_err)
 private:
 
 comptime ^result(T, Err) ok_branch(type T, type Err, ^T value) {
-    if (@type.equal(T, void)) return emit .{ value; yield _::ok(); };
     return emit _::ok(value);
 }
 
 comptime ^result(T, Err) err_branch(type T, type Err, ^Err error) {
-    if (@type.equal(Err, void)) return emit .{ error; yield _::err(); };
     return emit _::err(error);
 }

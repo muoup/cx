@@ -74,6 +74,7 @@ pub fn adopt(
 
 // Binds a local to an existing value; the value is not copied, moved or consumed, and the local is not marked
 pub fn bind_local(context: &mut LocalLoweringContext, local: HMIRLocalID, value: HMIRValue) {
+    let value = value.with_escape(false);
     if context.is_runtime() {
         context
             .env_mut()

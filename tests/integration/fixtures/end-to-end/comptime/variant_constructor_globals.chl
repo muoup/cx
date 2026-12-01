@@ -12,7 +12,7 @@
 enum union Shape {
     circle :: int,
     square :: double,
-    empty :: void
+    empty
 };
 
 comptime Shape make_circle(int radius) {

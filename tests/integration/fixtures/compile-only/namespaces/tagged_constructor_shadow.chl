@@ -1,6 +1,6 @@
 enum union Choice {
     value :: int,
-    empty :: void
+    empty
 };
 
 typedef int Choice;

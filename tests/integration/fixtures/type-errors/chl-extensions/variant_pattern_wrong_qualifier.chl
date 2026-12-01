@@ -1,10 +1,10 @@
 enum union Maybe {
-    none :: void,
+    none,
     some :: int
 };
 
 enum union Other {
-    none :: void,
+    none,
     some :: int
 };
 

@@ -1,0 +1,17 @@
+/* CHL-STDOUT: 1 1 1 */
+
+#include <stdio.h>
+
+import std::optional as std;
+
+std::opt(T) pack(comptime type T, T var) => _::some(move var);
+
+void tick(int& count) { count += 1; }
+
+int main() {
+    int count = 0;
+    auto present = pack(void, tick(count));
+    std::opt(void) absent = _::none();
+    printf("%d %d %d\n", count, present is some(auto unit), absent is none());
+    return 0;
+}

@@ -16,6 +16,7 @@ use crate::{
     value::{
         HMIRRegisterID, HMIRValue,
         place::{HMIRPlaceBrand, HMIRPlaceID},
+        staged::EscapeEffect,
     },
 };
 
@@ -35,6 +36,7 @@ pub struct RuntimeContext {
     builder: MIRFunctionBuilder,
     brand: HMIRPlaceBrand,
     emission: Emission,
+    splice_effects: Option<Vec<(usize, EscapeEffect)>>,
     // The values known of the locals a detached context binds placeholders for
     frozen: Bindings,
 
@@ -49,6 +51,7 @@ impl RuntimeContext {
             builder: MIRFunctionBuilder::new(prototype),
             brand,
             emission: Emission::Enabled,
+            splice_effects: None,
             frozen: Bindings::default(),
 
             scopes: Scopes::default(),
@@ -147,15 +150,36 @@ impl RuntimeContext {
         None
     }
 
-    pub(crate) fn quoting(&self) -> bool {
-        self.scopes.controls().any(|(_, scope)| scope.quote().is_some())
+    pub(crate) fn checking_splices(&self) -> bool {
+        self.splice_effects.is_some()
     }
 
-    pub(crate) fn sealed_past(&self, depth: usize) -> bool {
-        self.scopes
-            .controls()
-            .skip(depth)
-            .any(|(_, scope)| scope.sealed())
+    pub(crate) fn check_splices(&mut self) {
+        self.splice_effects = Some(Vec::new());
+    }
+
+    pub(crate) fn begin_splice(&mut self) {
+        if let Some(effects) = &mut self.splice_effects {
+            effects.push((self.scopes.len(), EscapeEffect::Closed));
+        }
+    }
+
+    pub(crate) fn end_splice(&mut self) -> EscapeEffect {
+        self.splice_effects
+            .as_mut()
+            .and_then(Vec::pop)
+            .expect("a splice is being checked")
+            .1
+    }
+
+    pub(crate) fn record_escape(&mut self, target: usize, jump: &'static str, span: &TokenRange) {
+        if let Some(effects) = &mut self.splice_effects {
+            for (boundary, effect) in effects {
+                if target < *boundary {
+                    effect.include(jump, span);
+                }
+            }
+        }
     }
 
     pub(crate) fn defers_past(&self, depth: usize) -> bool {

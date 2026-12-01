@@ -28,7 +28,7 @@ std::opt(resource) maybe_resource(std::opt(int) probe) {
 
 std::opt(void) maybe_void(bool ok) {
     if (ok) {
-        return _::some();
+        return _::some(());
     }
 
     return _::none();

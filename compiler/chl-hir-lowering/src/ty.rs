@@ -133,7 +133,19 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
             attributes,
             variants,
         } => {
-            let fields = lower_fields(context, variants)?;
+            let fields = variants
+                .iter()
+                .map(|variant| {
+                    let name = variant.name.clone();
+                    Ok(match &variant.payload {
+                        Some(ty) => HMIRFieldDef::new(Some(name), lower_type(context, ty)?, None),
+                        None => {
+                            let void = context.type_ref(HMIRExprTypeKind::Void, &variant.range);
+                            HMIRFieldDef::payloadless(name, void)
+                        }
+                    })
+                })
+                .collect::<CHLResult<_>>()?;
             let kind = HMIRExprTypeKind::TaggedUnion { fields };
             return lower_aggregate_type(context, name.as_ref(), kind, attributes, span);
         }

@@ -66,6 +66,13 @@ pub enum HIRField {
     },
 }
 
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+pub struct HIRTaggedVariant {
+    pub name: CHLIdent,
+    pub payload: Option<HIRType>,
+    pub range: TokenRange,
+}
+
 pub const ANONYMOUS_MEMBER_PREFIX: &str = "__anonymous_member_";
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
@@ -109,7 +116,7 @@ pub enum HIRTypeKind {
     TaggedUnion {
         name: Option<CHLIdent>,
         attributes: HIRAggregateAttributes,
-        variants: Vec<HIRField>,
+        variants: Vec<HIRTaggedVariant>,
     },
 
     // 'c_form' is set for C declarator syntax, whose parameters adjust to pointers; 'fn' types do not

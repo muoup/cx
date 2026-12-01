@@ -41,11 +41,11 @@ void select(bool condition) {
     printf("%d ", calls);
 
     auto no_payload = std::result::if_then_else(emit !condition, emit make_error(calls), emit mark_failure(calls));
-    if (!(no_payload is err())) return;
+    if (!(no_payload is err(_))) return;
     printf("%d ", calls);
 
     auto empty = std::result::if_then_else(emit condition, emit (void) ++calls, emit mark_failure(calls));
-    if (empty is ok()) printf("%d\n", calls);
+    if (empty is ok(_)) printf("%d\n", calls);
 }
 
 int main() {

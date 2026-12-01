@@ -5,7 +5,7 @@
 #include <stdio.h>
 
 enum union MaybeInt {
-    none :: void,
+    none,
     some :: int
 };
 

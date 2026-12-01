@@ -615,7 +615,7 @@ int select(int value) {
 }
 
 enum union Choice {
-    none :: void,
+    none,
     some :: int
 };
 
@@ -683,11 +683,7 @@ void inspect(Choice& value) {
       (keyword)
       (identifier)
       (union_variant
-        (identifier)
-        (operator)
-        (type
-          (builtin_type_sequence
-            (builtin_type))))
+        (identifier))
       (union_variant
         (identifier)
         (operator)

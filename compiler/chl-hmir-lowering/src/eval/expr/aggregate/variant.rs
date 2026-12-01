@@ -56,8 +56,8 @@ pub(crate) fn name(env: &HMIREnvironment, ty: HMIRTypeID, variant: usize) -> Str
 }
 
 pub(crate) fn payload(env: &HMIREnvironment, ty: HMIRTypeID, variant: usize) -> Option<HMIRTypeID> {
-    let payload = *field(env, ty, variant).ty();
-    (!env.is_void(payload)).then_some(payload)
+    let field = field(env, ty, variant);
+    field.has_payload().then_some(*field.ty())
 }
 
 pub(crate) fn signature(

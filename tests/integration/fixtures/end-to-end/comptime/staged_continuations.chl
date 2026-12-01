@@ -22,7 +22,7 @@ comptime ^void with_trace(^int& value, fn proc(^int&) -> ^void) {
     return emit .{
         printf("enter %d\n", value);
         defer trace_leave(value);
-        proc(value);
+        proc(value)!;
     };
 }
 
@@ -46,7 +46,7 @@ int nested_continuations() {
     int left_source = 20;
     int right_source = 22;
     with_trace(emit left_source)! <| |auto left| =>
-    with_trace(emit right_source) <| |auto right| then
+    with_trace(emit right_source)! <| |auto right| then
 
     printf("nested sum %d\n", left + right);
     return left + right;

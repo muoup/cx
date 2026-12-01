@@ -151,7 +151,7 @@ pub(crate) fn detached<'parent, 'global, 'hmir>(
     Ok(child)
 }
 
-fn shadow(
+pub(crate) fn shadow(
     context: &mut LocalLoweringContext,
     value: HMIRValue,
     span: &TokenRange,
