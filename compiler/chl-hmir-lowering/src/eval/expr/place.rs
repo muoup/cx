@@ -291,8 +291,8 @@ pub(crate) fn eval_address_of(
 
     Ok(Evaluation::Ready(
         match context.env().resolve_kind(value.ty()) {
-            HMIRTypeKind::ReferenceTo { inner, .. } => {
-                let inner = *inner;
+            HMIRTypeKind::ReferenceTo { .. } | HMIRTypeKind::Function { .. } => {
+                let inner = context.env().referent(value.ty());
                 if context.is_runtime() && !types::runtime_function(context.env(), inner) {
                     types::require_runtime(context.env(), inner, span)?;
                 }

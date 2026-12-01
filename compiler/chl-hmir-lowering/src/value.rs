@@ -200,6 +200,13 @@ impl HMIRValue {
         &self.kind
     }
 
+    pub(crate) fn is_application(&self) -> bool {
+        matches!(
+            self.kind(),
+            HMIRValueKind::Application(_) | HMIRValueKind::Immediate(HMIRImmValue::Application(_))
+        )
+    }
+
     pub fn take_kind(self) -> HMIRValueKind {
         self.kind
     }

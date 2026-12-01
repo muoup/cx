@@ -34,6 +34,20 @@ comptime int call_callback(Callback callback) {
 comptime Callback cached = make_callback();
 comptime int called = call_callback(cached);
 
+comptime type Policy = struct : @comptime { int value; };
+comptime type Provider = fn(int) -> Policy;
+comptime type ProviderRef = Provider&;
+
+comptime Policy fixed(Policy policy, int expected, int actual)
+where pre: (expected == actual)
+    => policy;
+
+comptime Provider provider(Policy policy) => fixed(policy, 1);
+comptime ProviderRef provider_ref(Policy policy) => fixed(policy, 1);
+comptime Provider as_value(ProviderRef ref) => ref;
+comptime Policy supplied = provider((Policy) { 42 })(1);
+comptime Policy supplied_through_ref = as_value(provider_ref((Policy) { 42 }))(1);
+
 int form_only() safe {
     auto partial = combine(int);
     return 1;
@@ -49,6 +63,9 @@ int main() {
     int (*direct)(int, long) = combine(int, long);
     int (*same)(int, long) = first(long);
     auto add_three = add(3);
+    Callback add_three_ptr = &add_three;
+    if (!@type.equal(@type.type_of(add_three), fn(int) -> int)) return 1;
+    if (add_three_ptr(5) != 8 || supplied.value != 42 || supplied_through_ref.value != 42) return 1;
     printf("%d %d %d %d\n", second(2, 3L), combine(int)(long)(3, 4L),
         indirect(direct, 4), same == direct);
     printf("%d %d %d %d\n", add_three(5), add(4)(6), counted, form_only());

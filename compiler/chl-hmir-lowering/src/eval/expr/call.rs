@@ -168,9 +168,7 @@ fn apply(
     }
     let values = arguments(context, body, &signature, declared, applied, &args, partial)?;
     if partial {
-        let residual = types::residual(&signature, |index| values[index].is_some());
-        let ty = types::callable(context.env_mut(), residual, span);
-        return Ok(Evaluation::Ready(curry(context, callee, values, ty, span)?));
+        return Ok(Evaluation::Ready(curry(context, callee, values, &signature, span)?));
     }
     hmir_call(
         context,
@@ -310,9 +308,15 @@ pub(crate) fn curry(
     context: &mut LocalLoweringContext,
     callee: HMIRValue,
     values: Vec<Option<HMIRValue>>,
-    ty: HMIRTypeID,
+    signature: &HMIRFnSignature<HMIRTypeID>,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    let signature = types::residual(signature, |index| values[index].is_some());
+    let ty = types::realize(
+        context.env_mut(),
+        HMIRTypeKind::Function { signature, decays: false },
+        span,
+    );
     let value = value::application(
         ty,
         HMIRApplication {

@@ -513,10 +513,8 @@ fn curried(
     values: Vec<Option<HMIRValue>>,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let residual = types::residual(signature, |index| values[index].is_some());
-    let ty = types::callable(context.env_mut(), residual, span);
     let callee = symbol::value(context.env_mut(), def)?;
-    curry(context, callee, values, ty, span)
+    curry(context, callee, values, signature, span)
 }
 
 // The function generated for 'callee' curried with the arguments of its comptime parameters, where 'ty' is the

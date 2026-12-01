@@ -189,9 +189,9 @@ pub(crate) fn eval_let(
                 };
                 let value = coerce::implicit::standard(context, value, ty, &span)?;
                 let function = context.env().referent(ty);
-                if is_runtime
-                    && context.env().is_function(function)
-                    && !types::runtime_function(context.env(), function)
+                if context.env().is_function(function)
+                    && ((as_is && ty == function && value.is_application())
+                        || (is_runtime && !types::runtime_function(context.env(), function)))
                 {
                     emit::storage::bind_local(context, local_id, value);
                     return Ok(Evaluation::Ready(value::unit(context.env())));

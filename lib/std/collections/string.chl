@@ -1,14 +1,24 @@
-import std::{optional, panic, collections::span, collections::vector, memory::allocation} as std;
+import std::{
+    optional, panic, functional, 
+    collections::span, collections::vector, 
+    memory::{
+        allocation, allocator, 
+        allocator::heap
+    }
+} as std;
 
 #include <string.h>
+
+comptime std::alignable_allocator _fixed_alloc(std::allocator A)
+    => std::alignable_allocator::fixed(A, 1);
 
 public:
 
 comptime type string(std::allocator A = std::heap_allocator)
-    => @strong std::vector(u8, .A = A);
+    => @strong std::vector(u8, .A = _fixed_alloc(A));
 
 string(.A = A) string::new(comptime std::allocator A = std::heap_allocator) {
-    auto bytes = std::vector::new(u8, .A = A);
+    auto bytes = std::vector::new(u8, .A = _fixed_alloc(A));
     std::vector::push(bytes, (u8) 0);
     return (string(.A = A)) move bytes;
 }

@@ -51,18 +51,16 @@ pub(crate) fn operand(
     }
 }
 
-// A reference to a runtime function converts to a pointer to it without an address-of
 pub(crate) fn function_pointer(
     context: &mut LocalLoweringContext,
     value: HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<Coercion> {
-    let env = context.env();
-    match env.reference_inner(value.ty()) {
-        Some(function) if env.is_function(function) && types::runtime_function(env, function) => {
-            address(context, value, function, span)
-        }
-        _ => Ok(Coercion::Unapplied(value)),
+    let function = context.env().referent(value.ty());
+    if types::runtime_function(context.env(), function) {
+        address(context, value, function, span)
+    } else {
+        Ok(Coercion::Unapplied(value))
     }
 }
 
@@ -121,9 +119,10 @@ pub(super) fn function(
     subject: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    match value::as_function(&value) {
-        Some(_) => Ok(value.with_ty(subject)),
-        None => reference_load(context, value, subject, span),
+    if value::as_function(&value).is_some() || value.is_application() {
+        Ok(value.with_ty(subject))
+    } else {
+        reference_load(context, value, subject, span)
     }
 }
 

@@ -401,6 +401,9 @@ fn bind(
             return Ok(Coercion::Unapplied(value));
         }
     }
+    if context.env().is_function(value.ty()) && value.is_application() {
+        return Ok(Coercion::Applied(value.with_ty(target)));
+    }
     let storage = coerce::temporary(context, &value, span)?;
     Ok(Coercion::Applied(storage.with_ty(target)))
 }
