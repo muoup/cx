@@ -9,16 +9,16 @@ import std::{
 
 #include <string.h>
 
-comptime std::alignable_allocator _fixed_alloc(std::allocator A)
-    => std::alignable_allocator::fixed(A, 1);
-
 public:
 
-comptime type string(std::allocator A = std::heap_allocator)
-    => @strong std::vector(u8, .A = _fixed_alloc(A));
+comptime type string::allocator_type() = std::allocator(1);
+comptime auto string::default_allocator() -> @type(string::allocator_type) => std::heap_allocator(1);
 
-string(.A = A) string::new(comptime std::allocator A = std::heap_allocator) {
-    auto bytes = std::vector::new(u8, .A = _fixed_alloc(A));
+comptime type string(string::allocator_type A = string::default_allocator())
+    => @strong std::vector(u8, .A = A);
+
+string(.A = A) string::new(comptime string::allocator_type A = string::default_allocator()) {
+    auto bytes = std::vector::new(u8, .A = A);
     std::vector::push(bytes, 0 as u8);
     return (string(.A = A)) move bytes;
 }
@@ -73,7 +73,7 @@ void string::append_bytes(string(.A = _: A)& this, std::span(const u8) bytes) {
 
     this |> underlying() |> std::vector::reserve(new_size);
 
-    u8* data = this.data;
+    u8* data = this.alloc.data;
     memcpy(data + old_size - 1, bytes.data, bytes.length);
     data[new_size - 1] = 0;
     this.length = new_size;
@@ -81,7 +81,7 @@ void string::append_bytes(string(.A = _: A)& this, std::span(const u8) bytes) {
 
 void string::append_byte(string(.A = _)& this, u8 byte) {
     this |> underlying() |> std::vector::push(0 as u8);
-    ((u8*) this.data)[this.length - 2] = byte;
+    ((u8*) this.alloc.data)[this.length - 2] = byte;
 }
 
 bool string::equals(const string(.A = _)& this, const string(.A = _)& other)
@@ -108,5 +108,5 @@ std::span(const u8) str::as_const_bytes(const _str& this)
 
 private:
 
-std::vector(u8, .A = _fixed_alloc(A))& underlying(string(.A = _: A)& this)
-    => *(std::vector(u8, .A = _fixed_alloc(A))*) &this;
+std::vector(u8, .A = A)& underlying(string(.A = _: A)& this)
+    => *(std::vector(u8, .A = A)*) &this;

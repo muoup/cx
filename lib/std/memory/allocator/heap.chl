@@ -6,46 +6,31 @@ import std::{
 } as std;
 
 // TODO: Make this not hardcoded
-comptime usize minimum_alignment = 16;
-
-public:
-
-comptime std::allocator heap_allocator = std::allocator::new(
-    heap_allocate, 
-    heap_free,
-    .realloc = _::some(heap_realloc),
-    1
-);
-
-comptime std::allocator aligned_heap_allocator(usize alignment) {
-    if (alignment <= minimum_alignment) return heap_allocator;
-
-    return std::allocator::new(
-        aligned_heap_allocate(alignment), 
-        aligned_heap_free(alignment),
-        alignment,
-    );
-}
+comptime usize MALLOC_ALIGNMENT = 16;
 
 private:
 
-auto heap_allocate(usize size) -> std::opt(std::raw_allocation) {
-    void* data = malloc(size);
-    return std::opt::if_then(emit data != NULL, emit (std::raw_allocation) { .data = malloc(size), .size = size });
-}
+comptime auto allocator::malloc(usize minimum_alignment) -> std::allocator(minimum_alignment)
+    where
+        pre: (minimum_alignment <= MALLOC_ALIGNMENT)
+    => {
+        .allocate = heap_allocate,
+        .deallocate = heap_free,
+        .realloc = _::some(heap_realloc)
+    };
 
-void heap_free(std::raw_allocation data) {
-    free(data.data);
-    @leak(data);
-}
+comptime auto allocator::aligned_malloc(usize minimum_alignment) -> std::allocator(minimum_alignment)
+    => {
+        .allocate = aligned_heap_allocate,
+        .deallocate = aligned_heap_free
+    };
 
-auto heap_realloc(std::raw_allocation alloc, usize new_size) -> std::raw_allocation {
-    void* data = realloc(alloc.data, new_size);
+public:
 
-    if (data == NULL) return move alloc;
+comptime auto heap_allocator(usize minimum_alignment) -> std::allocator(minimum_alignment) {
+    if (minimum_alignment <= MALLOC_ALIGNMENT) return allocator::malloc(minimum_alignment);
 
-    @leak(alloc);
-    return { .data = data, .size = new_size };
+    return allocator::aligned_malloc(minimum_alignment);
 }
 
 constexpr usize pow_2_align(usize alignment) {
@@ -62,9 +47,33 @@ constexpr usize pow_2_align(usize alignment) {
     return v;
 }
 
-auto aligned_heap_allocate(comptime usize alignment, usize size) -> std::opt(std::raw_allocation) {
-    void* data;
+private:
+
+auto heap_allocate(usize size) -> std::opt(std::raw_allocation(MALLOC_ALIGNMENT)) {
+    void* data = malloc(size);
     
+    return std::opt::if_then(
+        emit data != NULL, 
+        emit (std::raw_allocation(MALLOC_ALIGNMENT)) { .data = malloc(size), .size = size }
+    );
+}
+
+void heap_free(std::raw_allocation(MALLOC_ALIGNMENT) data) {
+    free(data.data);
+    @leak(data);
+}
+
+auto heap_realloc(std::raw_allocation(MALLOC_ALIGNMENT) alloc, usize new_size) -> std::raw_allocation(MALLOC_ALIGNMENT) {
+    void* data = realloc(alloc.data, new_size);
+
+    if (data == NULL) return move alloc;
+
+    @leak(alloc);
+    return { .data = data, .size = new_size };
+}
+
+auto aligned_heap_allocate(comptime usize alignment, usize size) -> std::opt(std::raw_allocation(alignment)) {
+    void* data;
 #ifdef _WIN32
     data = _aligned_malloc(size, pow_2_align(alignment));
 #else
@@ -74,7 +83,7 @@ auto aligned_heap_allocate(comptime usize alignment, usize size) -> std::opt(std
     return std::opt::if_then(emit data != NULL, emit (std::raw_allocation) { data, size });
 }
 
-void aligned_heap_free(comptime usize alignment, std::raw_allocation alloc) {
+void aligned_heap_free(std::raw_allocation(_) alloc) {
 #ifdef _WIN32
     _aligned_free(alloc.data);
 #else
