@@ -19,7 +19,7 @@ use crate::{
     log::hmir_error,
     lower::declaration,
     value::{
-        HMIRValueKind,
+        HMIRValueKind, ValueOrigin,
         address::{Addressable, HMIRAddress},
         immediate::HMIRImmValue,
         place::{HMIRPageID, HMIRPlaceBrand, HMIRPlaceID},
@@ -58,6 +58,7 @@ struct Image {
     bytes: Vec<u8>,
     states: Vec<ByteState>,
     cells: BTreeMap<usize, Cell>,
+    origins: BTreeMap<(usize, usize), (HMIRTypeID, Rc<ValueOrigin>)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,6 +120,7 @@ impl Image {
             bytes: vec![0; size],
             states: vec![state; size],
             cells: BTreeMap::new(),
+            origins: BTreeMap::new(),
         }
     }
 
@@ -149,11 +151,18 @@ impl Image {
                 .range(range.clone())
                 .map(|(offset, cell)| (offset - range.start, cell.clone()))
                 .collect(),
+            origins: self
+                .origins
+                .iter()
+                .filter(|&(&(start, len), _)| start >= range.start && start + len <= range.end)
+                .map(|(&(start, len), origin)| ((start - range.start, len), origin.clone()))
+                .collect(),
         }
     }
 
     fn overwrite(&mut self, offset: usize, source: Image) {
-        let range = offset..offset + source.len();
+        let end = offset + source.len();
+        let range = offset..end;
         let stale = self
             .cells
             .range(range.clone())
@@ -162,6 +171,15 @@ impl Image {
         for start in stale {
             self.cells.remove(&start);
         }
+        self.origins.retain(|&(start, len), _| {
+            if source.len() == 0 {
+                !(start == offset && len == 0)
+            } else if len == 0 {
+                start < offset || start >= end
+            } else {
+                start + len <= offset || start >= end
+            }
+        });
         self.bytes[range.clone()].copy_from_slice(&source.bytes);
         self.states[range].copy_from_slice(&source.states);
         self.cells.extend(
@@ -169,6 +187,12 @@ impl Image {
                 .cells
                 .into_iter()
                 .map(|(start, cell)| (offset + start, cell)),
+        );
+        self.origins.extend(
+            source
+                .origins
+                .into_iter()
+                .map(|((start, len), origin)| ((offset + start, len), origin)),
         );
     }
 }
@@ -343,17 +367,26 @@ impl LocalLoweringContext<'_, '_, '_> {
         ty: HMIRTypeID,
         bitfield: Option<HMIRBitfield>,
         span: &TokenRange,
-    ) -> CHLResult<HMIRValueKind> {
+    ) -> CHLResult<(HMIRValueKind, Option<Rc<ValueOrigin>>)> {
         let (location, size, bitfield) = self.access(location, ty, bitfield, span)?;
         let image = self
             .memory
             .borrow()
             .load(&location, size)
             .map_err(|fault| fault.error(span))?;
-        match bitfield {
-            Some(bitfield) => codec::extract(self.env(), ty, &image, bitfield, span),
-            None => Codec::new(self.env, &self.memory, span).decode(ty, &image),
-        }
+        let origin = match bitfield {
+            Some(_) => None,
+            None => image
+                .origins
+                .get(&(0, size))
+                .filter(|(origin_ty, _)| self.env.same_type(*origin_ty, ty))
+                .map(|(_, origin)| Rc::clone(origin)),
+        };
+        let kind = match bitfield {
+            Some(bitfield) => codec::extract(self.env(), ty, &image, bitfield, span)?,
+            None => Codec::new(self.env, &self.memory, span).decode(ty, &image)?,
+        };
+        Ok((kind, origin))
     }
 
     pub(crate) fn store(
@@ -361,11 +394,12 @@ impl LocalLoweringContext<'_, '_, '_> {
         location: &HMIRAddress<HMIRPlaceID>,
         ty: HMIRTypeID,
         value: &HMIRValueKind,
+        origin: Option<Rc<ValueOrigin>>,
         bitfield: Option<HMIRBitfield>,
         span: &TokenRange,
     ) -> CHLResult<()> {
         let (location, size, bitfield) = self.access(location, ty, bitfield, span)?;
-        let image = match bitfield {
+        let mut image = match bitfield {
             Some(bitfield) => {
                 let unit = self
                     .memory
@@ -376,6 +410,11 @@ impl LocalLoweringContext<'_, '_, '_> {
             }
             None => Codec::new(self.env, &self.memory, span).encode(ty, value)?,
         };
+        if bitfield.is_none()
+            && let Some(origin) = origin
+        {
+            image.origins.insert((0, image.len()), (ty, origin));
+        }
         self.memory
             .borrow_mut()
             .store(&location, image)
@@ -443,7 +482,10 @@ impl LocalLoweringContext<'_, '_, '_> {
         let value = symbol::initialize(self, def)?;
         let ty = value.ty();
         let alignment = layout(self.env_mut(), ty, span)?.alignment();
-        let image = Codec::new(self.env, &self.memory, span).encode(ty, value.kind())?;
+        let mut image = Codec::new(self.env, &self.memory, span).encode(ty, value.kind())?;
+        if let Some(origin) = value.origin().cloned() {
+            image.origins.insert((0, image.len()), (ty, origin));
+        }
         let mut memory = self.memory.borrow_mut();
         let region = memory.allocate(STATICS, image, alignment);
         memory.globals.insert(def, region);

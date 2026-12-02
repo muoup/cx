@@ -335,7 +335,7 @@ fn init(
         _ => unreachable!("an aggregate initializer has an aggregate type"),
     };
     let storage = HMIRAddress::new(context.allocate(ty, span)?, 0);
-    context.store(&storage, ty, &initial.into(), None, span)?;
+    context.store(&storage, ty, &initial.into(), None, None, span)?;
     let fields: FxHashMap<_, _> = fields
         .iter()
         .map(|(index, value)| (*index, value))

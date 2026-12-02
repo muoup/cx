@@ -4,6 +4,11 @@ pub mod immediate;
 pub mod place;
 pub mod staged;
 
+use std::{
+    hash::{Hash, Hasher},
+    rc::Rc,
+};
+
 use chl_hmir::{HMIRDefID, ty::HMIRTypeID};
 use chl_intrinsics::Intrinsic;
 use chl_util::{dense_id, unsafe_float::FloatWrapper};
@@ -105,6 +110,7 @@ pub fn application(ty: HMIRTypeID, application: HMIRApplication<HMIRValue>) -> H
 
 pub fn into_application(value: HMIRValue) -> Result<HMIRApplication<HMIRValue>, HMIRValue> {
     let ty = value.ty();
+    let origin = value.origin().cloned();
     match value.take_kind() {
         HMIRValueKind::Application(application) => Ok(application),
         HMIRValueKind::Immediate(HMIRImmValue::Application(application)) => {
@@ -118,7 +124,7 @@ pub fn into_application(value: HMIRValue) -> Result<HMIRApplication<HMIRValue>, 
                 args,
             })
         }
-        kind => Err(HMIRValue::new(ty, kind)),
+        kind => Err(HMIRValue::new(ty, kind).with_origin(origin)),
     }
 }
 
@@ -146,11 +152,40 @@ impl<V> HMIRApplication<V> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
+pub enum ValueOrigin {
+    Symbol(HMIRDefID),
+    Call {
+        def: HMIRDefID,
+        args: Vec<HMIRValue>,
+        defaults: Vec<usize>,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct HMIRValue {
     ty: HMIRTypeID,
     kind: HMIRValueKind,
     allow_escape: bool,
+    origin: Option<Rc<ValueOrigin>>,
+}
+
+impl PartialEq for HMIRValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.ty == other.ty
+            && self.kind == other.kind
+            && self.allow_escape == other.allow_escape
+    }
+}
+
+impl Eq for HMIRValue {}
+
+impl Hash for HMIRValue {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.ty.hash(state);
+        self.kind.hash(state);
+        self.allow_escape.hash(state);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -175,6 +210,7 @@ impl HMIRValue {
             ty,
             kind: kind.into(),
             allow_escape: false,
+            origin: None,
         }
     }
 
@@ -187,7 +223,16 @@ impl HMIRValue {
         self.ty
     }
 
-    pub(crate) fn clear_effects(mut self) -> Self {
+    pub fn origin(&self) -> Option<&Rc<ValueOrigin>> {
+        self.origin.as_ref()
+    }
+
+    pub fn with_origin(mut self, origin: Option<Rc<ValueOrigin>>) -> Self {
+        self.origin = origin;
+        self
+    }
+
+    pub(crate) fn clear_effects(self) -> Self {
         self.with_escape(false)
     }
 

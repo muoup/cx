@@ -1,11 +1,14 @@
-use chl_hmir::ty::{HMIRTypeID, HMIRTypeKind, aggregate::HMIRFieldDef, context::HMIRTypeContext};
+use chl_hmir::{
+    HMIRDefID,
+    ty::{HMIRTypeID, HMIRTypeKind, aggregate::HMIRFieldDef, context::HMIRTypeContext},
+};
 
 use crate::{
     env::HMIREnvironment,
     value::{
-        HMIRApplication, HMIRValue, HMIRValueKind,
+        HMIRApplication, HMIRValue, HMIRValueKind, ValueOrigin,
         address::{Addressable, HMIRAddress},
-        immediate::HMIRImmValue,
+        immediate::{HMIRImmValue, HMIRImmediate},
         staged::QuoteRef,
     },
 };
@@ -13,12 +16,18 @@ use crate::{
 pub fn format_value(
     env: &HMIREnvironment,
     value: &HMIRValue,
+    expanded: bool,
     type_name: &mut impl FnMut(HMIRTypeID) -> String,
 ) -> String {
+    if let Some(origin) = value.origin() {
+        return format_origin(env, origin, value.is_application(), expanded, type_name);
+    }
     match value.kind() {
-        HMIRValueKind::Immediate(value_kind) => immediate(env, value.ty(), value_kind, type_name),
+        HMIRValueKind::Immediate(value_kind) => {
+            immediate(env, value.ty(), value_kind, expanded, type_name)
+        }
         HMIRValueKind::Application(call) => {
-            application(call, |value| format_value(env, value, type_name))
+            application(call, |value| format_value(env, value, expanded, type_name))
         }
         HMIRValueKind::Quote(code) => quote(code),
         HMIRValueKind::Reference(address) => offset(address.base().to_string(), address.offset()),
@@ -26,17 +35,58 @@ pub fn format_value(
     }
 }
 
+fn format_immediate(
+    env: &HMIREnvironment,
+    value: &HMIRImmediate,
+    expanded: bool,
+    type_name: &mut impl FnMut(HMIRTypeID) -> String,
+) -> String {
+    if let Some(origin) = value.origin() {
+        return format_origin(env, origin, value.is_application(), expanded, type_name);
+    }
+    immediate(env, value.ty(), value.value(), expanded, type_name)
+}
+
+fn format_origin(
+    env: &HMIREnvironment,
+    origin: &ValueOrigin,
+    curried: bool,
+    expanded: bool,
+    type_name: &mut impl FnMut(HMIRTypeID) -> String,
+) -> String {
+    match origin {
+        ValueOrigin::Symbol(def) => def_name(env, *def, expanded),
+        ValueOrigin::Call {
+            def,
+            args,
+            defaults,
+        } => {
+            let name = def_name(env, *def, expanded);
+            let args = args.iter().enumerate().map(|(index, arg)| {
+                if !expanded && defaults.contains(&index) {
+                    "..".into()
+                } else {
+                    format_value(env, arg, expanded, type_name)
+                }
+            });
+            let prefix = if curried { "\\" } else { "" };
+            format!("{prefix}{name}({})", args.collect::<Vec<_>>().join(", "))
+        }
+    }
+}
+
 fn immediate(
     env: &HMIREnvironment,
     ty: HMIRTypeID,
     value: &HMIRImmValue,
+    expanded: bool,
     type_name: &mut impl FnMut(HMIRTypeID) -> String,
 ) -> String {
     match value {
         HMIRImmValue::Unit => "()".into(),
-        HMIRImmValue::Address(address) => address_name(env, address),
+        HMIRImmValue::Address(address) => address_name(env, address, expanded),
         HMIRImmValue::Application(call) => {
-            application(call, |arg| immediate(env, arg.ty(), arg.value(), type_name))
+            application(call, |arg| format_immediate(env, arg, expanded, type_name))
         }
         HMIRImmValue::Int(value) => value.to_string(),
         HMIRImmValue::Float(value) => value.to_string(),
@@ -44,7 +94,7 @@ fn immediate(
             let items = match env.resolve_kind(ty) {
                 HMIRTypeKind::Array { element, .. } => fields
                     .iter()
-                    .map(|item| immediate(env, *element, item, type_name))
+                    .map(|item| immediate(env, *element, item, expanded, type_name))
                     .collect::<Vec<_>>(),
                 HMIRTypeKind::Struct {
                     fields: declarations,
@@ -52,7 +102,7 @@ fn immediate(
                     .iter()
                     .zip(declarations)
                     .map(|(item, field)| {
-                        let item = immediate(env, *field.ty(), item, type_name);
+                        let item = immediate(env, *field.ty(), item, expanded, type_name);
                         match field.name() {
                             Some(name) => format!(".{name} = {item}"),
                             None => item,
@@ -69,7 +119,7 @@ fn immediate(
             };
             let payload = match payload.as_ref() {
                 HMIRImmValue::Unit => String::new(),
-                payload => immediate(env, *field.ty(), payload, type_name),
+                payload => immediate(env, *field.ty(), payload, expanded, type_name),
             };
             let name = field
                 .name()
@@ -105,7 +155,7 @@ fn application<V>(call: &HMIRApplication<V>, mut name: impl FnMut(&V) -> String)
         .args
         .iter()
         .map(|arg| arg.as_ref().map_or_else(|| "_".into(), &mut name));
-    format!("{callee}({})", args.collect::<Vec<_>>().join(", "))
+    format!("\\{callee}({})", args.collect::<Vec<_>>().join(", "))
 }
 
 fn quote<V>(code: &QuoteRef<V>) -> String {
@@ -113,9 +163,22 @@ fn quote<V>(code: &QuoteRef<V>) -> String {
     format!("emit <{}:{}>", code.source(), code.root())
 }
 
-fn address_name(env: &HMIREnvironment, address: &HMIRAddress<Addressable>) -> String {
+fn def_name(env: &HMIREnvironment, def: HMIRDefID, expanded: bool) -> String {
+    let name = env.symbols().resolve_definition(def).name();
+    if expanded {
+        name.to_string()
+    } else {
+        name.name.to_string()
+    }
+}
+
+fn address_name(
+    env: &HMIREnvironment,
+    address: &HMIRAddress<Addressable>,
+    expanded: bool,
+) -> String {
     let base = match address.base() {
-        Addressable::Def(def) => env.symbols().resolve_definition(*def).name().to_string(),
+        Addressable::Def(def) => def_name(env, *def, expanded),
         Addressable::Label { function, label } => format!("&&{function}::{label}"),
         Addressable::Literal(text) => format!("{text:?}"),
     };

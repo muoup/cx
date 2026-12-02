@@ -1,21 +1,46 @@
+use std::{
+    hash::{Hash, Hasher},
+    rc::Rc,
+};
+
 use chl_hmir::ty::HMIRTypeID;
 use chl_util::unsafe_float::FloatWrapper;
 
 use crate::value::{
-    HMIRApplication, HMIRValue, HMIRValueKind,
+    HMIRApplication, HMIRValue, HMIRValueKind, ValueOrigin,
     address::{Addressable, HMIRAddress},
     staged::QuoteRef,
 };
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
 pub struct HMIRImmediate {
     ty: HMIRTypeID,
     value: HMIRImmValue,
+    origin: Option<Rc<ValueOrigin>>,
+}
+
+impl PartialEq for HMIRImmediate {
+    fn eq(&self, other: &Self) -> bool {
+        self.ty == other.ty && self.value == other.value
+    }
+}
+
+impl Eq for HMIRImmediate {}
+
+impl Hash for HMIRImmediate {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.ty.hash(state);
+        self.value.hash(state);
+    }
 }
 
 impl HMIRImmediate {
     pub fn new(ty: HMIRTypeID, value: HMIRImmValue) -> Self {
-        Self { ty, value }
+        Self {
+            ty,
+            value,
+            origin: None,
+        }
     }
 
     pub fn ty(&self) -> HMIRTypeID {
@@ -25,11 +50,19 @@ impl HMIRImmediate {
     pub fn value(&self) -> &HMIRImmValue {
         &self.value
     }
+
+    pub fn origin(&self) -> Option<&Rc<ValueOrigin>> {
+        self.origin.as_ref()
+    }
+
+    pub(crate) fn is_application(&self) -> bool {
+        matches!(self.value, HMIRImmValue::Application(_))
+    }
 }
 
 impl From<HMIRImmediate> for HMIRValue {
     fn from(immediate: HMIRImmediate) -> Self {
-        HMIRValue::new(immediate.ty, immediate.value)
+        HMIRValue::new(immediate.ty, immediate.value).with_origin(immediate.origin)
     }
 }
 
@@ -38,9 +71,14 @@ impl TryFrom<HMIRValue> for HMIRImmediate {
 
     fn try_from(value: HMIRValue) -> Result<Self, Self::Error> {
         let ty = value.ty();
+        let origin = value.origin().cloned();
         match value.take_kind() {
-            HMIRValueKind::Immediate(immediate) => Ok(Self::new(ty, immediate)),
-            kind => Err(HMIRValue::new(ty, kind)),
+            HMIRValueKind::Immediate(immediate) => Ok(Self {
+                ty,
+                value: immediate,
+                origin,
+            }),
+            kind => Err(HMIRValue::new(ty, kind).with_origin(origin)),
         }
     }
 }

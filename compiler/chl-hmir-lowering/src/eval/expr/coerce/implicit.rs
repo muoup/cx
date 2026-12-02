@@ -264,7 +264,16 @@ fn step(
         }
         (HMIRTypeKind::Int(_), HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_))
         | (HMIRTypeKind::Float(_), HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_)) => {
-            Coercion::Applied(coerce::cast(context, &value, target, span)?)
+            let origin = value.origin().cloned();
+            let casted = coerce::cast(context, &value, target, span)?;
+            let lossless = !explicit
+                && value::as_int(&value).is_some()
+                && value::as_int(&value) == value::as_int(&casted);
+            Coercion::Applied(if lossless {
+                casted.with_origin(origin)
+            } else {
+                casted
+            })
         }
         (HMIRTypeKind::PointerTo(_), HMIRTypeKind::Int(_)) => {
             expr::require_nonsafe(context, span, "Unsafe type conversion")?;

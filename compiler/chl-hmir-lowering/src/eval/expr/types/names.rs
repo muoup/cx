@@ -71,7 +71,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             if defaults.contains(&index) {
                 "..".into()
             } else {
-                format_value(env, arg, &mut |ty| self.name(ty))
+                format_value(env, arg, self.expanded, &mut |ty| self.name(ty))
             }
         });
         format!("{name}({})", args.collect::<Vec<_>>().join(", "))

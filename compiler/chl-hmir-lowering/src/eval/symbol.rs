@@ -29,7 +29,7 @@ use crate::{
     log::hmir_error,
     lower::declaration,
     value::{
-        HMIRValue,
+        HMIRValue, HMIRValueKind, ValueOrigin,
         address::{Addressable, HMIRAddress},
         as_int,
         immediate::HMIRImmValue,
@@ -346,7 +346,14 @@ fn comptime_value(
     )?;
     if !matches!(context.env().resolve_kind(declared), HMIRTypeKind::Type) {
         let value = eval::eval_comptime(context, global.body(), global.initializer(), Some(declared))?;
-        return comptime::independent(context, value, "a comptime global initializer", span).map(Into::into);
+        let value: HMIRValue =
+            comptime::independent(context, value, "a comptime global initializer", span)?.into();
+        let origin = (!matches!(
+            value.kind(),
+            HMIRValueKind::Immediate(HMIRImmValue::Unit | HMIRImmValue::Type(_))
+        ))
+        .then(|| Rc::new(ValueOrigin::Symbol(id)));
+        return Ok(value.with_origin(origin));
     }
     let source = context.env().symbols().resolve_definition(id);
     let name = source.name().name.to_string();

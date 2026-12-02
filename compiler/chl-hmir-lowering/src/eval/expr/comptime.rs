@@ -163,13 +163,18 @@ pub(crate) fn converge(
     };
     let ty = value.ty();
     let allows_escape = value.allows_escape();
+    let origin = value.origin().cloned();
     match value.take_kind() {
         HMIRValueKind::Application(application) => {
             let application = application.try_map(|operand| converge(context, operand, span))?;
-            return Ok(value::application(ty, application).with_escape(allows_escape));
+            return Ok(value::application(ty, application)
+                .with_escape(allows_escape)
+                .with_origin(origin));
         }
         kind @ (HMIRValueKind::Immediate(_) | HMIRValueKind::Quote(_)) => {
-            return Ok(HMIRValue::new(ty, kind).with_escape(allows_escape));
+            return Ok(HMIRValue::new(ty, kind)
+                .with_escape(allows_escape)
+                .with_origin(origin));
         }
         _ => {}
     }

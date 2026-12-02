@@ -1,4 +1,4 @@
-use std::mem;
+use std::{mem, rc::Rc};
 
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunction, HMIRFunctionStage,
@@ -32,7 +32,7 @@ use crate::{
     },
     log::hmir_error,
     lower,
-    value::{self, HMIRApplication, HMIRValue},
+    value::{self, HMIRApplication, HMIRValue, HMIRValueKind, ValueOrigin, immediate::HMIRImmValue},
 };
 
 // The comptime state of a function as it is called. The arguments of its comptime parameters are bound in it as
@@ -476,7 +476,24 @@ fn finish(
         })
     };
     let value = match generator {
-        false => run(context, None)?,
+        false => {
+            let value = run(context, None)?;
+            if spliced
+                || matches!(
+                    value.kind(),
+                    HMIRValueKind::Immediate(HMIRImmValue::Unit | HMIRImmValue::Type(_))
+                )
+            {
+                value
+            } else {
+                let origin = ValueOrigin::Call {
+                    def,
+                    args: args.clone(),
+                    defaults: defaults.to_vec(),
+                };
+                value.with_origin(Some(Rc::new(origin)))
+            }
+        }
         true => {
             let generated = types::generated_name(context.env(), def, &args, defaults);
             let provisional = args.clone();

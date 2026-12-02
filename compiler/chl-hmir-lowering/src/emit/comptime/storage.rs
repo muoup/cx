@@ -123,7 +123,8 @@ pub fn contents(
     let inner = context.env().referent(reference.ty());
     let bitfield = types::bitfield(context.env(), reference.ty());
 
-    Ok(HMIRValue::new(inner, context.load(&location, inner, bitfield, span)?))
+    let (kind, origin) = context.load(&location, inner, bitfield, span)?;
+    Ok(HMIRValue::new(inner, kind).with_origin(origin))
 }
 
 // The contents of the storage a reference designates, as they are now. An aggregate is copied into storage of its
@@ -172,7 +173,14 @@ pub fn write(
             let source = locate(context, value, false, span)?;
             context.copy(&location, &source, ty, span)?;
         }
-        false => context.store(&location, ty, value.kind(), bitfield, span)?,
+        false => context.store(
+            &location,
+            ty,
+            value.kind(),
+            value.origin().cloned(),
+            bitfield,
+            span,
+        )?,
     }
     Ok(())
 }
