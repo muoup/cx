@@ -1,0 +1,59 @@
+/* CHL-STDOUT: node 8 */
+/* CHL-STDOUT-NEXT: list 8 */
+/* CHL-STDOUT-NEXT: tree_align 8 */
+/* CHL-STDOUT-NEXT: tree_val 42 */
+/* CHL-STDOUT-NEXT: arr_align 8 16 */
+/* CHL-STDOUT-NEXT: offset 8 16 */
+#include <stdio.h>
+#include <stddef.h>
+
+import std::{collections::vector, memory::box, optional} as std;
+
+enum union Node : @nodrop {
+    Children :: std::vector(Node),
+    Value :: std::opt(int),
+    Empty
+};
+
+struct List : @nodrop {
+    int head;
+    std::opt(std::box(List)) next;
+};
+
+comptime type Tree(type T) => @strong struct : @nodrop {
+    std::vector(Tree(T)) children;
+    T value;
+};
+
+struct AlignArr {
+    u8 buf[@type.align_of(AlignArr)];
+    long x;
+};
+
+comptime type tagged_meta(usize n) = @strong struct {
+    usize* ptr;
+};
+
+struct WithOffset {
+    tagged_meta(offsetof(WithOffset, tail)) meta;
+    long tail;
+};
+
+void drop_tree(Tree(int) item) {
+    @leak(item);
+}
+
+int main() {
+    auto children = std::vector::new(Tree(int));
+    Tree(int) root = { .children = move children, .value = 42 };
+    @unpack(move root) { children: c, value: v };
+    move c |> std::vector::drop_with(drop_tree);
+
+    printf("node %zu\n", @type.align_of(Node));
+    printf("list %zu\n", @type.align_of(List));
+    printf("tree_align %zu\n", @type.align_of(Tree(int)));
+    printf("tree_val %d\n", v);
+    printf("arr_align %zu %zu\n", @type.align_of(AlignArr), sizeof(AlignArr));
+    printf("offset %zu %zu\n", offsetof(WithOffset, tail), sizeof(WithOffset));
+    return 0;
+}

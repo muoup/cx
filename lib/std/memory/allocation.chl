@@ -20,7 +20,7 @@ comptime type raw_allocation(usize minimum_alignment) = struct : @nodrop {
 };
 
 comptime type allocation(std::allocator(_: minimum_alignment) A)
-    => @strong raw_allocation(minimum_alignment);
+    = @strong raw_allocation(minimum_alignment);
 
 void* allocation::leak(allocation(_) allocation) {
     defer @leak(allocation);

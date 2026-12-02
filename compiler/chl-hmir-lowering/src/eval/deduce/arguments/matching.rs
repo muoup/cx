@@ -18,7 +18,7 @@ use crate::{
         call::{self, dependent::Frame},
         deduce::{
             self,
-            pattern::{AliasScope, Form},
+            pattern::{self, Form},
         },
         eval, staged, symbol, types,
     },
@@ -124,30 +124,7 @@ fn unfold(
     let Some(arguments) = try_align(context, &pattern)? else {
         return Ok(());
     };
-    let arguments = arguments
-        .into_iter()
-        .enumerate()
-        .map(|(index, arg)| {
-            if let Some(arg) = arg {
-                Some(form.at(arg))
-            } else if pattern.curried.get(index).is_some_and(Option::is_some) {
-                None
-            } else {
-                function.prototype().params()[index]
-                    .default()
-                    .map(|expr| Form {
-                        source: Some(def.brand()),
-                        ..Form::new(function.prototype().defaults(), expr)
-                    })
-            }
-        })
-        .collect();
-    let scope = AliasScope {
-        def,
-        function,
-        arguments,
-        parent: form.scope,
-    };
+    let scope = pattern::bind_alias(form, def, function, &pattern.curried, arguments);
     let expanded = Form {
         body: function.body(),
         expr: root,

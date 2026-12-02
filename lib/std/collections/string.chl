@@ -15,7 +15,7 @@ comptime type string::allocator_type() = std::allocator(1);
 comptime auto string::default_allocator() -> @type(string::allocator_type) => std::heap_allocator(1);
 
 comptime type string(string::allocator_type A = string::default_allocator())
-    => @strong std::vector(u8, .A = A);
+    = @strong std::vector(u8, .A = A);
 
 string(.A = A) string::new(comptime string::allocator_type A = string::default_allocator()) {
     auto bytes = std::vector::new(u8, .A = A);

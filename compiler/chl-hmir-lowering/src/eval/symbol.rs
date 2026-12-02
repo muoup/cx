@@ -22,7 +22,7 @@ use crate::{
     env::{
         HMIREnvironment,
         function::{ComptimeContext, FnContext, LocalLoweringContext},
-        resolver::{SymbolState, demand},
+        resolver::{CompletingSource, SymbolState, demand},
         symbols::HMIRUnitHandle,
     },
     eval::{self, EvalResult, comptime, deduce, eval_expected, eval_type, flow, name::type_value, types},
@@ -60,7 +60,19 @@ pub(crate) fn value(env: &mut HMIREnvironment, def: HMIRDefID) -> CHLResult<HMIR
 // Evaluates the body of the type 'def' reserved as 'ty'
 pub(crate) fn complete(env: &mut HMIREnvironment, def: HMIRDefID, ty: HMIRTypeID) -> CHLResult<()> {
     env.resolver_mut().set_pending(ty, None);
-    evaluating(env, def, |context| body(context, def, ty))?;
+    env.resolver_mut()
+        .begin_completing(ty, CompletingSource::Global(def));
+    let result = evaluating(env, def, |context| body(context, def, ty));
+    let recorded = env
+        .resolver_mut()
+        .finish_completing(ty)
+        .map(|entry| entry.recorded);
+    result?;
+    #[cfg(debug_assertions)]
+    if let Some(recorded) = recorded {
+        let span = env.resolve_type_id(ty).decl_span().clone();
+        types::verify_symbolic_layout(env, ty, recorded, &span)?;
+    }
     demand::drain(env)
 }
 

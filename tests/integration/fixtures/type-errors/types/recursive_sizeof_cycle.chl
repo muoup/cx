@@ -1,0 +1,7 @@
+struct Cyclic {
+    u8 buf[sizeof(Cyclic)];
+};
+
+int main() {
+    return (int) sizeof(Cyclic);
+}

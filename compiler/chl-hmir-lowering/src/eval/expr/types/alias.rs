@@ -8,7 +8,7 @@ use chl_tokens::TokenRange;
 
 use crate::{
     env::{HMIREnvironment, function::LocalLoweringContext},
-    eval::name::type_value,
+    eval::{name::type_value, types},
     log::hmir_error,
     value::HMIRValue,
 };
@@ -33,7 +33,13 @@ pub(crate) fn define(
     let reserved = context.env_mut().resolver_mut().reserve_nominal(placeholder, None);
     let provisional = type_value(context, reserved, span)?;
     publish(context.env_mut(), provisional);
-    let defined = evaluate(context, reserved)?;
+    let defined = evaluate(context, reserved);
+    let recorded = context
+        .env_mut()
+        .resolver_mut()
+        .finish_completing(reserved)
+        .map(|entry| entry.recorded);
+    let defined = defined?;
     let built = defined == reserved
         && !matches!(
             context.env().resolve_kind(reserved),
@@ -43,6 +49,10 @@ pub(crate) fn define(
         return Err(hmir_error(span, &mir::DEPENDENCY_CYCLE, format!("{name} -> {name}")));
     }
     context.env_mut().resolver_mut().name_fresh_nominal(defined, reserved, name);
+    #[cfg(debug_assertions)]
+    if let Some(recorded) = recorded {
+        types::verify_symbolic_layout(context.env_mut(), defined, recorded, span)?;
+    }
     type_value(context, defined, span)
 }
 

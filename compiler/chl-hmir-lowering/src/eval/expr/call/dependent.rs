@@ -20,7 +20,7 @@ use crate::{
         HMIREnvironment,
         function::{ComptimeContext, FnContext, LocalLoweringContext},
         generation::Generation,
-        resolver::demand,
+        resolver::{CompletingSource, demand},
     },
     eval::{
         EvalResult, coerce, comptime, control,
@@ -535,8 +535,18 @@ fn finish(
         true => {
             let generated = types::generated_name(context.env(), def, &args, defaults);
             let provisional = args.clone();
+            let template_args = args.clone();
             let track_origin = function.structural_body().is_none();
-            let publish = |env: &mut HMIREnvironment, value| {
+            let publish = |env: &mut HMIREnvironment, value: HMIRValue| {
+                if let Some(ty) = value::as_type(&value) {
+                    env.resolver_mut().begin_completing(
+                        ty,
+                        CompletingSource::Template {
+                            def,
+                            args: template_args,
+                        },
+                    );
+                }
                 env.resolver_mut()
                     .reserve_generated(def, provisional, value, track_origin)
             };

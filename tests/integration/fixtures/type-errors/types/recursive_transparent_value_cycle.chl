@@ -1,0 +1,11 @@
+comptime type wrap(type T) = struct {
+    T inner;
+};
+
+struct Bad {
+    wrap(Bad) x;
+};
+
+int main() {
+    return (int) sizeof(Bad);
+}

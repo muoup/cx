@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use chl_hmir::{
     HMIRDefID, HMIRFunction, HMIRUnitID,
@@ -10,7 +10,7 @@ use chl_hmir::{
         aggregate::{HMIRMoveSemantics, HMIRTypeSemantics},
     },
 };
-use chl_mir::MIRTypeID;
+use chl_mir::{MIRTypeID, MIRTypeLayout};
 use chl_tokens::TokenRange;
 use index_vec::IndexVec;
 use chl_util::identifier::CHLIdent;
@@ -48,6 +48,27 @@ pub(crate) struct NominalSite {
     pub inner: HMIRTypeID,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) enum CompletingSource {
+    Global(HMIRDefID),
+    Template {
+        def: HMIRDefID,
+        args: Vec<HMIRValue>,
+    },
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct RecordedLayout {
+    pub full: Option<MIRTypeLayout>,
+    pub alignment: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct CompletingAggregate {
+    pub source: CompletingSource,
+    pub recorded: RecordedLayout,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct HMIRResolver {
     types: IndexVec<HMIRTypeID, TypeState>,
@@ -55,6 +76,8 @@ pub(crate) struct HMIRResolver {
     symbols: FxHashMap<HMIRDefID, SymbolState>,
     active: Vec<HMIRDefID>,
     deferred: Vec<HMIRTypeID>,
+    completing: FxHashMap<HMIRTypeID, CompletingAggregate>,
+    active_layout: FxHashSet<HMIRTypeID>,
     generated: FxHashMap<HMIRDefID, FxHashMap<Vec<HMIRValue>, HMIRValue>>,
     origins: FxHashMap<HMIRTypeID, (HMIRDefID, Vec<HMIRValue>)>,
     pub(crate) elaborated_functions: FxHashMap<HMIRDefID, Option<Rc<HMIRFunction>>>,
@@ -248,6 +271,43 @@ impl HMIRResolver {
     }
     pub fn take_deferred(&mut self) -> Option<HMIRTypeID> {
         self.deferred.pop()
+    }
+
+    pub fn begin_completing(&mut self, id: HMIRTypeID, source: CompletingSource) {
+        let base = self.underlying(id);
+        self.completing.insert(
+            base,
+            CompletingAggregate {
+                source,
+                recorded: RecordedLayout::default(),
+            },
+        );
+    }
+
+    pub fn completing(&self, id: HMIRTypeID) -> Option<&CompletingAggregate> {
+        self.completing.get(&self.underlying(id))
+    }
+
+    pub fn record_symbolic_layout(&mut self, id: HMIRTypeID, full: bool, layout: MIRTypeLayout) {
+        let base = self.underlying(id);
+        if let Some(entry) = self.completing.get_mut(&base) {
+            entry.recorded.alignment = Some(layout.alignment());
+            if full {
+                entry.recorded.full = Some(layout);
+            }
+        }
+    }
+
+    pub fn finish_completing(&mut self, id: HMIRTypeID) -> Option<CompletingAggregate> {
+        self.completing.remove(&self.underlying(id))
+    }
+
+    pub fn enter_layout(&mut self, id: HMIRTypeID) -> bool {
+        self.active_layout.insert(self.underlying(id))
+    }
+
+    pub fn leave_layout(&mut self, id: HMIRTypeID) {
+        self.active_layout.remove(&self.underlying(id));
     }
 
     pub fn generated(&self, def: HMIRDefID, args: &[HMIRValue]) -> Option<&HMIRValue> {

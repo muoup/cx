@@ -24,7 +24,7 @@ comptime auto vector::default_allocator(type T) -> @type(vector::allocator_type(
 comptime type vector(type T, std::allocator(@type.align_of(T)) A = vector::default_allocator(T))
     where 
         pre: (@unsafe(valid_vector_inner(T))),
-    => @strong struct : @nodrop {
+    = @strong struct : @nodrop {
         std::allocation(A) alloc;
         usize length;
     };

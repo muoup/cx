@@ -14,6 +14,7 @@ pub(crate) use construct::{
 
 pub use names::{conversion_names, generated_name, name};
 
+pub(crate) use layout::verify_symbolic_layout;
 pub(crate) use properties::{comptime_only, opaque_slot, require_runtime, runtime_function};
 
 use chl_hmir::{
