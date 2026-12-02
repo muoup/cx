@@ -80,10 +80,10 @@ heap allocator is the default. Select the aligned heap explicitly when the
 element needs more alignment than the ordinary heap guarantees.
 
 ```chl
-import std::{collections::vector, memory::allocation} as std;
+import std::collections::vector as std;
 
 int main() {
-    auto values = std::vector::new(int, .A = std::aligned_heap_allocator);
+    auto values = std::vector::new(int);
     defer std::vector::drop(move values);
     std::vector::push(values, 42);
     return 0;

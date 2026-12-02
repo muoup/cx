@@ -19,7 +19,7 @@ comptime type string(std::allocator A = std::heap_allocator)
 
 string(.A = A) string::new(comptime std::allocator A = std::heap_allocator) {
     auto bytes = std::vector::new(u8, .A = _fixed_alloc(A));
-    std::vector::push(bytes, (u8) 0);
+    std::vector::push(bytes, 0 as u8);
     return (string(.A = A)) move bytes;
 }
 
@@ -27,7 +27,7 @@ string(.A = A) string::clone(const string(.A = _: A)& this)
     => string::from_bytes(.A = A, string::as_const_bytes(this));
 
 void string::drop(string(.A = _: A) this)
-    => std::vector::drop((std::vector(u8, .A = A)) move this);
+    => std::vector::drop((std::vector(u8, .A = _fixed_alloc(A))) move this);
 
 string(.A = A) string::from_str(comptime std::allocator A = std::heap_allocator, const _str& text)
     => string::from_bytes(.A = A, str::as_const_bytes(text));
@@ -36,7 +36,8 @@ string(.A = A) string::from_bytes(
     comptime std::allocator A = std::heap_allocator, std::span(const u8) bytes
 ) {
     string(.A = A) text = string::new(.A = A);
-    string::append_bytes(text, bytes);
+    text |> string::append_bytes(bytes);
+    text |> string::append_byte(0 as u8);
     return move text;
 }
 
@@ -48,54 +49,45 @@ std::span(u8) string::as_bytes(string(.A = _)& this)
 std::span(const u8) string::as_const_bytes(const string(.A = _)& this)
     => std::span::new((const u8*) this.data, string::length(this));
 
-std::vector(u8, .A = A) string::into_bytes(string(.A = _: A) this) {
-    auto bytes = (std::vector(u8, .A = A)) move this;
+std::vector(u8, .A = _fixed_alloc(A)) string::into_bytes(string(.A = _: A) this) {
+    auto bytes = (std::vector(u8, .A = _fixed_alloc(A))) move this;
     bytes.length--;
     return move bytes;
 }
 
 const _str& string::as_str(const string(.A = _)& this) {
-    const u8* data = this.data;
-    for (usize i = 0; i < string::length(this); i++) {
-        if (data[i] == 0) std::panic("String contains a zero byte");
-    }
-    return @unsafe((const _str&) (const char*) data);
+    return @unsafe((const _str&) (const char*) this.data);
 }
 
 void string::append_str(string(.A = _)& this, const _str& text)
     => string::append_bytes(this, str::as_const_bytes(text));
 
+/// 
+/// Appends a span of bytes into a string. May only be used if `bytes` does not overlap with `this`.
+///
 void string::append_bytes(string(.A = _: A)& this, std::span(const u8) bytes) {
     if (bytes.length == 0) return;
-    const usize old_size = this.length;
-    if (bytes.length > (usize) -1 - old_size) std::panic("String length overflow");
+ 
+    const usize old_size = this.length;   
+    const usize new_size = old_size + bytes.length;
 
-    const usize offset = (usize) bytes.data - (usize) this.data;
-    bool aliases = offset < old_size;
-    if (aliases && bytes.length > old_size - offset) std::panic("Invalid string source span");
+    this |> underlying() |> std::vector::reserve(new_size + 1);
 
-    auto& buffer = underlying(this);
-    const usize size = old_size + bytes.length;
-    if (size > buffer.capacity) {
-        usize capacity = buffer.capacity <= ((usize) -1) / 2 ? buffer.capacity * 2 : size;
-        std::vector::reserve(buffer, capacity < size ? size : capacity);
-    }
-
-    u8* data = buffer.data;
-    const u8* source = aliases ? data + offset : bytes.data;
-    memmove(data + old_size - 1, source, bytes.length);
-    data[size - 1] = 0;
-    buffer.length = size;
+    this.length = new_size;
+    memcpy(this.data + old_size, bytes.data, bytes.length);
+    this |> underlying() |> std::vector::push(0 as u8);
 }
 
 void string::append_byte(string(.A = _)& this, u8 byte)
-    => string::append_bytes(this, std::span::new((const u8*) &byte, 1));
+    => this |> underlying() |> std::vector::push(byte);
 
 bool string::equals(const string(.A = _)& this, const string(.A = _)& other)
     => std::span::equals(string::as_const_bytes(this), string::as_const_bytes(other));
 
 string(.A = A) str::substring(
-    comptime std::allocator A = std::heap_allocator, const _str& this, usize start, usize end
+    comptime std::allocator A = std::heap_allocator, 
+    const _str& this, 
+    usize start, usize end
 ) {
     auto bytes = str::as_const_bytes(this);
     if (start > end || end > bytes.length) std::panic("Invalid substring range");
@@ -113,5 +105,5 @@ std::span(const u8) str::as_const_bytes(const _str& this)
 
 private:
 
-std::vector(u8, .A = A)& underlying(string(.A = _: A)& this)
-    => *(std::vector(u8, .A = A)*) &this;
+std::vector(u8, .A = _fixed_alloc(A))& underlying(string(.A = _: A)& this)
+    => *(std::vector(u8, .A = _fixed_alloc(A))*) &this;

@@ -1,0 +1,97 @@
+#include <stdlib.h>
+#include <string.h>
+
+import std::{
+    optional, panic, memory,
+    memory::allocation
+} as std;
+
+public:
+
+comptime type fn_alloc = fn(^usize) -> ^std::opt(std::raw_allocation);
+comptime type fn_resize = fn(^std::raw_allocation, ^usize) -> ^std::raw_allocation;
+comptime type fn_free = fn(^std::raw_allocation) -> ^void;
+
+comptime type allocator = struct : @comptime {
+    fn_alloc allocate;
+    fn_free deallocate;
+    std::opt(fn_resize) realloc;
+
+    usize alignment;
+};
+
+comptime type alignable_allocator = fn(usize) -> allocator;
+
+comptime allocator allocator::new(
+    fn_alloc allocate,
+    fn_free deallocate,
+    std::opt(fn_resize) realloc = _::none(),
+    usize alignment
+) => {
+    .allocate = allocate, 
+    .deallocate = deallocate, 
+    .alignment = alignment, 
+    .realloc = realloc 
+};
+
+comptime allocator alignable_allocator::fixed(allocator A, usize expected_alignment, usize alignment)
+    where
+        pre: (expected_alignment == alignment)
+    => A;
+
+auto allocate(comptime allocator A, usize size) -> std::allocation(A)
+    => try_allocate(A, size) |> std::opt::expect("std::allocation failed");
+
+void deallocate(std::allocation(_: A) block) {
+    if (block.size != 0)
+        A.deallocate(emit (std::raw_allocation) move block);
+    else
+        @leak(block);
+}
+
+void resize(std::allocation(_: A)& block, usize size) {
+    if (!try_resize(block, size)) std::panic("allocation resize failed");
+}
+
+auto try_allocate(comptime allocator A, usize size) -> std::opt(std::allocation(A)) {
+    if (size == 0) return _::some({ NULL, 0 });
+
+    return A.allocate(emit size)
+        |> std::opt::map(|auto val| => (std::allocation(A)) val);
+}
+
+bool try_resize(std::allocation(_: A)& block, usize size) {
+    if (size == block.size) return true;
+    
+    if (size == 0) {
+        auto empty = allocate(A, 0);
+        std::swap(block, empty);
+        move empty |> deallocate();
+        return true;
+    }
+
+    return comptime match (A.realloc) {
+        some(auto& realloc) => emit .{
+            auto raw = @adopt((std::raw_allocation&) block);
+            std::raw_allocation new_alloc = realloc(emit move raw, emit size);
+            
+            if (new_alloc.size == block.size) {
+                @leak(new_alloc);
+                yield false;
+            }
+            
+            std::swap((std::raw_allocation&) block, new_alloc);
+            @leak(new_alloc);
+            yield true;
+        },
+        none() => emit .{
+            auto new_buffer = try_allocate(A, size)
+                |> std::opt::unwrap_or(emit .{ return false; })!;
+
+            memcpy(new_buffer.data, block.data, size);
+            std::swap(block, new_buffer);
+            move new_buffer |> deallocate();
+            yield true;
+        },
+    }!;
+}

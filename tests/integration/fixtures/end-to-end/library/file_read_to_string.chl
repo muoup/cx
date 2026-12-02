@@ -14,7 +14,7 @@ i32 main() {
     usize length = std::file::read_line(file, first_line, sizeof(first_line)) |> std::opt::unwrap();
     printf("%s", first_line);
 
-    auto tail = std::file::read_to_string(.A = std::aligned_heap_allocator, file);
+    auto tail = std::file::read_to_string(file);
     printf("%s", std::string::as_str(tail));
     std::string::drop(move tail);
 

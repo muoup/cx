@@ -6,7 +6,7 @@ import std::{collections::vector, io::stdio, memory::allocation, collections::sp
 #include <stdio.h>
 
 int main() {
-    auto text = std::string::new(.A = std::aligned_heap_allocator);
+    auto text = std::string::new();
     const _str& empty = std::string::as_str(text);
     if (empty[0] != 0) std::panic("Empty string is missing its terminator");
 

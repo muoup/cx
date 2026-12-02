@@ -1,4 +1,4 @@
-import std::{optional, collections::string, memory::allocation, panic} as std;
+import std::{optional, collections::string, memory::allocator, memory::allocator::heap, panic} as std;
 
 extern "C":
 

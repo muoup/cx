@@ -1,0 +1,84 @@
+#include <stdlib.h>
+
+import std::{
+    optional, math, io::stdio,
+    memory::{allocation, allocator}
+} as std;
+
+// TODO: Make this not hardcoded
+comptime usize minimum_alignment = 16;
+
+public:
+
+comptime std::allocator heap_allocator = std::allocator::new(
+    heap_allocate, 
+    heap_free,
+    .realloc = _::some(heap_realloc),
+    1
+);
+
+comptime std::allocator aligned_heap_allocator(usize alignment) {
+    if (alignment <= minimum_alignment) return heap_allocator;
+
+    return std::allocator::new(
+        aligned_heap_allocate(alignment), 
+        aligned_heap_free(alignment),
+        alignment,
+    );
+}
+
+private:
+
+auto heap_allocate(usize size) -> std::opt(std::raw_allocation) {
+    void* data = malloc(size);
+    return std::opt::if_then(emit data != NULL, emit (std::raw_allocation) { .data = malloc(size), .size = size });
+}
+
+void heap_free(std::raw_allocation data) {
+    free(data.data);
+    @leak(data);
+}
+
+auto heap_realloc(std::raw_allocation alloc, usize new_size) -> std::raw_allocation {
+    void* data = realloc(alloc.data, new_size);
+
+    if (data == NULL) return move alloc;
+
+    @leak(alloc);
+    return { .data = data, .size = new_size };
+}
+
+constexpr usize pow_2_align(usize alignment) {
+    usize v;
+    
+    v--;
+    v |= v >> 1;
+    v |= v >> 2;
+    v |= v >> 4;
+    v |= v >> 8;
+    v |= v >> 16;
+    v++;
+
+    return v;
+}
+
+auto aligned_heap_allocate(comptime usize alignment, usize size) -> std::opt(std::raw_allocation) {
+    void* data;
+    
+#ifdef _WIN32
+    data = _aligned_malloc(size, pow_2_align(alignment));
+#else
+    if (posix_memalign(&data, pow_2_align(alignment), size) != 0) return _::none();
+#endif
+
+    return std::opt::if_then(emit data != NULL, emit (std::raw_allocation) { data, size });
+}
+
+void aligned_heap_free(comptime usize alignment, std::raw_allocation alloc) {
+#ifdef _WIN32
+    _aligned_free(alloc.data);
+#else
+    free(alloc.data);
+#endif 
+    @leak(alloc);
+}

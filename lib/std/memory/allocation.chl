@@ -1,5 +1,3 @@
-#include <string.h>
-
 import std::{
     optional, panic, math, memory,
     memory::allocator
@@ -21,7 +19,7 @@ comptime type raw_allocation = struct : @nodrop {
     usize size;
 };
 
-comptime type allocation(allocator A)
+comptime type allocation(std::allocator A)
     => @strong raw_allocation;
 
 void* allocation::leak(allocation(_) allocation) {
@@ -29,5 +27,5 @@ void* allocation::leak(allocation(_) allocation) {
     return allocation.data;
 }
 
-allocation(A) allocation::from_raw(comptime allocator A, void* data, usize size)
+allocation(A) allocation::from_raw(comptime std::allocator A, void* data, usize size)
     => { .data = data, .size = size } as allocation(A);
