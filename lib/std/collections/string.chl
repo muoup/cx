@@ -37,7 +37,6 @@ string(.A = A) string::from_bytes(
 ) {
     string(.A = A) text = string::new(.A = A);
     text |> string::append_bytes(bytes);
-    text |> string::append_byte(0 as u8);
     return move text;
 }
 
@@ -67,19 +66,23 @@ void string::append_str(string(.A = _)& this, const _str& text)
 ///
 void string::append_bytes(string(.A = _: A)& this, std::span(const u8) bytes) {
     if (bytes.length == 0) return;
- 
-    const usize old_size = this.length;   
+
+    const usize old_size = this.length;
+    if (bytes.length > (usize) -1 - old_size) std::panic("String length overflow");
     const usize new_size = old_size + bytes.length;
 
-    this |> underlying() |> std::vector::reserve(new_size + 1);
+    this |> underlying() |> std::vector::reserve(new_size);
 
+    u8* data = this.data;
+    memcpy(data + old_size - 1, bytes.data, bytes.length);
+    data[new_size - 1] = 0;
     this.length = new_size;
-    memcpy(this.data + old_size, bytes.data, bytes.length);
-    this |> underlying() |> std::vector::push(0 as u8);
 }
 
-void string::append_byte(string(.A = _)& this, u8 byte)
-    => this |> underlying() |> std::vector::push(byte);
+void string::append_byte(string(.A = _)& this, u8 byte) {
+    this |> underlying() |> std::vector::push(0 as u8);
+    ((u8*) this.data)[this.length - 2] = byte;
+}
 
 bool string::equals(const string(.A = _)& this, const string(.A = _)& other)
     => std::span::equals(string::as_const_bytes(this), string::as_const_bytes(other));

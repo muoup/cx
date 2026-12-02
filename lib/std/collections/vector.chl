@@ -35,7 +35,7 @@ vector(T, .A = A) vector::with_capacity(
     comptime type T, 
     usize capacity
 ) {
-    auto block = std::allocate(A(sizeof(T)), sizeof(T));
+    auto block = std::allocate(A(@type.align_of(T)), allocation_size(T, capacity));
     void* data = block.data;
     @leak(block);
     return { data, 0, capacity };
@@ -52,7 +52,7 @@ void vector::drop(vector(_: T, .A = _: A) this)
         length: length
     };
 
-    std::allocation::from_raw(A(sizeof(T)), data, capacity * sizeof(T)) |> std::deallocate();
+    std::allocation::from_raw(A(@type.align_of(T)), data, capacity * sizeof(T)) |> std::deallocate();
 }
 
 void vector::drop_with(vector(_: T, .A = _: A) this, comptime fn destructor(^T) -> ^void) {
@@ -61,7 +61,7 @@ void vector::drop_with(vector(_: T, .A = _: A) this, comptime fn destructor(^T) 
         move value |> destructor();
     }
 
-    std::allocation::from_raw(A(sizeof(T)), this.data, this.length * sizeof(T)) |> std::deallocate();
+    std::allocation::from_raw(A(@type.align_of(T)), this.data, this.capacity * sizeof(T)) |> std::deallocate();
     @leak(this);
 }
 
@@ -70,7 +70,7 @@ where pre: (!@type.is_unsafe_move(T))
 {
     if (capacity <= this.capacity) return;
 
-    auto block = std::allocation::from_raw(A(sizeof(T)), this.data, this.capacity * sizeof(T));
+    auto block = std::allocation::from_raw(A(@type.align_of(T)), this.data, this.capacity * sizeof(T));
     std::resize(block, allocation_size(T, capacity));
     this.data = block.data;
     this.capacity = capacity;

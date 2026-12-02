@@ -2,7 +2,7 @@
 #include <string.h>
 
 import std::{
-    optional, panic, memory,
+    optional, panic, math, memory,
     memory::allocation
 } as std;
 
@@ -88,7 +88,8 @@ bool try_resize(std::allocation(_: A)& block, usize size) {
             auto new_buffer = try_allocate(A, size)
                 |> std::opt::unwrap_or(emit .{ return false; })!;
 
-            memcpy(new_buffer.data, block.data, size);
+            usize copy_size = std::min(block.size, size);
+            if (copy_size != 0) memcpy(new_buffer.data, block.data, copy_size);
             std::swap(block, new_buffer);
             move new_buffer |> deallocate();
             yield true;

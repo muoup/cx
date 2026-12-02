@@ -15,7 +15,7 @@ box(T, .A = A) box::new(
     where 
         pre: (!@type.is_unsafe_move(T)),
 {
-    auto block = std::allocate(A(sizeof(T)), sizeof(T));
+    auto block = std::allocate(A(@type.align_of(T)), sizeof(T));
     memcpy(block.data, &value, sizeof(T));
     @leak(value);
 
@@ -37,14 +37,14 @@ T* box::leak(box(_: T, .A = _) this) {
 void box::drop_with(box(_: T, .A = _: A) this, fn* drop(T) -> void) {
     T value = @adopt(this |> box::deref_mut());
     drop(move value);
-    release(T, A(sizeof(T)), this.data);
+    release(T, A(@type.align_of(T)), this.data);
     @leak(this);
 }
 
 void box::drop(box(_: T, .A = _: A) this)
 where pre: (!@type.is_nodrop(T))
 {
-    release(T, A(sizeof(T)), this.data);
+    release(T, A(@type.align_of(T)), this.data);
     @leak(this);
 }
 

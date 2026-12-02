@@ -49,7 +49,7 @@ auto heap_realloc(std::raw_allocation alloc, usize new_size) -> std::raw_allocat
 }
 
 constexpr usize pow_2_align(usize alignment) {
-    usize v;
+    usize v = alignment;
     
     v--;
     v |= v >> 1;
