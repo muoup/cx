@@ -84,17 +84,18 @@ impl<'a> Deduction<'a> {
 
 pub(crate) fn blocking(
     deduction: &Deduction,
+    deferred: &[usize],
     index: usize,
     default: Option<HMIRExprID>,
 ) -> Option<usize> {
-    let mut open = deduction.open().peekable();
-    open.peek()?;
+    let mut blocked = deduction.open().chain(deferred.iter().copied()).peekable();
+    blocked.peek()?;
     let function = deduction.function;
     let form = *function.signature().params()[index].ty();
     let references = staged::references(function.body(), form);
     let prototype = function.prototype();
     let default = default.map(|expr| staged::references(prototype.defaults(), expr));
-    open.find(|&hole| {
+    blocked.find(|&hole| {
         references.contains(&function.params()[hole])
             || prototype.params()[hole]
                 .default_local()
@@ -281,12 +282,29 @@ pub(crate) fn generated(
                 return Ok(Evaluation::Ready(values));
             }
             let instance = instance(context, def, expected).ok_or(undeduced_error)?;
-            let applied = values.into_iter().zip(instance);
-            Ok(Evaluation::Ready(
-                applied
-                    .map(|(value, bound)| Some(value.unwrap_or(bound)))
-                    .collect(),
-            ))
+            let mut values = values;
+            let mut slots = slots;
+            for (index, bound) in instance.into_iter().enumerate() {
+                if values[index].is_some() {
+                    continue;
+                }
+                let Some(slot) = slots.remove(&index) else {
+                    continue;
+                };
+                values[index] = Some(match slot.pending {
+                    Some(Pending::Argument(pending)) => {
+                        let ty = value::as_type(&bound).expect("a deferred type infers a type");
+                        Evaluation::Incomplete(pending).complete(context, body, Some(ty))?
+                    }
+                    Some(Pending::Default(pending)) => {
+                        let ty = value::as_type(&bound).expect("a deferred type infers a type");
+                        let defaults = function.prototype().defaults();
+                        Evaluation::Incomplete(pending).complete(context, defaults, Some(ty))?
+                    }
+                    Some(Pending::Value) | None => bound,
+                });
+            }
+            Ok(Evaluation::Ready(values))
         },
     ))
 }

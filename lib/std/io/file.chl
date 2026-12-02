@@ -56,7 +56,7 @@ std::opt(usize) file::read(file& this, char* buffer, usize buffer_size) {
     return _::some(received);
 }
 
-std::string(.A = A) file::read_to_string(comptime std::allocator A = std::heap_allocator, file& this) {
+std::string(.A = A) file::read_to_string(comptime std::string::allocator_type A = std::string::default_allocator(), file& this) {
     auto text = std::string::new(.A = A);
     int byte;
     while ((byte = fgetc(this.handle)) != EOF) {

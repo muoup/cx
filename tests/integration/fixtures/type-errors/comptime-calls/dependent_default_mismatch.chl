@@ -1,0 +1,14 @@
+comptime type tag(usize align) = @strong struct : @comptime { usize value; };
+comptime auto default_tag(type T) -> tag(@type.align_of(T)) => { .value = @type.align_of(T) };
+
+comptime type holder(type T, tag(@type.align_of(T)) A = default_tag(T)) => @strong struct {
+    T item;
+};
+
+comptime tag(4) other = { .value = 99 };
+
+int main() {
+    holder(int, .A = other) h = { .item = 1 };
+    holder(_) wrong = h;
+    return 0;
+}

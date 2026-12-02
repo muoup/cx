@@ -27,13 +27,13 @@ string(.A = A) string::clone(const string(.A = _: A)& this)
     => string::from_bytes(.A = A, string::as_const_bytes(this));
 
 void string::drop(string(.A = _: A) this)
-    => std::vector::drop((std::vector(u8, .A = _fixed_alloc(A))) move this);
+    => std::vector::drop((std::vector(u8, .A = A)) move this);
 
-string(.A = A) string::from_str(comptime std::allocator A = std::heap_allocator, const _str& text)
+string(.A = A) string::from_str(comptime string::allocator_type A = string::default_allocator(), const _str& text)
     => string::from_bytes(.A = A, str::as_const_bytes(text));
 
 string(.A = A) string::from_bytes(
-    comptime std::allocator A = std::heap_allocator, std::span(const u8) bytes
+    comptime string::allocator_type A = string::default_allocator(), std::span(const u8) bytes
 ) {
     string(.A = A) text = string::new(.A = A);
     text |> string::append_bytes(bytes);
@@ -43,19 +43,19 @@ string(.A = A) string::from_bytes(
 usize string::length(const string(.A = _)& this) => this.length - 1;
 
 std::span(u8) string::as_bytes(string(.A = _)& this)
-    => std::span::new((u8*) this.data, string::length(this));
+    => std::span::new((u8*) this.alloc.data, string::length(this));
 
 std::span(const u8) string::as_const_bytes(const string(.A = _)& this)
-    => std::span::new((const u8*) this.data, string::length(this));
+    => std::span::new((const u8*) this.alloc.data, string::length(this));
 
-std::vector(u8, .A = _fixed_alloc(A)) string::into_bytes(string(.A = _: A) this) {
-    auto bytes = (std::vector(u8, .A = _fixed_alloc(A))) move this;
+std::vector(u8, .A = A) string::into_bytes(string(.A = _: A) this) {
+    auto bytes = (std::vector(u8, .A = A)) move this;
     bytes.length--;
     return move bytes;
 }
 
 const _str& string::as_str(const string(.A = _)& this) {
-    return @unsafe((const _str&) (const char*) this.data);
+    return @unsafe((const _str&) (const char*) this.alloc.data);
 }
 
 void string::append_str(string(.A = _)& this, const _str& text)
@@ -88,7 +88,7 @@ bool string::equals(const string(.A = _)& this, const string(.A = _)& other)
     => std::span::equals(string::as_const_bytes(this), string::as_const_bytes(other));
 
 string(.A = A) str::substring(
-    comptime std::allocator A = std::heap_allocator, 
+    comptime string::allocator_type A = string::default_allocator(), 
     const _str& this, 
     usize start, usize end
 ) {

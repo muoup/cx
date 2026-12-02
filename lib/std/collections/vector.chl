@@ -41,7 +41,7 @@ vector(T, .A = A) vector::with_capacity(
     usize capacity
 ) {
     auto alloc = std::allocate(A, allocation_size(T, capacity));
-    return { move alloc, capacity };
+    return { move alloc, 0 };
 }
 
 usize vector::length(vector(_, .A = _)& this) => this.length;
@@ -64,8 +64,12 @@ void vector::drop_with(vector(_: T, .A = _: A) this, comptime fn destructor(^T) 
         move value |> destructor();
     }
 
-    std::allocation::from_raw(A, this.data, this |> vector::capacity() * sizeof(T)) |> std::deallocate();
-    @leak(this);
+    @unpack(move this) {
+        alloc: alloc,
+        length: length
+    };
+
+    move alloc |> std::deallocate();
 }
 
 void vector::reserve(vector(_: T, .A = _: A)& this, usize capacity)
@@ -74,7 +78,6 @@ where pre: (!@type.is_unsafe_move(T))
     if (capacity <= this |> vector::capacity()) return;
 
     this.alloc |> std::resize(allocation_size(T, capacity));
-    @leak(block);
 }
 
 void vector::push(vector(_: T, .A = _)& this, T object)
@@ -93,22 +96,22 @@ where pre: (!@type.is_unsafe_move(T))
 std::opt(T) vector::pop(vector(_: T, .A = _)& this) {
     if (this.length == 0) return _::none();
 
-    T buffer = @adopt(((T*) this.data)[--this.length]);
+    T buffer = @adopt(((T*) this.alloc.data)[--this.length]);
     return _::some(move buffer);
 }
 
 std::opt(T&) vector::get(vector(_: T, .A = _)& this, usize index) {
     if (index >= this.length) return _::none();
-    return _::some(((T*) this.data)[index]);
+    return _::some(((T*) this.alloc.data)[index]);
 }
 
 T& vector::at(vector(_: T, .A = _)& this, usize index) {
     if (index >= this.length) std::panic("Attempted to index out of vector bounds");
-    return ((T*) this.data)[index];
+    return ((T*) this.alloc.data)[index];
 }
 
 std::span(T) vector::as_span(vector(_: T, .A = _)& this)
-    => std::span::new((T*) this.data, this.length);
+    => std::span::new((T*) this.alloc.data, this.length);
 
 comptime std::stream(T&) vector::as_stream(^vector(_: T, .A = _)& this)
     => |fn sink(^T&) -> ^void| => .{
@@ -123,8 +126,9 @@ comptime ^void vector::for_each(^vector(_: T, .A = _)& this, fn callback(^T&) ->
     => emit this |> vector::as_stream() |> std::stream::for_each(callback);
 
 vector(@type.unqualify(T), .A = A) vector::from_span(
-    std::span(_: T) this,
-    comptime vector::allocator_type(T) A = vector::default_allocator(T)
+    comptime type T = _,
+    comptime vector::allocator_type(T) A = vector::default_allocator(T),
+    std::span(T) this
 )
 where pre: (!@type.is_unsafe_move(T) && !@type.is_nodrop(T) && !@type.is_nocopy(T))
 {

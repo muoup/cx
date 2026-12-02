@@ -76,9 +76,12 @@ pub(crate) fn elaborate(
         let infer_arguments = parameter_pattern && generates_type;
         let prototype = factory.prototype();
         let default_hole = |index: usize| {
-            prototype.params()[index]
-                .default()
-                .is_some_and(|expr| is_hole(prototype.defaults(), expr))
+            let param = &prototype.params()[index];
+            !param.inferred()
+                && param.name().is_some()
+                && param
+                    .default()
+                    .is_some_and(|expr| is_hole(prototype.defaults(), expr))
         };
         let mut supplied = args
             .iter()

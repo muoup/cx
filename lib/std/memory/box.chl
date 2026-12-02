@@ -4,18 +4,24 @@ import std::memory::{allocation, allocator, allocator::heap} as std;
 
 public:
 
-comptime type box(type T, std::alignable_allocator A = std::aligned_heap_allocator)
+comptime auto box::allocator_type(type T) -> type
+    => std::allocator(@type.align_of(T));
+
+comptime auto box::default_allocator(type T) -> @type(box::allocator_type(T))
+    => std::heap_allocator(@type.align_of(T));
+
+comptime type box(type T, std::allocator(@type.align_of(T)) A = box::default_allocator(T))
     => @strong struct : @nodrop { void* data; };
 
 box(T, .A = A) box::new(
     comptime type T = _, 
-    comptime std::alignable_allocator A = std::aligned_heap_allocator, 
+    comptime box::allocator_type(T) A = box::default_allocator(T), 
     T value
 )
     where 
         pre: (!@type.is_unsafe_move(T)),
 {
-    auto block = std::allocate(A(@type.align_of(T)), sizeof(T));
+    auto block = std::allocate(A, sizeof(T));
     memcpy(block.data, &value, sizeof(T));
     @leak(value);
 
@@ -37,19 +43,19 @@ T* box::leak(box(_: T, .A = _) this) {
 void box::drop_with(box(_: T, .A = _: A) this, fn* drop(T) -> void) {
     T value = @adopt(this |> box::deref_mut());
     drop(move value);
-    release(T, A(@type.align_of(T)), this.data);
+    release(T, A, this.data);
     @leak(this);
 }
 
 void box::drop(box(_: T, .A = _: A) this)
 where pre: (!@type.is_nodrop(T))
 {
-    release(T, A(@type.align_of(T)), this.data);
+    release(T, A, this.data);
     @leak(this);
 }
 
 private:
 
-void release(comptime type T, comptime std::allocator A, void* data) {
+void release(comptime type T, comptime box::allocator_type(T) A, void* data) {
     std::allocation::from_raw(A, data, sizeof(T)) |> std::deallocate();
 }

@@ -1,0 +1,39 @@
+/* CHL-STDOUT: default 4 */
+/* CHL-STDOUT-NEXT: hole 8 */
+/* CHL-STDOUT-NEXT: explicit 8 */
+/* CHL-STDOUT-NEXT: nested 16 */
+#include <stdio.h>
+
+comptime type tag(usize align) = @strong struct : @comptime { usize value; };
+comptime auto default_tag(type T) -> tag(@type.align_of(T)) => { .value = @type.align_of(T) };
+
+comptime type holder(type T, tag(@type.align_of(T)) A = default_tag(T)) => @strong struct {
+    T item;
+};
+
+comptime type wrapped(tag(_: n) A) => @strong struct {
+    usize data;
+};
+
+usize read_holder(const holder(_: T, .A = _: A)& h) => A.value;
+usize read_wrapped(const wrapped(_: A)& w) => A.value;
+
+comptime tag(8) custom8 = { .value = 8 };
+comptime tag(16) t16 = { .value = 16 };
+
+int main() {
+    holder(int) h_default = { .item = 1 };
+    holder(_) deduced_default = h_default;
+
+    holder(long, .A = custom8) h_custom = { .item = 2 };
+    holder(_, .A = _) deduced_hole = h_custom;
+    holder(_, .A = custom8) deduced_explicit = h_custom;
+
+    wrapped(t16) w = { .data = 0 };
+
+    printf("default %zu\n", read_holder(deduced_default));
+    printf("hole %zu\n", read_holder(deduced_hole));
+    printf("explicit %zu\n", read_holder(deduced_explicit));
+    printf("nested %zu\n", read_wrapped(w));
+    return 0;
+}

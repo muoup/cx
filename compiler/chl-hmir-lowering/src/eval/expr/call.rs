@@ -164,7 +164,7 @@ fn apply(
         if !partial {
             context_require(context, span, signature.contract().is_safe(), false)?;
         }
-        return dependent::call(context, body, def, function, applied, &args, partial, span);
+        return dependent::call(context, body, def, function, applied, &args, partial, None, span);
     }
     let values = arguments(context, body, &signature, declared, applied, &args, partial)?;
     if partial {

@@ -21,8 +21,9 @@ comptime auto allocator::malloc(usize minimum_alignment) -> std::allocator(minim
 
 comptime auto allocator::aligned_malloc(usize minimum_alignment) -> std::allocator(minimum_alignment)
     => {
-        .allocate = aligned_heap_allocate,
-        .deallocate = aligned_heap_free
+        .allocate = aligned_heap_allocate(minimum_alignment),
+        .deallocate = aligned_heap_free(minimum_alignment),
+        .realloc = _::none()
     };
 
 public:
@@ -54,7 +55,7 @@ auto heap_allocate(usize size) -> std::opt(std::raw_allocation(MALLOC_ALIGNMENT)
     
     return std::opt::if_then(
         emit data != NULL, 
-        emit (std::raw_allocation(MALLOC_ALIGNMENT)) { .data = malloc(size), .size = size }
+        emit (std::raw_allocation(MALLOC_ALIGNMENT)) { .data = data, .size = size }
     );
 }
 
@@ -80,10 +81,10 @@ auto aligned_heap_allocate(comptime usize alignment, usize size) -> std::opt(std
     if (posix_memalign(&data, pow_2_align(alignment), size) != 0) return _::none();
 #endif
 
-    return std::opt::if_then(emit data != NULL, emit (std::raw_allocation) { data, size });
+    return std::opt::if_then(emit data != NULL, emit (std::raw_allocation(alignment)) { data, size });
 }
 
-void aligned_heap_free(std::raw_allocation(_) alloc) {
+void aligned_heap_free(comptime usize alignment, std::raw_allocation(alignment) alloc) {
 #ifdef _WIN32
     _aligned_free(alloc.data);
 #else

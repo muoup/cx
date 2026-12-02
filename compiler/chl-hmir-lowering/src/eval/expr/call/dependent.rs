@@ -288,6 +288,7 @@ pub(crate) fn call(
     mut applied: Vec<Option<HMIRValue>>,
     args: &[Option<HMIRExprID>],
     partial: bool,
+    defaults: Option<Vec<usize>>,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let params = function.signature().params();
@@ -303,15 +304,38 @@ pub(crate) fn call(
     let prototype = function.prototype();
     let default = |index: usize| prototype.params()[index].default().filter(|_| !partial);
     let mut values = vec![None; params.len()];
-    let mut defaults = Vec::new();
+    let mut defaults = defaults.unwrap_or_default();
+    let mut deferred = Vec::new();
+    let mut deferred_provided = Vec::new();
+    let defer_to_expected = !partial && deduce::generates_type(function);
     for index in 0..params.len() {
         let arg = args[index];
         let provided = applied.get_mut(index).and_then(Option::take);
         let omitted = default(index).filter(|_| arg.is_none() && provided.is_none());
-        if deduce::blocking(&deduction, index, omitted).is_some() {
+        if deduce::blocking(&deduction, &deferred, index, omitted).is_some() {
             deduce::infer(&mut deduction, context, &mut frame, body, args, &mut values, index, span)?;
-            if let Some(hole) = deduce::blocking(&deduction, index, omitted) {
-                return Err(deduce::undeduced(&deduction, context, hole, span).into());
+            if let Some(hole) = deduce::blocking(&deduction, &deferred, index, omitted) {
+                if !defer_to_expected {
+                    return Err(deduce::undeduced(&deduction, context, hole, span).into());
+                }
+                if let Some(value) = provided {
+                    deferred_provided.push((index, value));
+                    deferred.push(index);
+                } else if arg.is_some() || omitted.is_some() {
+                    let is_hole = match (arg, omitted) {
+                        (Some(arg), _) => matches!(body.expr(arg).kind(), HMIRExprKind::Hole(_)),
+                        (None, Some(omitted)) => {
+                            matches!(prototype.defaults().expr(omitted).kind(), HMIRExprKind::Hole(_))
+                        }
+                        (None, None) => false,
+                    };
+                    if prototype.params()[index].inferred() || is_hole {
+                        deduction.defer(index, Pending::Value);
+                    } else {
+                        deferred.push(index);
+                    }
+                }
+                continue;
             }
         }
         if let Some(value) = provided {
@@ -390,10 +414,24 @@ pub(crate) fn call(
         defaults.retain(|&index| values[index].is_some());
     }
     let span = span.clone();
+    if deferred.is_empty() {
+        return deduce::generated(deduction, context, values, undeduced, &span).and_then(
+            context,
+            body,
+            move |context, _, values| apply(context, def, values, &defaults, &span),
+        );
+    }
+    let args = args.to_vec();
     deduce::generated(deduction, context, values, undeduced, &span).and_then(
         context,
         body,
-        move |context, _, values| apply(context, def, values, &defaults, &span),
+        move |context, body, mut values| {
+            for (index, value) in deferred_provided {
+                values[index] = Some(value);
+            }
+            let function = symbol::function(context.env_mut(), def)?;
+            call(context, body, def, &function, values, &args, false, Some(defaults), &span)
+        },
     )
 }
 

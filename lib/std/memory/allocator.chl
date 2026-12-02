@@ -26,7 +26,7 @@ auto allocate(comptime allocator(_) A, usize size) -> std::allocation(A)
 
 void deallocate(std::allocation(_: A) block) {
     if (block.size != 0)
-        A.deallocate(emit (std::raw_allocation) move block);
+        A.deallocate(emit (std::raw_allocation(_alignment(A))) move block);
     else
         @leak(block);
 }
@@ -54,15 +54,15 @@ bool try_resize(std::allocation(_: A)& block, usize size) {
 
     return comptime match (A.realloc) {
         some(auto& realloc) => emit .{
-            auto raw = @adopt((std::raw_allocation&) block);
-            std::raw_allocation new_alloc = realloc(emit move raw, emit size);
+            auto raw = @adopt((std::raw_allocation(_alignment(A))&) block);
+            std::raw_allocation(_alignment(A)) new_alloc = realloc(emit move raw, emit size);
             
             if (new_alloc.size == block.size) {
                 @leak(new_alloc);
                 yield false;
             }
             
-            std::swap((std::raw_allocation&) block, new_alloc);
+            std::swap((std::raw_allocation(_alignment(A))&) block, new_alloc);
             @leak(new_alloc);
             yield true;
         },
@@ -78,3 +78,7 @@ bool try_resize(std::allocation(_: A)& block, usize size) {
         },
     }!;
 }
+
+private:
+
+comptime usize _alignment(allocator(_: alignment) A) => alignment;
