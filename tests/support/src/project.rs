@@ -91,7 +91,7 @@ impl ProjectBinary {
             internal_directory: temp_dir.internal_directory(),
             packages: self.packages.packages.clone(),
             module_mode: true,
-            record_types: false,
+            record_lsp_data: false,
             link_entries: self.link_entries.clone(),
             native_objects: self.native_objects.clone(),
             header_modules: FxHashSet::default(),

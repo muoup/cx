@@ -2,18 +2,27 @@ pub mod flow;
 pub mod intrinsics;
 pub mod storage;
 
-use chl_hmir::ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext};
+use chl_hmir::{
+    body::HMIRLocalID,
+    expr::HMIRExprID,
+    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
+};
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_mir::{
-    MIRFunctionID, MIRIntType, MIRInternalIntrinsic, MIRPlaceDecl,
-    MIRPtrIntrinsic, MIRRegisterDecl, MIRTarget, MIRValue,
+    MIRFunctionID, MIRIntType, MIRInternalIntrinsic, MIRPlaceDecl, MIRPtrIntrinsic,
+    MIRRegisterDecl, MIRTarget, MIRValue,
+    expr::instruction::MIRInvalidationKind,
     immediate::{MIRAddressable, MIRImmediate},
 };
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use crate::{
-    env::function::{LocalLoweringContext, runtime::RuntimeScope, scope::Bindings},
+    env::function::{
+        LocalLoweringContext,
+        runtime::{Emission, RuntimeScope},
+        scope::Bindings,
+    },
     eval::{aggregate::variant, call, symbol, types},
     log::hmir_error,
     lower::{
@@ -33,6 +42,57 @@ pub fn open_scope(context: &mut LocalLoweringContext) -> usize {
     let parent = scopes.top();
 
     scopes.push(RuntimeScope::new(false), Some(parent), Bindings::default())
+}
+
+pub fn drop_scope(context: &mut LocalLoweringContext, index: usize, span: &TokenRange) {
+    let places = context.runtime().scopes().control(index).places().to_vec();
+    for place in places.into_iter().rev() {
+        storage::invalidate(context, place, MIRInvalidationKind::Drop, span);
+    }
+}
+
+pub fn close_scope(context: &mut LocalLoweringContext, span: &TokenRange) {
+    let index = context.runtime().scopes().top();
+    drop_scope(context, index, span);
+    context.runtime_mut().scopes_mut().pop();
+}
+
+pub(crate) fn record_expr(
+    context: &mut LocalLoweringContext,
+    id: HMIRExprID,
+    value: &HMIRValue,
+) {
+    if context.runtime().emission() != Emission::Enabled
+        || !context
+            .env()
+            .lsp()
+            .is_some_and(|lsp| lsp.is_recording(id.body()))
+    {
+        return;
+    }
+    let ty = types::name(context.env(), context.env().referent(value.ty()));
+    if let Some(lsp) = context.env_mut().lsp_mut() {
+        lsp.record_expr(id, ty);
+    }
+}
+
+pub(crate) fn record_local(
+    context: &mut LocalLoweringContext,
+    id: HMIRLocalID,
+    value: &HMIRValue,
+) {
+    if context.runtime().emission() != Emission::Enabled
+        || !context
+            .env()
+            .lsp()
+            .is_some_and(|lsp| lsp.is_recording(id.body()))
+    {
+        return;
+    }
+    let ty = types::name(context.env(), context.env().referent(value.ty()));
+    if let Some(lsp) = context.env_mut().lsp_mut() {
+        lsp.record_local(id, ty);
+    }
 }
 
 // The operand a value is at its own type: a reference or pointer is the address it holds, and a reference to a

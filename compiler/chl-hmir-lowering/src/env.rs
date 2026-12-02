@@ -1,4 +1,3 @@
-pub(crate) mod facts;
 pub(crate) mod function;
 pub(crate) mod generation;
 pub(crate) mod module;
@@ -10,30 +9,32 @@ use chl_hmir::{
     HMIRUnit,
     ty::{HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext},
 };
+use chl_lsp_data::{LspDatabase, LspRecorder};
 use chl_mir::MIRUnit;
 use chl_pipeline_data::db::ModuleData;
 use chl_target::ArchitectureConfig;
 
 use crate::env::{
-    facts::TypeRecorder, generation::GenerationQueue, module::MIRModuleBuilder,
-    resolver::HMIRResolver, settings::HMIRSettings, symbols::HMIRSymbolEnv,
+    generation::GenerationQueue, module::MIRModuleBuilder, resolver::HMIRResolver,
+    settings::HMIRSettings, symbols::HMIRSymbolEnv,
 };
 
 #[derive(Debug)]
 pub struct HMIREnvironment<'global, 'hmir> {
-    settings: HMIRSettings,
+    settings: HMIRSettings<'global>,
+    recorder: Option<LspRecorder<'global>>,
+    
     module: MIRModuleBuilder,
     symbols: HMIRSymbolEnv<'global, 'hmir>,
     resolver: HMIRResolver,
-    generation: GenerationQueue,
-    recorder: Option<TypeRecorder>,
+    generation: GenerationQueue,   
 }
 
 impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
     pub fn new(
         global: &'global ModuleData,
         unit: &'hmir HMIRUnit,
-        settings: HMIRSettings,
+        settings: HMIRSettings<'global>,
     ) -> Self {
         Self {
             settings,
@@ -42,11 +43,11 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
             symbols: HMIRSymbolEnv::new(&global.hmir, unit),
             resolver: HMIRResolver::new(),
             generation: GenerationQueue::new(),
-            recorder: settings.record_types().then(TypeRecorder::default),
+            recorder: settings.lsp_data().map(LspDatabase::recorder),
         }
     }
 
-    pub fn settings(&self) -> &HMIRSettings {
+    pub fn settings(&self) -> &HMIRSettings<'global> {
         &self.settings
     }
 
@@ -142,6 +143,14 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
 
     pub fn generation_mut(&mut self) -> &mut GenerationQueue {
         &mut self.generation
+    }
+
+    pub(crate) fn lsp(&self) -> Option<&LspRecorder<'global>> {
+        self.recorder.as_ref()
+    }
+
+    pub(crate) fn lsp_mut(&mut self) -> Option<&mut LspRecorder<'global>> {
+        self.recorder.as_mut()
     }
 
     pub fn finish(self) -> MIRUnit {

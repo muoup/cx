@@ -223,6 +223,7 @@ dependencies = [
  "chl-hmir",
  "chl-intrinsics",
  "chl-log",
+ "chl-lsp-data",
  "chl-mir",
  "chl-namespace",
  "chl-pipeline-data",
@@ -275,6 +276,7 @@ dependencies = [
  "chl-hmir-lowering",
  "chl-lexer",
  "chl-log",
+ "chl-lsp-data",
  "chl-namespace",
  "chl-parsing",
  "chl-pipeline",
@@ -285,6 +287,14 @@ dependencies = [
  "rustc-hash",
  "tokio",
  "tower-lsp",
+]
+
+[[package]]
+name = "chl-lsp-data"
+version = "0.0.0"
+dependencies = [
+ "chl-hmir",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -382,6 +392,7 @@ dependencies = [
  "chl-lexer",
  "chl-lmir",
  "chl-log",
+ "chl-lsp-data",
  "chl-mir",
  "chl-namespace",
  "chl-preparse-data",

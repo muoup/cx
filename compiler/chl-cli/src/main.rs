@@ -101,7 +101,7 @@ fn compiler_config_with_dirs(
         require_explicit_return: args.require_explicit_return,
 
         module_mode: false,
-        record_types: false,
+        record_lsp_data: false,
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),

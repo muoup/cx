@@ -1,32 +1,42 @@
+use chl_lsp_data::LspDatabase;
 use chl_target::ArchitectureConfig;
 
 #[derive(Debug, Clone, Copy)]
-pub struct HMIRSettings {
+pub struct HMIRSettings<'lsp> {
     architecture: ArchitectureConfig,
     require_explicit_return: bool,
     assertions: bool,
-    record_types: bool,
-    pub c_interface: bool,
+    c_interface: bool,
+    lsp_data: Option<&'lsp LspDatabase>,
 }
 
-impl HMIRSettings {
+impl<'lsp> HMIRSettings<'lsp> {
     pub fn new(architecture: ArchitectureConfig) -> Self {
         Self {
             architecture,
             require_explicit_return: true,
             assertions: true,
-            record_types: false,
             c_interface: false,
+            lsp_data: None,
         }
     }
 
-    pub fn with_type_recording(mut self, enabled: bool) -> Self {
-        self.record_types = enabled;
+    pub fn with_lsp_data(mut self, lsp_data: Option<&'lsp LspDatabase>) -> Self {
+        self.lsp_data = lsp_data;
         self
     }
 
-    pub fn record_types(&self) -> bool {
-        self.record_types
+    pub fn lsp_data(&self) -> Option<&'lsp LspDatabase> {
+        self.lsp_data
+    }
+
+    pub fn with_c_interface(mut self, enabled: bool) -> Self {
+        self.c_interface = enabled;
+        self
+    }
+
+    pub fn c_interface(&self) -> bool {
+        self.c_interface
     }
 
     pub fn with_explicit_return(mut self, required: bool) -> Self {

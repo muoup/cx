@@ -28,7 +28,7 @@ pub fn check(file_path: &Path, project: &ProjectSettings) -> CheckReport {
         output: project.root.join("chl-lsp-output"),
 
         module_mode: true,
-        record_types: true,
+        record_lsp_data: true,
         unsafe_flags: UnsafeFlags::default(),
         verbose: false,
         dump: false,

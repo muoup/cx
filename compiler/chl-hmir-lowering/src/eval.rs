@@ -17,9 +17,9 @@ use chl_hmir::{
     ty::{HMIRExprTypeKind, HMIRTypeID},
 };
 use chl_log::{CHLResult, catalogue::mir};
-use chl_pipeline_data::hmir::facts::HMIRTypeSubject;
 
 use crate::{
+    emit,
     env::{
         function::{FnContext, LocalLoweringContext, runtime::Emission},
         resolver::NominalSite,
@@ -198,7 +198,7 @@ pub(crate) fn eval_expected(
                 flow::diverged()
             }
             FnContext::Runtime(_) => {
-                context.env_mut().record_type(HMIRTypeSubject::Expr(id), &value);
+                emit::runtime::record_expr(context, id, &value);
                 Ok(Evaluation::Ready(value))
             }
             FnContext::Comptime(_) => Ok(Evaluation::Ready(value)),

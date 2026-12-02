@@ -18,6 +18,7 @@ chl-log = { path = "../chl-log" }
 chl-preparse-data = { path = "../chl-preparse-data" }
 chl-hir  = { path = "../chl-hir" }
 chl-hmir = { path = "../chl-hmir" }
+chl-lsp-data = { path = "../chl-lsp-data" }
 chl-mir = { path = "../chl-mir" }
 chl-lmir = { path = "../chl-lmir" }
 chl-target = { path = "../chl-target" }

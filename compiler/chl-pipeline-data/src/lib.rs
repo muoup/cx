@@ -8,6 +8,7 @@ pub mod package;
 use crate::config::LinkEntry;
 use crate::db::ModuleData;
 use crate::package::{PackageId, Packages};
+use chl_lsp_data::LspDatabase;
 use chl_namespace::module::{ModulePath, NamespacePath};
 pub use chl_target::ArchitectureConfig;
 
@@ -41,6 +42,7 @@ pub fn compilation_hash() -> u64 {
 pub struct GlobalCompilationContext {
     pub config: CompilerConfig,
     pub module_db: ModuleData,
+    pub lsp_data: Option<LspDatabase>,
 
     pub linking_files: Mutex<BTreeSet<PathBuf>>,
     pub headers: Mutex<BTreeMap<PathBuf, String>>,
@@ -48,9 +50,11 @@ pub struct GlobalCompilationContext {
 
 impl GlobalCompilationContext {
     pub fn new(config: CompilerConfig) -> Self {
+        let lsp_data = config.record_lsp_data.then(LspDatabase::new);
         Self {
             config,
             module_db: ModuleData::new(),
+            lsp_data,
             linking_files: Mutex::new(BTreeSet::new()),
             headers: Mutex::new(BTreeMap::new()),
         }
@@ -84,7 +88,7 @@ pub struct CompilerConfig {
     pub verbose: bool,
     pub dump: bool,
     pub module_mode: bool,
-    pub record_types: bool,
+    pub record_lsp_data: bool,
 }
 
 #[derive(Debug, Default, Clone, Copy)]

@@ -11,7 +11,6 @@ use crate::{
         binding::eval_scoped,
         eval,
         flow::{self, ComptimeStop, EvalExit, Evaluation, StopReason},
-        storage,
     },
     value::{self, HMIRValue},
 };
@@ -86,7 +85,7 @@ pub(crate) fn eval_while(
                 .runtime_mut()
                 .emit(MIRInstructionKind::Unreachable, span.clone());
         }
-        storage::close_scope(context, span)?;
+        emit::close_scope(context, span);
         return flow::diverged();
     };
     emit::runtime::flow::branch(context, condition, body_block, exit, span);
@@ -101,7 +100,7 @@ pub(crate) fn eval_while(
 
     emit::runtime::flow::switch_to(context, body_block);
     let completion = flow::catch_diverged(eval_scoped(context, body, loop_body, false, None));
-    storage::close_scope(context, span)?;
+    emit::close_scope(context, span);
     completion?.ready()?;
     emit::runtime::flow::jump(context, continue_block, span);
 

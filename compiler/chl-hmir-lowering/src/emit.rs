@@ -8,7 +8,7 @@ use chl_log::{CHLResult, catalogue::mir};
 use chl_tokens::TokenRange;
 
 use crate::{
-    env::function::{FnContext, LocalLoweringContext, comptime::ComptimeScope, scope::Bindings},
+    env::function::{FnContext, LocalLoweringContext},
     log::hmir_error,
     value::HMIRValue,
 };
@@ -22,24 +22,16 @@ pub(crate) fn unsupported<T>(span: &TokenRange, operation: &str) -> CHLResult<T>
 }
 
 pub fn open_scope(context: &mut LocalLoweringContext) -> usize {
-    match context.context_mut() {
+    match context.context() {
         FnContext::Runtime(_) => runtime::open_scope(context),
-        FnContext::Comptime(comptime) => {
-            let scopes = comptime.scopes_mut();
-            let parent = scopes.top();
-            scopes.push(ComptimeScope::default(), Some(parent), Bindings::default())
-        }
+        FnContext::Comptime(_) => comptime::open_scope(context),
     }
 }
 
-pub fn close_scope(context: &mut LocalLoweringContext) {
-    match context.context_mut() {
-        FnContext::Runtime(runtime) => {
-            runtime.scopes_mut().pop();
-        }
-        FnContext::Comptime(comptime) => {
-            comptime.scopes_mut().pop();
-        }
+pub fn close_scope(context: &mut LocalLoweringContext, span: &TokenRange) {
+    match context.context() {
+        FnContext::Runtime(_) => runtime::close_scope(context, span),
+        FnContext::Comptime(_) => comptime::close_scope(context),
     }
 }
 

@@ -24,7 +24,7 @@ pub fn lower_unit<'hmir>(
     env: &mut HMIREnvironment<'_, 'hmir>,
 ) -> CHLResult<()> {
     declaration::resolve(env, unit)?;
-    if env.settings().c_interface {
+    if env.settings().c_interface() {
         interface::collect(env, unit)?;
     }
 
@@ -107,9 +107,13 @@ fn generate(
                 None => vec![function.body().id(), function.signature().contract().body().id()],
                 Some(_) => Vec::new(),
             };
-            env.record_bodies(recorded);
+            if let Some(lsp) = env.lsp_mut() {
+                lsp.set_bodies(recorded);
+            }
             let lowered = function::lower(env, id, &function, template);
-            env.record_bodies(Vec::new());
+            if let Some(lsp) = env.lsp_mut() {
+                lsp.clear_bodies();
+            }
             lowered
         }
         Some(HMIRDefKind::Global(_)) => global::lower(env, id),

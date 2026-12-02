@@ -8,8 +8,8 @@ use chl_hmir::expr::HMIRExprKind;
 use chl_hmir::unit::def::{HMIRDeclaration, HMIRDeclarationRole, HMIRDef, HMIRDefID, HMIRDefKind};
 use chl_hmir::unit::HMIRUnit;
 use chl_hmir_lowering::env::symbols::HMIRSymbolEnv;
+use chl_lsp_data::{LspDatabase, LspQuery};
 use chl_pipeline_data::db::ModuleData;
-use chl_pipeline_data::hmir::facts::HMIRTypeFacts;
 use chl_pipeline_data::hmir::HMIRUnitRegistry;
 use chl_pipeline_data::GlobalCompilationContext;
 use chl_tokens::token::{Token, TokenKind};
@@ -44,7 +44,7 @@ struct Indexer<'a> {
     db: &'a ModuleData,
     identifiers: FxHashMap<PathBuf, Vec<Identifier>>,
     sources: &'a mut SourceCache,
-    facts: HMIRTypeFacts,
+    lsp: Option<LspQuery<'a>>,
     sites: FxHashMap<HMIRDefID, Vec<DeclarationSite>>,
     files: FxHashMap<PathBuf, FileIndex>,
 }
@@ -55,19 +55,12 @@ pub fn from_context(
 ) -> FxHashMap<Url, FileIndex> {
     let db = &context.module_db;
     let namespaces = db.lex_tokens.lock().keys().cloned().collect::<Vec<_>>();
-    let mut facts = HMIRTypeFacts::default();
-    for namespace in &namespaces {
-        if let Some(unit) = db.type_facts.remove(namespace) {
-            facts.exprs.extend(unit.exprs);
-            facts.locals.extend(unit.locals);
-        }
-    }
 
     let mut indexer = Indexer {
         db,
         identifiers: identifiers(db),
         sources,
-        facts,
+        lsp: context.lsp_data.as_ref().map(LspDatabase::query),
         sites: FxHashMap::default(),
         files: FxHashMap::default(),
     };
@@ -184,20 +177,25 @@ impl Indexer<'_> {
             else {
                 continue;
             };
-            let ty = self.facts.locals.get(&id).cloned();
+            let ty = self.lsp.as_ref().and_then(|lsp| lsp.local_type(id)).map(str::to_owned);
             self.reference(site, local_class(id), vec![target.clone()], ty);
             locals.insert(id, target);
         }
 
         for (id, expr) in body.exprs() {
-            let ty = self.facts.exprs.get(&id).cloned();
+            let ty = self.lsp.as_ref().and_then(|lsp| lsp.expr_type(id)).map(str::to_owned);
             let (name, class, targets, ty) = match expr.kind() {
                 HMIRExprKind::Local(local) if local.body() == body.id() => {
                     let (Some(name), Some(target)) = (body.local(*local).name(), locals.get(local))
                     else {
                         continue;
                     };
-                    let ty = self.facts.locals.get(local).cloned().or(ty);
+                    let ty = self
+                        .lsp
+                        .as_ref()
+                        .and_then(|lsp| lsp.local_type(*local))
+                        .map(str::to_owned)
+                        .or(ty);
                     (name.as_str().to_string(), local_class(*local), vec![target.clone()], ty)
                 }
                 HMIRExprKind::Def(def_id) => {

@@ -1,4 +1,7 @@
-use chl_hmir::ty::{HMIRTypeID, context::HMIRTypeContext};
+use chl_hmir::{
+    body::HMIRLocalID,
+    ty::{HMIRTypeID, context::HMIRTypeContext},
+};
 use chl_log::{
     CHLResult,
     catalogue::{analysis, mir},
@@ -19,6 +22,11 @@ use crate::{
         place::HMIRPlaceID,
     },
 };
+
+pub fn bind_local(context: &mut LocalLoweringContext, local: HMIRLocalID, value: HMIRValue) {
+    let value = value.clear_effects();
+    context.comptime_mut().scopes_mut().bind(local, value);
+}
 
 pub fn allocate(
     context: &mut LocalLoweringContext,

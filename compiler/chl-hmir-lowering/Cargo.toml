@@ -9,6 +9,7 @@ index_vec = { workspace = true }
 smallvec = { workspace = true }
 chl-hir = { path = "../chl-hir" }
 chl-hmir = { path = "../chl-hmir" }
+chl-lsp-data = { path = "../chl-lsp-data" }
 chl-mir = { path = "../chl-mir" }
 chl-intrinsics = { path = "../chl-intrinsics" }
 

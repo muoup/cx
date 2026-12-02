@@ -1,6 +1,5 @@
 use crate::CompilationUnit;
 use crate::hmir::HMIRUnitRegistry;
-use crate::hmir::facts::HMIRTypeFacts;
 use chl_hir::ast::HIR;
 use chl_lmir::LMIRUnit;
 use chl_mir::MIRUnit;
@@ -26,7 +25,6 @@ pub struct ModuleData {
     pub base_mappings: ModuleMap<NamespacePath>,
 
     pub hmir: HMIRUnitRegistry,
-    pub type_facts: HandoffMap<HMIRTypeFacts>,
     pub mir: HandoffMap<MIRUnit>,
     pub lmir: ModuleMap<LMIRUnit>,
 }
@@ -49,7 +47,6 @@ impl ModuleData {
 
             hir: ModuleMap::new(".chl-hir"),
             hmir: HMIRUnitRegistry::new(),
-            type_facts: HandoffMap::new(),
             mir: HandoffMap::new(),
             lmir: ModuleMap::new(".chl-lmir"),
         }

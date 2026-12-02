@@ -139,7 +139,7 @@ fn build(project: &ProjectConfig, args: BuildArgs, selected: &[usize]) -> CHLRes
         verbose: args.verbose,
         dump: args.dump,
         module_mode: true,
-        record_types: false,
+        record_lsp_data: false,
     };
 
     project::build(&base, project, profile, selected)

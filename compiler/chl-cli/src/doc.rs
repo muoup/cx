@@ -46,7 +46,7 @@ pub(crate) fn document(args: DocArgs) -> CHLResult<()> {
         output: invocation_directory.join("chl-doc-output"),
 
         module_mode: true,
-        record_types: false,
+        record_lsp_data: false,
         unsafe_flags: UnsafeFlags::default(),
         verbose: false,
         dump: false,

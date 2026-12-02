@@ -1,4 +1,7 @@
-use chl_hmir::ty::{HMIRTypeID, aggregate::HMIRBitfield, context::HMIRTypeContext};
+use chl_hmir::{
+    body::HMIRLocalID,
+    ty::{HMIRTypeID, aggregate::HMIRBitfield, context::HMIRTypeContext},
+};
 use chl_log::CHLResult;
 use chl_mir::{
     MIRBindable, MIRBitfieldAccess, MIRInstructionKind, MIRInternalIntrinsic, MIRStoreBitfield,
@@ -135,6 +138,19 @@ pub fn parameter(
     initialize(context, place, span);
 
     Ok(target)
+}
+
+pub fn require_live(context: &mut LocalLoweringContext, target: HMIRPlaceID, span: &TokenRange) {
+    let place = context.runtime().place(target);
+    context
+        .runtime_mut()
+        .emit(MIRInstructionKind::RequireLive { place }, span.clone());
+}
+
+pub fn bind_local(context: &mut LocalLoweringContext, local: HMIRLocalID, value: HMIRValue) {
+    let value = value.clear_effects();
+    runtime::record_local(context, local, &value);
+    context.runtime_mut().scopes_mut().bind(local, value);
 }
 
 pub fn initialize(context: &mut LocalLoweringContext, target: HMIRPlaceID, span: &TokenRange) {

@@ -14,6 +14,7 @@ chl-hmir = { path = "../chl-hmir" }
 chl-hmir-lowering = { path = "../chl-hmir-lowering" }
 chl-lexer = { path = "../chl-lexer" }
 chl-log = { path = "../chl-log" }
+chl-lsp-data = { path = "../chl-lsp-data" }
 chl-parsing = { path = "../chl-parsing" }
 chl-pipeline = { path = "../chl-pipeline" }
 chl-pipeline-data = { path = "../chl-pipeline-data" }

@@ -95,7 +95,7 @@ fn build(
         verbose: false,
         dump: false,
         module_mode: true,
-        record_types: false,
+        record_lsp_data: false,
     };
     chl_pipeline::project::build(&base, &project, &profile, &selected)?;
     Ok(ProjectBuild { profile_directory: internal_directory.join(&profile.name), project })

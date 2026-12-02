@@ -11,7 +11,7 @@ use crate::{
         HMIREnvironment,
         function::{FnContext, LocalLoweringContext, RuntimeContext},
     },
-    eval::{aggregate::variant, storage},
+    eval::aggregate::variant,
     value::{self, place::HMIRPlaceBrand},
 };
 
@@ -40,7 +40,7 @@ pub(crate) fn lower(
     };
     let value = variant::construct(&mut context, ty, index, payload, &span)?;
     let value = Some(runtime::value(&mut context, &value, &span)?);
-    storage::close_scope(&mut context, &span)?;
+    emit::close_scope(&mut context, &span);
     context
         .runtime_mut()
         .emit(MIRInstructionKind::Return { value }, span.clone());

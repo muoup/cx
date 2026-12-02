@@ -187,6 +187,10 @@ impl HMIRValue {
         self.ty
     }
 
+    pub(crate) fn clear_effects(mut self) -> Self {
+        self.with_escape(false)
+    }
+
     pub(crate) fn with_escape(mut self, allowed: bool) -> Self {
         self.allow_escape = allowed;
         self

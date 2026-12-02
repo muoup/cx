@@ -9,6 +9,7 @@ use chl_log::{
 use chl_tokens::TokenRange;
 
 use crate::{
+    emit,
     env::function::{
         FnContext, LocalLoweringContext,
         runtime::{Defer, Emission, RuntimeScope},
@@ -19,7 +20,6 @@ use crate::{
         binding::{eval_block, eval_scoped},
         deduce,
         flow::{self, Evaluation},
-        storage,
     },
     log::hmir_error,
     value::{self, HMIRValue},
@@ -72,7 +72,8 @@ pub(crate) fn closing<T: 'static>(
         if completed && let FnContext::Runtime(runtime) = context.context() {
             expand(context, runtime.scopes().top())?;
         }
-        storage::close_scope(context, &span)
+        emit::close_scope(context, &span);
+        Ok(())
     })
 }
 
@@ -83,7 +84,7 @@ pub(super) fn leave(
 ) -> CHLResult<()> {
     for index in (depth..context.runtime().scopes().len()).rev() {
         expand(context, index)?;
-        storage::drop_scope(context, index, span)?;
+        emit::runtime::drop_scope(context, index, span);
     }
     Ok(())
 }
