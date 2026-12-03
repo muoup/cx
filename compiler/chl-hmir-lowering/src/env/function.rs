@@ -249,6 +249,10 @@ impl<'env, 'global, 'hmir> LocalLoweringContext<'env, 'global, 'hmir> {
         matches!(&self.context, FnContext::Runtime(runtime) if runtime.emission() == runtime::Emission::Unevaluated)
     }
 
+    pub fn detached_from_comptime(&self) -> bool {
+        matches!(&self.context, FnContext::Runtime(runtime) if runtime.from_comptime())
+    }
+
     pub fn nominal_scope(&self) -> Option<HMIRTypeID> {
         self.nominal_scope
     }

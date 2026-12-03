@@ -75,6 +75,13 @@ impl CHLError {
         self
     }
 
+    pub fn with_cause(mut self, cause: CHLError) -> Self {
+        self.notes
+            .push(CHLNote::from_context(cause.error.message(), cause.context));
+        self.notes.extend(cause.notes);
+        self
+    }
+
     pub fn notes(&self) -> &[CHLNote] {
         &self.notes
     }

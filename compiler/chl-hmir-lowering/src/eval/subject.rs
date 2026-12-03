@@ -96,6 +96,16 @@ pub(crate) fn detached<'parent, 'global, 'hmir>(
     span: &TokenRange,
 ) -> CHLResult<LocalLoweringContext<'parent, 'global, 'hmir>> {
     let frozen = comptime::inputs(context).into_iter().collect::<Bindings>();
+    let from_comptime = context.is_comptime() || context.detached_from_comptime();
+    let runtime_captures = match context.context() {
+        FnContext::Comptime(comptime) => comptime
+            .runtime_captures
+            .iter()
+            .filter(|(local, _)| context.get_local(local).is_none())
+            .map(|(&local, value)| (local, value.clone()))
+            .collect::<Vec<_>>(),
+        FnContext::Runtime(_) => Vec::new(),
+    };
     let locals = context
         .visible_locals()
         .into_iter()
@@ -125,9 +135,14 @@ pub(crate) fn detached<'parent, 'global, 'hmir>(
     );
     let mut runtime = RuntimeContext::new(prototype, HMIRPlaceBrand::DETACHED);
     runtime.set_emission(emission);
+    runtime.set_from_comptime(from_comptime);
     runtime.freeze(frozen.clone());
     let evaluation = context.evaluation();
     let mut child = context.child(None, FnContext::Runtime(runtime), Some(evaluation));
+    for (local, value) in runtime_captures {
+        let value = shadow(&mut child, value, span)?;
+        emit::storage::bind_local(&mut child, local, value);
+    }
     for (local, value, owned) in locals {
         let value = match (owned, frozen.get(&local)) {
             (Some(inner), _) => {

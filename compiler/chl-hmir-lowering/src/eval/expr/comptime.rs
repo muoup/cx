@@ -17,7 +17,7 @@ use crate::{
     env::function::{ComptimeContext, FnContext, LocalLoweringContext},
     eval::{
         EvalResult,
-        binding::UnboundLocal,
+        binding::UnavailableLocal,
         coerce, deduce, eval_expected,
         flow::{EvalExit, Evaluation, StopReason},
         name::type_value,
@@ -53,7 +53,7 @@ pub(crate) fn explicit(
     let span = span.clone();
     let annotate = move |result: EvalResult<Evaluation<HMIRValue>>| {
         result.map_err(|exit| match exit {
-            EvalExit::Diagnostic(error) if error.message_as::<UnboundLocal>().is_some() => {
+            EvalExit::Diagnostic(error) if error.message_as::<UnavailableLocal>().is_some() => {
                 EvalExit::Diagnostic(
                     error.with_note("while evaluating this comptime expression", Some(&span)),
                 )

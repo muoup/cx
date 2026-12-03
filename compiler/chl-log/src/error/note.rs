@@ -18,6 +18,13 @@ impl CHLNote {
         }
     }
 
+    pub(crate) fn from_context(message: impl Into<String>, context: CHLErrorContext) -> Self {
+        Self {
+            message: message.into(),
+            context: Some(context),
+        }
+    }
+
     pub fn message(&self) -> &str {
         &self.message
     }

@@ -12,6 +12,7 @@ use chl_hmir::{
 use chl_log::{
     CHLResult,
     catalogue::{analysis, mir, typecheck},
+    error::CHLError,
 };
 use chl_mir::MIRFunctionID;
 use chl_tokens::TokenRange;
@@ -303,6 +304,7 @@ pub(crate) fn call(
     partial: bool,
     defaults: Option<Vec<usize>>,
     span: &TokenRange,
+    callee_span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let params = function.signature().params();
     if function.signature().is_variadic() {
@@ -368,11 +370,12 @@ pub(crate) fn call(
         if omitted.is_some() && !matches!(given.kind(), HMIRExprKind::Hole(_)) {
             defaults.push(index);
         }
+        let frozen_arg = arg.is_some()
+            && !staged::is_code(context, ty)
+            && ((runtime && params[index].comptime()) || spliced);
         let evaluation = match arg {
             Some(arg) if staged::is_code(context, ty) => staged::argument(context, body, arg, ty),
-            Some(arg) if (runtime && params[index].comptime()) || spliced => {
-                comptime::freeze(context, body, arg, Some(ty))
-            }
+            Some(arg) if frozen_arg => comptime::freeze(context, body, arg, Some(ty)),
             Some(arg) => eval_expected(context, body, arg, Some(ty)).and_then(|evaluated| {
                 deduce::complete(context, body, evaluated, Some(ty), arg_span)
             }),
@@ -385,6 +388,20 @@ pub(crate) fn call(
                 EvalExit::Diagnostic(error.with_note(
                     format!("parameter '{name}' declared here"),
                     Some(parameter.span()),
+                ))
+            }
+            EvalExit::Diagnostic(error)
+                if frozen_arg
+                    && !context.detached_from_comptime()
+                    && error.code() == mir::COMPTIME_UNAVAILABLE.code =>
+            {
+                EvalExit::Diagnostic(comptime_argument_error(
+                    context,
+                    def,
+                    function,
+                    index,
+                    callee_span,
+                    error,
                 ))
             }
             exit => exit,
@@ -426,6 +443,7 @@ pub(crate) fn call(
         defaults.retain(|&index| values[index].is_some());
     }
     let span = span.clone();
+    let callee_span = callee_span.clone();
     let replay = (!deferred.is_empty()).then(|| args.to_vec());
     deduce::generated(deduction, context, values, &span).and_then(
         context,
@@ -440,9 +458,38 @@ pub(crate) fn call(
                 }
             }
             let function = symbol::function(context.env_mut(), def)?;
-            call(context, body, def, &function, values, &args, false, Some(defaults), &span)
+            call(
+                context,
+                body,
+                def,
+                &function,
+                values,
+                &args,
+                false,
+                Some(defaults),
+                &span,
+                &callee_span,
+            )
         },
     )
+}
+
+fn comptime_argument_error(
+    context: &LocalLoweringContext,
+    def: HMIRDefID,
+    function: &HMIRFunction,
+    index: usize,
+    callee_span: &TokenRange,
+    cause: CHLError,
+) -> CHLError {
+    let parameter = function.body().local(function.params()[index]);
+    let callee = symbol::name(context.env(), def);
+    let subject = match parameter.name() {
+        Some(name) => format!("parameter '{name}' of '{callee}'"),
+        None => format!("parameter {} of '{callee}'", index + 1),
+    };
+    let requirement = (subject, "a comptime value".into(), None);
+    hmir_error(callee_span, &mir::ENTITY_REQUIREMENT, requirement).with_cause(cause)
 }
 
 // Applies the function 'def' to the values given for its parameters; one without a value is left open

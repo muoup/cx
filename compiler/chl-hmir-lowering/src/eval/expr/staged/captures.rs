@@ -53,7 +53,7 @@ pub(super) fn collect(
                 .expect("Could not find local")),
             (None, FnContext::Runtime(_)) => {
                 Err(
-                    binding::unbound(context, *local, span, "this captured binding".into())
+                    binding::unavailable(context, *local, span, "this captured binding".into())
                         .with_note("binding declared here", Some(body.local(*local).span())),
                 )
             }

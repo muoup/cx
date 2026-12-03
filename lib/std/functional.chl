@@ -14,9 +14,9 @@ comptime ^T inspect(comptime type T = _, ^T value, fn func(^const T&) -> ^void) 
         yield move val;
     };
 
-comptime T ref* address_of(comptime type T = _, T& value) => &value;
-comptime T& dereference(comptime type T = _, T ref* value) => *value;
-comptime T copy(comptime type T = _, T& value)
+comptime ^T ref* address_of(type T = _, ^T& value) => &value;
+comptime ^T& dereference(type T = _, ^T ref* value) => *value;
+comptime ^T copy(type T = _, ^T& value)
     where
         pre: (!@type.is_nocopy(T))
     => @copy(value);

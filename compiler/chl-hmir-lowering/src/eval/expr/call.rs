@@ -39,6 +39,7 @@ pub(crate) fn eval_call(
     args: &[HMIRExprID],
     named: &[(CHLIdent, HMIRExprID)],
 ) -> EvalResult<Evaluation<HMIRValue>> {
+    let callee_span = body.expr(callee).span().clone();
     let (span, args, named) = (span.clone(), args.to_vec(), named.to_vec());
     eval(context, body, callee)?.chain(
         context,
@@ -47,7 +48,7 @@ pub(crate) fn eval_call(
         |_| None,
         move |context, body, callee, expected| {
             let callee = coerce::collapse(context, callee, &span)?;
-            apply(context, body, &span, callee, &args, &named)?
+            apply(context, body, &span, &callee_span, callee, &args, &named)?
                 .try_complete(context, body, expected)
         },
     )
@@ -91,7 +92,7 @@ pub(crate) fn apply_type(
         }
     }
     let callee = coerce::collapse(context, callee, span)?;
-    apply(context, body, span, callee, &[], &[])
+    apply(context, body, span, span, callee, &[], &[])
 }
 
 fn defaulted(function: Option<&HMIRFunction>, index: usize) -> bool {
@@ -123,6 +124,7 @@ fn apply(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     span: &TokenRange,
+    callee_span: &TokenRange,
     callee: HMIRValue,
     args: &[HMIRExprID],
     named: &[(CHLIdent, HMIRExprID)],
@@ -164,7 +166,18 @@ fn apply(
         if !partial {
             context_require(context, span, signature.contract().is_safe(), false)?;
         }
-        return dependent::call(context, body, def, function, applied, &args, partial, None, span);
+        return dependent::call(
+            context,
+            body,
+            def,
+            function,
+            applied,
+            &args,
+            partial,
+            None,
+            span,
+            callee_span,
+        );
     }
     let values = arguments(context, body, &signature, declared, applied, &args, partial)?;
     if partial {

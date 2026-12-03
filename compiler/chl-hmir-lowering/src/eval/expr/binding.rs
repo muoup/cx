@@ -57,23 +57,23 @@ pub(crate) fn lookup(
         Some(name) => format!("variable '{name}'"),
         None => "this variable".into(),
     };
-    if context.is_runtime() {
+    if context.is_runtime() && !context.detached_from_comptime() {
         return Err(hmir_error(
             span,
             &typecheck::CANNOT_INFER,
             format!("the type of {subject} from its initializer"),
         ));
     }
-    Err(unbound(context, local, span, subject))
+    Err(unavailable(context, local, span, subject))
 }
 
-pub(crate) struct UnboundLocal {
+pub(crate) struct UnavailableLocal {
     pub(crate) local: HMIRLocalID,
     pub(crate) evaluation: EvaluationID,
     subject: String,
 }
 
-impl CHLErrorMessage for UnboundLocal {
+impl CHLErrorMessage for UnavailableLocal {
     fn code(&self) -> String {
         mir::COMPTIME_UNAVAILABLE.code.into()
     }
@@ -83,13 +83,13 @@ impl CHLErrorMessage for UnboundLocal {
     }
 }
 
-pub(crate) fn unbound(
+pub(crate) fn unavailable(
     context: &LocalLoweringContext,
     local: HMIRLocalID,
     span: &TokenRange,
     subject: String,
 ) -> CHLError {
-    let message = UnboundLocal {
+    let message = UnavailableLocal {
         local,
         evaluation: context.evaluation(),
         subject,

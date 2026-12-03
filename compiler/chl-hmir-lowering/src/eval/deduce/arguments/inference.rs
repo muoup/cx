@@ -11,7 +11,7 @@ use crate::{
     env::function::LocalLoweringContext,
     eval::{
         EvalResult,
-        binding::UnboundLocal,
+        binding::UnavailableLocal,
         call::dependent::Frame,
         comptime, eval, eval_type,
         flow::{self, EvalExit, Evaluation},
@@ -187,7 +187,7 @@ pub(super) fn try_probe<T: Clone>(
             Ok(Evaluation::Ready(value)) => Ok(Some(value)),
             Ok(pending) => Ok(pending.standing().cloned()),
             Err(EvalExit::Diagnostic(error)) => {
-                if error.message_as::<UnboundLocal>().is_some_and(|missing| {
+                if error.message_as::<UnavailableLocal>().is_some_and(|missing| {
                     missing.evaluation == child.evaluation() && params.contains(&missing.local)
                 }) {
                     Ok(None)

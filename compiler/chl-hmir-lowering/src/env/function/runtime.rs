@@ -36,6 +36,7 @@ pub struct RuntimeContext {
     builder: MIRFunctionBuilder,
     brand: HMIRPlaceBrand,
     emission: Emission,
+    from_comptime: bool,
     splice_effects: Option<Vec<(usize, EscapeEffect)>>,
     // The values known of the locals a detached context binds placeholders for
     frozen: Bindings,
@@ -51,6 +52,7 @@ impl RuntimeContext {
             builder: MIRFunctionBuilder::new(prototype),
             brand,
             emission: Emission::Enabled,
+            from_comptime: false,
             splice_effects: None,
             frozen: Bindings::default(),
 
@@ -82,6 +84,14 @@ impl RuntimeContext {
 
     pub fn set_emission(&mut self, emission: Emission) {
         self.emission = emission;
+    }
+
+    pub fn from_comptime(&self) -> bool {
+        self.from_comptime
+    }
+
+    pub fn set_from_comptime(&mut self, from_comptime: bool) {
+        self.from_comptime = from_comptime;
     }
 
     pub fn emit(&mut self, kind: MIRInstructionKind, span: TokenRange) {
