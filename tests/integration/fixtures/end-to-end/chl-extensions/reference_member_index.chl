@@ -3,12 +3,12 @@
 #include <stdio.h>
 
 struct cursor {
-    const _str& source;
+    const str ref* source;
     usize position;
 };
 
 int cursor::peek(cursor& this) {
-    return this.source[this.position];
+    return ((const char*) this.source)[this.position];
 }
 
 int main() {

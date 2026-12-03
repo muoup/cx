@@ -1,0 +1,6 @@
+/* CHL-ERROR: a reference of type 'int&' cannot be used in a local variable declaration */
+int main() {
+    int value = 4;
+    int& alias = value;
+    return alias - 4;
+}

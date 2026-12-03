@@ -1,0 +1,7 @@
+/* CHL-ERROR: cannot be used in an array element */
+typedef int& alias;
+
+int main() {
+    alias elements[1];
+    return 0;
+}

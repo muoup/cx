@@ -612,7 +612,7 @@ fn parse_expr_val(
             suffix: literal.suffix,
             val: literal.value.into(),
         },
-        TokenKind::StringLiteral(value) => HIRExprKind::StringLiteral { val: value.clone() },
+        TokenKind::StringLiteral(value) => HIRExprKind::StringLiteral { val: value.clone(), c_mode: data.c_mode || data.in_include() },
 
         // In value position this is the address of a label rather than a logical and.
         operator!(DoubleAmpersand) => {

@@ -147,7 +147,7 @@ fn array(
         )?;
         if fields.len() == 1
             && matches!(context.env().resolve_kind(element), HMIRTypeKind::Int(int) if int.width() == HMIRIntWidth::I8)
-            && matches!(context.env().resolve_kind(context.env().referent(value.ty())), HMIRTypeKind::Str(_))
+            && matches!(context.env().resolve_kind(context.env().pointer_inner(value.ty()).unwrap_or_else(|| context.env().referent(value.ty()))), HMIRTypeKind::Str(_))
         {
             return Ok(Evaluation::Ready(coerce::implicit::standard(context, value, ty, span)?));
         }

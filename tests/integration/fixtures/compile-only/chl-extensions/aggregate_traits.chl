@@ -23,9 +23,9 @@ struct PinnedArray : @unsafe_move {
 
 struct Borrowed {
     Resource* resource;
-    Resource& reference;
+    Resource ref* reference;
     Pinned* pinned;
-    Pinned& pinned_reference;
+    Pinned ref* pinned_reference;
 };
 
 enum union Result : @nodrop {

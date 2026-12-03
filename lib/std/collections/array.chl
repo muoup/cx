@@ -25,10 +25,10 @@ comptime ^array(T, len) array::new(comptime type T, comptime usize len)
 comptime usize array::length(comptime type T = _, comptime usize len = _, ^array(T, len)& array)
     => len;
 
-std::opt(T&) array::get(comptime type T = _, comptime usize len = _, array(T, len)& array, usize index)
+std::opt(T ref*) array::get(comptime type T = _, comptime usize len = _, array(T, len)& array, usize index)
 {
     if (index >= len) return _::none();
-    return _::some(array.data[index]);
+    return _::some(&array.data[index]);
 }
 
 T& array::at(comptime type T = _, comptime usize len = _, array(T, len)& array, usize index) {

@@ -17,9 +17,9 @@ T& generic_view(Wrapped(_: T)& value) => value as T&;
 
 int main() {
     Strong value = 4 as Strong;
-    int& first = view(value);
-    first = 7;
-    const int& second = read_only(value);
+    auto first = &view(value);
+    *first = 7;
+    auto second = &read_only(value);
     int projected = 2 * 3.9 as shape.T + 1;
     int product = 5.9 as int * (1 + 1);
     int grouped = 5.9 as (int) * 2;
@@ -29,7 +29,7 @@ int main() {
     int* pointer = 0 as int*;
     Wrapped(int) wrapped = 5 as Wrapped(int);
     generic_view(wrapped) = 11;
-    bool ok = second == 7 && projected == 7 && product == 10 && grouped == 10 && called == 4
+    bool ok = *second == 7 && projected == 7 && product == 10 && grouped == 10 && called == 4
         && chained == 6 && conditional == 8 && pointer == 0 && (wrapped as int) == 11;
     volatile_view(value) = 9;
     if (ok && (int)value == 9) puts("ok");

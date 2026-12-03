@@ -30,8 +30,8 @@ int main() {
     int before = calls;
     int result = first;
     printf("%d %d %d %ld\n", before, result, calls, (long) second);
-    int& alias = specialize(reference);
-    alias = 42;
+    auto alias = &specialize(reference);
+    *alias = 42;
     printf("%d\n", shared);
     return 0;
 }

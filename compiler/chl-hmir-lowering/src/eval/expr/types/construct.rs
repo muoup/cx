@@ -240,12 +240,13 @@ fn member(
 ) -> CHLResult<HMIRTypeID> {
     let ty = flow::top(eval_type(context, body, expr).and_then(|ty| ty.description()))?;
     let subject = match owner {
-        HMIRExprTypeKind::Array { .. } => "array element",
+        HMIRExprTypeKind::Array { .. } => "an array element",
         HMIRExprTypeKind::Struct { .. }
         | HMIRExprTypeKind::Union { .. }
-        | HMIRExprTypeKind::TaggedUnion { .. } => "member",
+        | HMIRExprTypeKind::TaggedUnion { .. } => "an aggregate member",
         _ => return Ok(ty),
     };
+    types::require_nonreference(context.env(), ty, subject, body.expr(expr).span())?;
     let flexible = matches!(owner, HMIRExprTypeKind::Struct { .. })
         && context.env().is_unbounded_array(ty);
     if demand::complete(context.env_mut(), ty)? || flexible {

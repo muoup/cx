@@ -25,12 +25,12 @@ span(const T) span::as_const(comptime type T = _, span(T) this) {
     return span::new(.T = const T, (const T*) this.data, this.length);
 }
 
-std::opt(T&) span::get(comptime type T = _, span(T)& this, usize index) {
+std::opt(T ref*) span::get(comptime type T = _, span(T)& this, usize index) {
     if (index >= this.length) {
         return _::none();
     }
 
-    return _::some(this.data[index]);
+    return _::some(&this.data[index]);
 }
 
 T& span::at(comptime type T = _, span(T)& this, usize index) {
@@ -80,14 +80,14 @@ where pre: (sizeof(T) != 0 && sizeof(U) != 0)
     return span::new(.T = U, (U*) this.data, bytes / sizeof(U));
 }
 
-std::opt(T&) span::first(comptime type T = _, span(T)& this) {
-    return this |>(1) span::get(T, 0);
+std::opt(T ref*) span::first(comptime type T = _, span(T)& this) {
+    return span::get(this, 0);
 }
 
-std::opt(T&) span::last(comptime type T = _, span(T)& this) {
+std::opt(T ref*) span::last(comptime type T = _, span(T)& this) {
     if (this.length == 0) {
         return _::none();
     }
 
-    return _::some(this.data[this.length - 1]);
+    return _::some(&this.data[this.length - 1]);
 }

@@ -1,4 +1,4 @@
-/* CHL-STDOUT: a 3 copied 3 explicit 200 */
+/* CHL-STDOUT: a 3 copied 100 explicit 200 */
 /* CHL-STDOUT-NEXT: b 5 */
 /* CHL-STDOUT-NEXT: c 8 */
 /* CHL-STDOUT-NEXT: owned 11 */
@@ -18,14 +18,13 @@ int*& pass_pointer(int*& value) {
 
 int main() {
     int a = 1;
-    int& r = a;
-    auto copied = a;
-    auto aliased = r;
-    auto called = pass(a);
+    auto copied = @copy(a);
+    auto aliased = &a;
+    auto called = &pass(a);
     auto explicit_copy = @copy(pass(a));
     copied = 100;
-    aliased = 2;
-    called = 3;
+    *aliased = 2;
+    *called = 3;
     explicit_copy = 200;
     printf("a %d copied %d explicit %d\n", a, copied, explicit_copy);
 
@@ -36,13 +35,13 @@ int main() {
     printf("b %d\n", b);
 
     int c = 6;
-    std::optional::opt(int&) wrapped = std::optional::opt(int&)::some(c);
+    std::optional::opt(int ref*) wrapped = std::optional::opt(int ref*)::some(&c);
     match (wrapped) {
-        some(auto v) => .{ v = 7; },
+        some(auto v) => .{ *v = 7; },
         none() => (),
     }
     match (wrapped) {
-        some(auto& v) => .{ v += 1; },
+        some(auto& v) => .{ *v += 1; },
         none() => (),
     }
     printf("c %d\n", c);
@@ -62,10 +61,10 @@ int main() {
     }
 
     int d = 12;
-    int& through = std::optional::opt(int&)::some(d) |> std::optional::opt::unwrap();
-    through = 13;
-    auto moved = move r;
-    moved = 14;
+    int ref* through = std::optional::opt(int ref*)::some(&d) |> std::optional::opt::unwrap();
+    *through = 13;
+    auto moved = move aliased;
+    *moved = 14;
     printf("d %d a %d\n", d, a);
     return 0;
 }

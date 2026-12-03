@@ -1,5 +1,5 @@
 int main() {
-    const _str& text = "hello";
+    const str ref* text = "hello";
     char copy[_] = text;
     return 0;
 }

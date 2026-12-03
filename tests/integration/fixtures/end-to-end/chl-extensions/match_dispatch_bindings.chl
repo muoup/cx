@@ -2,7 +2,7 @@
 
 struct Pair { int left; int right; };
 enum union Entry { none, pair :: Pair };
-enum union Referenced { slot :: int& };
+enum union Referenced { slot :: int ref* };
 
 int effects = 0;
 Entry create_entry() { ++effects; return Entry::pair({3, 4}); }
@@ -74,8 +74,8 @@ int main() {
     if (numbers[1] != 4) return 1;
 
     int scalar = 5;
-    Referenced reference = Referenced::slot(scalar);
-    int loaded = match (move reference) { slot(auto value) => value, };
+    Referenced reference = Referenced::slot(&scalar);
+    int loaded = match (move reference) { slot(auto value) => *value, };
     printf("%d %d %d %d %d %d %d %d\n", effects, seen, copy.left, original, contextual_pair.right, chosen, constructed.right, loaded);
     return 0;
 }

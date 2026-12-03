@@ -15,7 +15,7 @@ extern "C":
 
 public:
 
-lisp_node parse(const _str& source) {
+lisp_node parse(const str ref* source) {
     parser p = {
         .source = source,
         .pos = 0
@@ -27,7 +27,7 @@ lisp_node parse(const _str& source) {
 private:
 
 struct parser {
-    const _str& source;
+    const str ref* source;
     usize pos;
 };
 
@@ -41,15 +41,15 @@ bool is_delimiter(char c) {
     return 1 == 0;
 }
 
-bool is_number_token(const _str& token) {
-    if (isdigit(token[0]) != 0) {
+bool is_number_token(const str ref* token) {
+    if (isdigit(((const char*) token)[0]) != 0) {
         return 1 == 1;
     }
 
-    return token[0] == '-' && isdigit(token[1]) != 0;
+    return ((const char*) token)[0] == '-' && isdigit(((const char*) token)[1]) != 0;
 }
 
-std::string string_from_owned_token(_str& token) {
+std::string string_from_owned_token(str ref* token) {
     std::string result = std::string::new();
     result |> std::string::append_str(token);
     free(token);
@@ -57,7 +57,7 @@ std::string string_from_owned_token(_str& token) {
 }
 
 char parser::peek(parser& this) {
-    return this.source[this.pos];
+    return ((const char*) this.source)[this.pos];
 }
 
 char parser::advance(parser& this) {

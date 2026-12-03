@@ -1,0 +1,7 @@
+/* CHL-ERROR: cannot be used in an aggregate member */
+import std::optional;
+
+int main() {
+    std::optional::opt(int&) item = _::none();
+    return 0;
+}

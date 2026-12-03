@@ -29,7 +29,7 @@ string(.A = A) string::clone(const string(.A = _: A)& this)
 void string::drop(string(.A = _: A) this)
     => std::vector::drop((std::vector(u8, .A = A)) move this);
 
-string(.A = A) string::from_str(comptime string::allocator_type A = string::default_allocator(), const _str& text)
+string(.A = A) string::from_str(comptime string::allocator_type A = string::default_allocator(), const str ref* text)
     => string::from_bytes(.A = A, str::as_const_bytes(text));
 
 string(.A = A) string::from_bytes(
@@ -54,11 +54,11 @@ std::vector(u8, .A = A) string::into_bytes(string(.A = _: A) this) {
     return move bytes;
 }
 
-const _str& string::as_str(const string(.A = _)& this) {
-    return @unsafe((const _str&) (const char*) this.alloc.data);
+const str ref* string::as_str(const string(.A = _)& this) {
+    return @unsafe((const str ref*) (const char*) this.alloc.data);
 }
 
-void string::append_str(string(.A = _)& this, const _str& text)
+void string::append_str(string(.A = _)& this, const str ref* text)
     => string::append_bytes(this, str::as_const_bytes(text));
 
 /// 
@@ -89,7 +89,7 @@ bool string::equals(const string(.A = _)& this, const string(.A = _)& other)
 
 string(.A = A) str::substring(
     comptime string::allocator_type A = string::default_allocator(), 
-    const _str& this, 
+    const str ref* this,
     usize start, usize end
 ) {
     auto bytes = str::as_const_bytes(this);
@@ -97,13 +97,13 @@ string(.A = A) str::substring(
     return string::from_bytes(.A = A, std::span::new(bytes.data + start, end - start));
 }
 
-bool str::equals(const _str& this, const _str& other) => strcmp(this, other) == 0;
+bool str::equals(const str ref* this, const str ref* other) => strcmp(this, other) == 0;
 
-usize str::length(const _str& this) => strlen(this);
+usize str::length(const str ref* this) => strlen(this);
 
-std::span(u8) str::as_bytes(_str& this) => std::span::new((u8*) this, str::length(this));
+std::span(u8) str::as_bytes(str ref* this) => std::span::new((u8*) this, str::length(this));
 
-std::span(const u8) str::as_const_bytes(const _str& this)
+std::span(const u8) str::as_const_bytes(const str ref* this)
     => std::span::new((const u8*) this, str::length(this));
 
 private:

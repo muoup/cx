@@ -280,6 +280,7 @@ fn global_value(
         });
     }
     let mut ty = merged.expect("a global has a type");
+    types::require_nonreference(context.env(), ty, "a global variable declaration", span)?;
     let linkage = declaration::linkage(def);
     let unbounded = matches!(
         context.env().resolve_kind(ty),
@@ -357,7 +358,9 @@ fn comptime_value(
         flow::boundary(eval_type(context, global.body(), global.ty()))?.description(),
     )?;
     if !matches!(context.env().resolve_kind(declared), HMIRTypeKind::Type) {
+        types::require_nonreference(context.env(), declared, "a global variable declaration", span)?;
         let value = eval::eval_comptime(context, global.body(), global.initializer(), Some(declared))?;
+        types::require_nonreference(context.env(), value.ty(), "a global variable declaration", span)?;
         let value: HMIRValue =
             comptime::independent(context, value, "a comptime global initializer", span)?.into();
         let origin = (!matches!(

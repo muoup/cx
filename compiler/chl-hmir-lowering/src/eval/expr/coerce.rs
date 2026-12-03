@@ -247,7 +247,7 @@ pub(crate) fn pointer(
     span: &TokenRange,
 ) -> HMIRTypeID {
     let env = context.env();
-    let (pointee, other) = match env.is_void(right) {
+    let (pointee, other) = match env.is_void(right) || (env.is_str(left) && is_char(env, right)) {
         true => (right, left),
         false => (left, right),
     };

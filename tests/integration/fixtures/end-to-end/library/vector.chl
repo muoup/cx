@@ -17,8 +17,8 @@ int main() {
     printf("Vector length: %zu\n", vec.length);
     printf("Vector capacity: %zu\n", vec |> std::collections::vector::vector::capacity());
     
-    std::optional::opt(int&) maybe_value = vec |> std::collections::vector::vector::get(0);
-    int value = move maybe_value |> std::optional::opt::unwrap();
+    std::optional::opt(int ref*) maybe_value = vec |> std::collections::vector::vector::get(0);
+    int value = *(move maybe_value |> std::optional::opt::unwrap());
     
     printf("vec[0]: %d\n", value);
     move vec |> std::collections::vector::vector::drop();

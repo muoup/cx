@@ -108,6 +108,60 @@ fn step(
         env.resolve_kind(source).clone(),
         env.resolve_kind(target).clone(),
     );
+    if let HMIRTypeKind::ReferenceTo { inner, .. } = from
+        && matches!(
+            env.resolve_kind(inner),
+            HMIRTypeKind::PointerTo {
+                kind: PointerKind::Ref,
+                ..
+            }
+        )
+        && matches!(
+            to,
+            HMIRTypeKind::Array { .. } | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. })
+        )
+    {
+        return promotion::step(context, value, false, span);
+    }
+    if let HMIRTypeKind::PointerTo {
+        inner,
+        kind: PointerKind::Ref,
+    } = from
+        && let HMIRTypeKind::Str(Some(length)) = *env.resolve_kind(inner)
+        && let HMIRTypeKind::Array {
+            element,
+            length: bound,
+        } = to
+    {
+        return string(context, value, target, element, length, Some(bound), span);
+    }
+    if let HMIRTypeKind::PointerTo {
+        inner,
+        kind: PointerKind::Ref,
+    } = from
+        && let HMIRTypeKind::Str(Some(length)) = *env.resolve_kind(inner)
+        && let HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) = to
+    {
+        return string(context, value, target, element, length, None, span);
+    }
+    if let (
+        HMIRTypeKind::PointerTo {
+            inner,
+            kind: PointerKind::Ref,
+        },
+        HMIRTypeKind::PointerTo {
+            inner: target_inner,
+            kind: PointerKind::Standard,
+        },
+    ) = (&from, &to)
+        && env.is_str(*inner)
+        && is_char(env, *target_inner)
+        && qualified(env, source, target)
+        && env.strong_identifier(*inner).is_none()
+        && env.strong_identifier(*target_inner).is_none()
+    {
+        return Ok(Coercion::Applied(value.with_ty(target)));
+    }
     match (env.resolve_kind(env.referent(source)), &to) {
         (HMIRTypeKind::Str(Some(length)), HMIRTypeKind::Array { element, length: bound }) => {
             return string(context, value, target, *element, *length, Some(*bound), span);
@@ -456,7 +510,9 @@ fn string(
         None => types::array(context.env_mut(), target, bound, span),
         Some(_) => target,
     };
-    let value = if context.env().is_reference(value.ty()) {
+    let value = if context.env().is_reference(value.ty())
+        || context.env().pointer_kind(value.ty()) == Some(PointerKind::Ref)
+    {
         value
     } else {
         coerce::temporary(context, &value, span)?

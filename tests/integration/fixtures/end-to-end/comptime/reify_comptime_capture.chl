@@ -61,8 +61,8 @@ void run_hole_tests(comptime int bias) {
     fn* add_bias(int) -> int = @reify(_, |auto x| => x + bias);
     ops table = { .apply = @reify(_, |auto x| => x + bias * 2) };
     int direct = invoke_unary(@reify(_, |auto x| => x * bias), 10);
-    auto synthesized = @reify(_, |^int x| => x + bias * 2);
-    auto nullary = @reify(_, emit bias);
+    fn* synthesized(int) -> int = @reify(_, |^int x| => x + bias * 2);
+    fn* nullary() -> int = @reify(_, emit bias);
     printf(
         "hole %d %d %d %d\n",
         add_bias(10),
@@ -74,7 +74,7 @@ void run_hole_tests(comptime int bias) {
 
 void run_ref_tests(comptime int step) {
     fn* bump(int&) -> void = @reify(fn(int&) -> void, |auto x| => .{ x += step; });
-    auto bump_synth = @reify(_, |^int& x| => .{ x += step * 2; });
+    fn* bump_synth(int&) -> void = @reify(_, |^int& x| => .{ x += step * 2; });
     int value = 0;
     bump(value);
     bump_synth(value);

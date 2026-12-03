@@ -7,8 +7,12 @@ import std::{collections::{array, vector}, collections::span, optional} as std;
 int main() {
     auto array = std::array::new(int, 2);
     std::array::at(array, 1) = 41;
-    if (std::array::get(array, 1) is some(auto element)) element++;
+    if (std::array::get(array, 1) is some(auto element)) (*element)++;
     auto items = std::array::as_span(array);
+    int ref* first;
+    first = std::span::first(items) |> std::opt::unwrap();
+    auto last = std::span::last(items) |> std::opt::unwrap();
+    if (*first != 0 || *last != 42) return 1;
     auto tail = std::span::subspan(items, 1, 1) |> std::opt::unwrap();
     auto vector = std::vector::from_span(std::span::as_const(tail));
     printf("%d %d %d %d %d\n", array.data[1], std::span::at(tail, 0),

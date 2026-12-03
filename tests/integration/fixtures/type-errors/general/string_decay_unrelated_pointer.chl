@@ -1,2 +1,2 @@
-const int* integers(const _str& text) => text;
+const int* integers(const str ref* text) => text;
 int main() { return 0; }

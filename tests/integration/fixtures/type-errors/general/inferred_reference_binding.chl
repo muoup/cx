@@ -1,0 +1,9 @@
+/* CHL-ERROR: cannot be used in a local variable declaration */
+/* CHL-ERROR: use '&' to store a pointer to the referent or '@copy' to copy a copyable value */
+int& pick(int& value) => value;
+
+int main() {
+    int value = 1;
+    auto alias = pick(value);
+    return alias;
+}

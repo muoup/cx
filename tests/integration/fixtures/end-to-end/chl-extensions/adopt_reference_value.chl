@@ -2,8 +2,8 @@
 #include <stdio.h>
 int main() {
     int x = 7;
-    int& r = x;
-    int alias = @unsafe(@adopt(r));
+    auto r = &x;
+    int alias = @unsafe(@adopt(*r));
     alias = 9;
     printf("%d\n", x);
     return 0;

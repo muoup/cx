@@ -83,13 +83,13 @@ comptime int unions(int which) {
 comptime int mutation(int which) {
     Holder holder = { 0, 0 };
     int value = 1;
-    int& alias = value;
-    alias = 11;
-    int& extra = holder.extra;
-    extra = 22;
+    auto alias = &value;
+    *alias = 11;
+    auto extra = &holder.extra;
+    *extra = 22;
     holder.target = &value;
     *holder.target -= 6;
-    if (which == 0) return alias + 6;
+    if (which == 0) return *alias + 6;
     if (which == 1) return holder.extra;
     return value;
 }

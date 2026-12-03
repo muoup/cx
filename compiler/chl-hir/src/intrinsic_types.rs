@@ -284,5 +284,5 @@ pub const INTRINSIC_TYPES: &[(&str, fn(&ArchitectureConfig) -> Option<HIRIntrins
     ("_Complex long double", |_| {
         Some(HIRIntrinsicType::Float { bytes: 8 })
     }),
-    ("_str", |_| Some(HIRIntrinsicType::Str)),
+    ("str", |_| Some(HIRIntrinsicType::Str)),
 ];

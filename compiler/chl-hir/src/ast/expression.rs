@@ -1,6 +1,6 @@
 use chl_namespace::module::QualifiedName;
-use chl_tokens::token::{FloatSuffix, IntegerBase, IntegerSuffix};
 use chl_tokens::TokenRange;
+use chl_tokens::token::{FloatSuffix, IntegerBase, IntegerSuffix};
 use chl_util::{identifier::CHLIdent, unsafe_float::FloatWrapper};
 use speedy::{Readable, Writable};
 
@@ -78,6 +78,7 @@ pub enum HIRExprKind {
     },
     StringLiteral {
         val: String,
+        c_mode: bool,
     },
 
     If {

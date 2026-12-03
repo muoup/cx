@@ -4,7 +4,7 @@ comptime type T = int;
 
 struct Shape : @comptime {
     type T;
-    const _str& header;
+    const str ref* header;
 };
 
 comptime Shape client = { int, "CLIENT" };

@@ -105,7 +105,7 @@ impl IntrinsicSource<HMIRExprID, HMIRExprID> for Arguments<'_, '_> {
         };
         self.next();
         match &arg.kind {
-            HIRExprKind::StringLiteral { val } => Ok(Some(val.clone())),
+            HIRExprKind::StringLiteral { val, .. } => Ok(Some(val.clone())),
             _ => self.not_literal(arg, "a string literal"),
         }
     }

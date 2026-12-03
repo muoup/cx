@@ -29,9 +29,13 @@ pub(crate) fn eval_literal(
 ) -> HMIRValue {
     match literal {
         HMIRLiteral::Unit => value::unit(context.env()),
-        HMIRLiteral::Str(value) => {
+        HMIRLiteral::Str(value, c_mode) => {
             let ty = types::realize(context.env_mut(), HMIRTypeKind::Str(Some(value.len() as u64 + 1)), span);
-            let ty = types::reference(context.env_mut(), ty, None, span);
+            let ty = if *c_mode {
+                types::reference(context.env_mut(), ty, None, span)
+            } else {
+                types::pointer(context.env_mut(), ty, chl_hmir::ty::PointerKind::Ref, span)
+            };
             value::string(ty, value.clone())
         }
         HMIRLiteral::Int { value, ty } => {

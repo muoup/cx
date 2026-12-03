@@ -12,13 +12,13 @@ comptime ^void exercise_quotes() {
     auto project = |^int& value| => value;
 
     return emit .{
-        int& global_alias = quoted;
-        global_alias = 5;
+        auto global_alias = &quoted;
+        *global_alias = 5;
 
         int value = 3;
-        int& alias = project(emit value);
+        auto alias = &project(emit value);
         int copy = project(emit value);
-        alias = 7;
+        *alias = 7;
         printf("%d %d %d\n", global, value, copy);
     };
 }

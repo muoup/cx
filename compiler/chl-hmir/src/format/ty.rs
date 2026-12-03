@@ -28,7 +28,7 @@ pub(super) fn write_literal(f: &mut Formatter<'_>, literal: &HMIRLiteral) -> fmt
             write!(f, "{value}:")?;
             write_float_type(f, ty)
         }
-        HMIRLiteral::Str(value) => write!(f, "{value:?}"),
+        HMIRLiteral::Str(value, _) => write!(f, "{value:?}"),
     }
 }
 

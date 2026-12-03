@@ -7,10 +7,10 @@ typedef struct Local { double unrelated; } Local;
 
 int main() {
     lib::Pair p = { 4, 8 };
-    lib::Pair& alias = p;
-    other::Pair& again = alias;
+    lib::Pair ref* alias = &p;
+    other::Pair ref* again = alias;
     long first = lib::offset;
     lib::offset = first + 1;
-    printf("%d %ld %ld %d %d %g\n", lib::total(again), lib::local_copy(6), lib::offset, lib::Pair::associated(p), nested::only_nested(), lib::marker());
+    printf("%d %ld %ld %d %d %g\n", lib::total(*again), lib::local_copy(6), lib::offset, lib::Pair::associated(p), nested::only_nested(), lib::marker());
     return 0;
 }

@@ -12,6 +12,8 @@
 (lifetime_modifier) @type.parameter
 
 (type (qualified_name) @type)
+((type (qualified_name (identifier) @type.builtin) @_str)
+ (#eq? @_str "str"))
 (type (templated_name) @type)
 (type (type_application (qualified_name) @type))
 (struct_definition name: (identifier) @type)

@@ -22,12 +22,12 @@ int main() {
 
     int first = 1;
     int second = 2;
-    std::optional::opt(int&) a = std::optional::opt(int&)::some(first);
-    std::optional::opt(int&) b = std::optional::opt(int&)::some(second);
-    int& defaulted = take(move a);
-    int& hole = take(.T = _, move b);
-    defaulted = 8;
-    hole = 9;
+    std::optional::opt(int ref*) a = std::optional::opt(int ref*)::some(&first);
+    std::optional::opt(int ref*) b = std::optional::opt(int ref*)::some(&second);
+    int ref* defaulted = take(move a);
+    int ref* hole = take(.T = _, move b);
+    *defaulted = 8;
+    *hole = 9;
     printf("written %d %d\n", first, second);
     return 0;
 }

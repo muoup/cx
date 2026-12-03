@@ -19,6 +19,6 @@ int main() {
     printf("%d %d %d %ld\n", base, derived, self_size, sparse_tail);
     printf("%d %d\n", first == (int*)&second, second == (int*)&first);
     printf("%d %d\n", head.next->value, (int)sizeof(Node));
-    printf("%d %d %d %d\n", (int)sizeof(Pair), (int)alignof(Pair), (int)sizeof(local), (int)sizeof("abc"));
+    printf("%d %d %d %d\n", (int)sizeof(Pair), (int)alignof(Pair), (int)sizeof(local), (int)sizeof(*"abc"));
     return 0;
 }

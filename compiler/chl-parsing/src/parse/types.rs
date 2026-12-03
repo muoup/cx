@@ -111,7 +111,7 @@ pub(super) fn starts_type(data: &mut ParserData, position: TypePosition) -> CHLR
             }
             if name
                 .root_name_ref()
-                .is_some_and(|root| is_intrinsic_type(root.as_str()))
+                .is_some_and(|root| (native || root.as_str() != "str") && is_intrinsic_type(root.as_str()))
             {
                 return Ok(true);
             }

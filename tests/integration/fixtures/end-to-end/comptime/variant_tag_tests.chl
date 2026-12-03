@@ -16,9 +16,9 @@ comptime bool folded_none = Maybe::some(3) is none();
 
 comptime bool local_test() {
     Maybe value = Maybe::none();
-    Maybe& ref = value;
+    auto ref = &value;
     Maybe* pointer = &value;
-    return value is none() && !(ref is Alias::some(_)) && (*pointer) is none();
+    return value is none() && !((*ref) is Alias::some(_)) && (*pointer) is none();
 }
 
 comptime bool local_flag = local_test();

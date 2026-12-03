@@ -13,5 +13,5 @@ pub enum HMIRLiteral {
         value: FloatWrapper,
         ty: HMIRFloatType,
     },
-    Str(String),
+    Str(String, bool),
 }

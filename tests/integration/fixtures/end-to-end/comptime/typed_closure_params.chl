@@ -13,8 +13,8 @@ int main() {
     with(emit x, |^int& v| => .{ v += 1; });
     int d = apply(|auto a, auto b| => a - b, emit 8, emit 3);
     int output = 0;
-    int& reference = output;
-    reference = apply(|auto a, auto b| => a - b, emit 8, emit 3);
+    auto reference = &output;
+    *reference = apply(|auto a, auto b| => a - b, emit 8, emit 3);
     printf("%d %d %d\n", x, d, output);
     return 0;
 }

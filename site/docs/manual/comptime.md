@@ -63,7 +63,7 @@ comptime expr T opt::try(expr opt<T> this) {
 Above also introduces the 'emit' operator. In comptime contexts, the 'emit' operator converts the provided operand into a staged expression. In a runtime function, an rvalue expression passed through a method call to a comptime function expecting a staged expression will handle 'staging' the provided parameter automatically, as such the above function can be invoked like so:
 
 ```chl
-std::opt<int> parse_integer(const _str& input) { ... }
+std::opt<int> parse_integer(const str ref* input) { ... }
 
 int i = parse_integer(string)
     |> std::opt::try();
@@ -101,7 +101,7 @@ comptime expr void opt::map<T, U>(opt(T) this, expr U(T) proc) {
 At the call site, `|parameters| statement` constructs the staged expression. The parameter types come from the comptime function prototype, so the call site supplies only their names:
 
 ```chl
-std::opt<_str&> str_val = ...;
+std::opt<str ref*> str_val = ...;
 std::opt<usize> size_val = move i_val
     |> std::opt::map(|val| std::str_length(val));
 ```

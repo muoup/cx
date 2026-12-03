@@ -53,7 +53,7 @@ comptime ^T opt::unwrap_or(type T = _, ^opt(T) self, ^T default_value) =>
         none() => default_value!,
     };
 
-comptime ^T opt::expect(type T = _, ^opt(T) self, ^_str& error) =>
+comptime ^T opt::expect(type T = _, ^opt(T) self, ^str ref* error) =>
     emit match (self) {
         some(auto value) => move value,
         none() => std::panic(error)

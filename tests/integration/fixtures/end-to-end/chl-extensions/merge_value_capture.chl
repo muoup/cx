@@ -31,8 +31,8 @@ int main() {
     };
     int logical = (matched && chosen.value) || 0;
     int other = 5;
-    auto alias = value ? other : value;
-    alias = 17;
+    auto alias = &(value ? other : value);
+    *alias = 17;
     Pair pair = snapshot();
     printf("%d %d %d %d %d %d %d %d\n",
         value, yielded, chosen.value, matched, logical, other, pair.left, pair.right);

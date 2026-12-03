@@ -24,9 +24,8 @@ comptime ^void synthesized() {
 
 comptime ^void stored() {
     auto g = |^int x| => x + 10;
-    auto h = g;
-    auto d = dbl;
-    return emit .{ use(h); use(d); printf("%d\n", g(emit 5)); };
+    auto h = @copy(g);
+    return emit .{ use(h); use(dbl); printf("%d\n", g(emit 5)); };
 }
 
 int main() {

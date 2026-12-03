@@ -11,7 +11,7 @@ comptime ^T pass(comptime type T, ^T value) {
 
 comptime ^int folded() => 1 + 2;
 
-comptime ^void show(^const _str& message) => emit printf("%s\n", message);
+comptime ^void show(^const str ref* message) => emit printf("%s\n", message);
 
 int main() {
     int a = pass(int, 37);

@@ -14,6 +14,6 @@ comptime i32 distance() {
 }
 
 int main() {
-    printf("%d %d %d\n", length("hello"), length("abc" + 1), distance());
+    printf("%d %d %d\n", length("hello"), length((const char*) "abc" + 1), distance());
     return 0;
 }

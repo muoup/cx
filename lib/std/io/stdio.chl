@@ -9,14 +9,14 @@ public:
 ///
 /// Writes the provided C string to stdout
 ///
-void print(const _str& s) {
+void print(const str ref* s) {
     fputs(s, stdout);
 }
 
 ///
 /// Writes the provided C string followed by a newline to stdout
 ///
-void println(const _str& s) {
+void println(const str ref* s) {
     puts(s);
 }
 

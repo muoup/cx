@@ -8,13 +8,14 @@ int& pick(int& value) {
     return value;
 }
 
+float& pick_float(float& value) => value;
+
 int main() {
     std::string text = std::string::from_str("text");
     int count = 7;
     float half = 2.5f;
-    float& half_ref = half;
 
-    printf("%s %d %f\n", text |> std::string::as_str(), pick(count), half_ref);
+    printf("%s %d %f\n", text |> std::string::as_str(), pick(count), pick_float(half));
     move text |> std::string::drop();
     return 0;
 }

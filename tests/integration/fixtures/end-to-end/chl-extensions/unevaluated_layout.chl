@@ -36,7 +36,7 @@ int main() {
     usize kind = sizeof(selected_type());
     usize constant = sizeof(selected_value());
     usize inferred = sizeof(array);
-    usize text = sizeof("abc");
+    usize text = sizeof(*"abc");
     @leak(resource);
     printf("%d %d %d %zu %zu %zu %zu %zu %zu\n", value, calls, unchanged, increment, call, branch, null, zero, ownership);
     printf("%zu %zu %zu %zu %zu %zu %zu %d\n", kind, constant, inferred, text, bytes(int), alignment(int), folded, checked(0));

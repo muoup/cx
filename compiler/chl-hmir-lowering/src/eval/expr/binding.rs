@@ -112,12 +112,16 @@ pub(crate) fn eval_let(
     }
 
     let adoption = initializer.and_then(|initializer| place::adoption(body, initializer));
-    let referent = auto_referent(body, local.ty()).filter(|_| adoption.is_none());
-    let declared = eval_type(context, body, referent.unwrap_or(local.ty()))?;
+    if is_auto_reference(body, local.ty()) {
+        let kind = ("a reference".into(), "a local variable declaration".into());
+        return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, kind).into());
+    }
+    let declared = eval_type(context, body, local.ty())?;
     if let Some(ty) = declared.known().copied()
         && context.is_runtime()
         && staged::is_code(context, ty)
     {
+        types::require_nonreference(context.env(), ty, "a local variable declaration", span)?;
         let Some(initializer) = initializer else {
             let kind = (
                 "staged local".into(),
@@ -168,7 +172,7 @@ pub(crate) fn eval_let(
     let value = eval_expected(context, body, initializer, expected)?;
     let value = deduce::complete(context, body, value, expected, &span)?;
     let span = span.clone();
-    let as_is = matches!(body.expr(local.ty()).kind(), HMIRExprKind::Hole(_)) || referent.is_some();
+    let as_is = matches!(body.expr(local.ty()).kind(), HMIRExprKind::Hole(_));
     value.and_then(context, body, move |context, body, value| {
         let value = match declared.known() {
             Some(ty) => coerce::implicit::standard(context, value, *ty, &span)?,
@@ -178,23 +182,17 @@ pub(crate) fn eval_let(
             true => coerce::collapse(context, value, &span)?,
             false => value,
         };
-        let inferred = match (as_is, referent) {
-            (true, Some(_)) => context.env().referent(value.ty()),
-            (true, None) => value.ty(),
-            (false, _) => types::qualify::value(context, value.ty(), &span),
+        let inferred = match as_is {
+            true => value.ty(),
+            false => types::qualify::value(context, value.ty(), &span),
         };
         declared
             .try_complete(context, body, Some(inferred))?
             .and_then(context, body, move |context, body, ty| {
-                let ty = match referent {
-                    Some(_) => types::reference(context.env_mut(), ty, None, &span),
-                    None => ty,
-                };
                 let value = coerce::implicit::standard(context, value, ty, &span)?;
-                let function = context.env().referent(ty);
-                if context.env().is_function(function)
-                    && ((as_is && ty == function && value.is_application())
-                        || (is_runtime && !types::runtime_function(context.env(), function)))
+                if context.env().is_function(ty)
+                    && ((as_is && value.is_application())
+                        || (is_runtime && !types::runtime_function(context.env(), ty)))
                 {
                     emit::storage::bind_local(context, local_id, value);
                     return Ok(Evaluation::Ready(value::unit(context.env())));
@@ -213,19 +211,12 @@ pub(crate) fn eval_let(
     })
 }
 
-// The hole an 'auto&' declaration infers its referent through
-fn auto_referent(body: &HMIRBodyContext, declared: HMIRExprID) -> Option<HMIRExprID> {
+fn is_auto_reference(body: &HMIRBodyContext, declared: HMIRExprID) -> bool {
     let HMIRExprKind::Type(ty) = body.expr(declared).kind() else {
-        return None;
+        return false;
     };
-    match ty.kind() {
-        HMIRExprTypeKind::ReferenceTo { inner, .. }
-            if matches!(body.expr(*inner).kind(), HMIRExprKind::Hole(_)) =>
-        {
-            Some(*inner)
-        }
-        _ => None,
-    }
+    matches!(ty.kind(), HMIRExprTypeKind::ReferenceTo { inner, .. }
+        if matches!(body.expr(*inner).kind(), HMIRExprKind::Hole(_)))
 }
 
 fn declare(
@@ -236,6 +227,14 @@ fn declare(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let local = body.local(local_id);
+    types::require_nonreference(context.env(), ty, "a local variable declaration", span).map_err(
+        |error| {
+            error.with_note(
+                "use '&' to store a pointer to the referent or '@copy' to copy a copyable value",
+                None,
+            )
+        },
+    )?;
     if context.is_runtime() && context.env().is_function(ty) {
         let requirement = (
             "local variable".into(),

@@ -1,2 +1,2 @@
-char* mutable_bytes(const _str& text) => text;
+char* mutable_bytes(const str ref* text) => text;
 int main() { return 0; }

@@ -100,9 +100,9 @@ std::opt(T) vector::pop(vector(_: T, .A = _)& this) {
     return _::some(move buffer);
 }
 
-std::opt(T&) vector::get(vector(_: T, .A = _)& this, usize index) {
+std::opt(T ref*) vector::get(vector(_: T, .A = _)& this, usize index) {
     if (index >= this.length) return _::none();
-    return _::some(((T*) this.alloc.data)[index]);
+    return _::some(&((T*) this.alloc.data)[index]);
 }
 
 T& vector::at(vector(_: T, .A = _)& this, usize index) {
@@ -115,10 +115,10 @@ std::span(T) vector::as_span(vector(_: T, .A = _)& this)
 
 comptime std::stream(T&) vector::as_stream(^vector(_: T, .A = _)& this)
     => |fn sink(^T&) -> ^void| => .{
-        auto spliced = this;
+        auto spliced = &this;
     
-        for (usize i = 0; i < spliced.length; i++) {
-            sink(emit spliced |> vector::at(i));
+        for (usize i = 0; i < (*spliced).length; i++) {
+            sink(emit *spliced |> vector::at(i));
         }
     };
 

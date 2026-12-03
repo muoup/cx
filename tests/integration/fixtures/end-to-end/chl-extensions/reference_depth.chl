@@ -2,17 +2,17 @@
 #include <stdio.h>
 int main() {
     int x = 1;
-    int& r = x;
-    auto y = r;
-    y = 9;
+    auto r = &x;
+    auto y = @copy(r);
+    *y = 9;
     int z = 7;
-    auto& direct = z;
+    auto direct = &z;
     int first = 3;
     int second = 4;
-    int& reference = first;
-    reference = second;
+    auto reference = &first;
+    *reference = second;
     auto old = move reference;
-    old = 11;
-    printf("%d %d %d %d %d\n", x, y, direct, first, second);
+    *old = 11;
+    printf("%d %d %d %d %d\n", x, *y, *direct, first, second);
     return 0;
 }

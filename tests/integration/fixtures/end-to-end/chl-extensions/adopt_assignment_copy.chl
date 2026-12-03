@@ -17,8 +17,8 @@ int main() {
     alias.right = 20;
     printf("%d\n", (*ptr).right);
 
-    Pair& reference = *ptr;
-    Pair through = @unsafe(@adopt(reference));
+    auto reference = &*ptr;
+    Pair through = @unsafe(@adopt(*reference));
     through.right = 30;
     printf("%d\n", (*ptr).right);
 

@@ -212,6 +212,7 @@ pub(crate) fn adopt(
         let source = (eval(context, body, operand))?.ready()?;
         let adopted = referenced(context, &source, "@adopt", span)?;
         let ty = declared.complete(context, body, Some(adopted))?;
+        types::require_nonreference(context.env(), ty, "a local variable declaration", span)?;
         let (from, to) = (
             context.env().semantics(adopted),
             context.env().semantics(ty),

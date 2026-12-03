@@ -58,8 +58,8 @@ int main() {
     Pair copied = original;
     copied.left = 7;
     printf("%d %d\n", original.left, copied.left);
-    Pair& alias = original;
-    alias.left = 5;
+    auto alias = &original;
+    (*alias).left = 5;
     printf("%d %d\n", original.left, copied.left);
 
     Data pending;
@@ -92,8 +92,8 @@ int main() {
     for (int i = 0; i < 3; i++) {
         Pair chosen = i % 2 ? make_pair(i) : (Pair) { .left = 10, .right = i };
         chosen.right += 100;
-        Pair& view = chosen;
-        view.left++;
+        auto view = &chosen;
+        (*view).left++;
         printf("%d %d\n", chosen.left, chosen.right);
     }
 

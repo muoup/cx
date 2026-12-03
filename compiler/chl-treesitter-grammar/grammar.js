@@ -92,7 +92,6 @@ const BUILTIN_TYPES = [
     "__complex",
     "__complex__",
     "__builtin_va_list",
-    "_str",
     "unreachable",
 ];
 

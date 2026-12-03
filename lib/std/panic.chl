@@ -4,12 +4,12 @@ import std::io::stdio;
 
 public:
 
-unreachable panic(const _str& message) {
+unreachable panic(const str ref* message) {
     std::io::stdio::printf("PANIC: %s\n", message);
     exit(1);
 }
 
-unreachable todo(const _str& message) {
+unreachable todo(const str ref* message) {
     std::io::stdio::printf("TODO: %s\n", message);
     exit(1);
 }

@@ -85,8 +85,8 @@ pub(crate) fn lower_expr<'a>(
         HIRExprKind::FloatLiteral { val, suffix } => {
             lower_float_literal(context, *val, *suffix, span)?
         }
-        HIRExprKind::StringLiteral { val } => {
-            context.push(HMIRExprKind::Literal(HMIRLiteral::Str(val.clone())), span)
+        HIRExprKind::StringLiteral { val, c_mode } => {
+            context.push(HMIRExprKind::Literal(HMIRLiteral::Str(val.clone(), *c_mode)), span)
         }
 
         HIRExprKind::If {

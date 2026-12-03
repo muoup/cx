@@ -3,8 +3,8 @@
 comptime int calculate() {
     int count = 0;
     int target = 0;
-    int& reference = target;
-    reference = (count += 1, 9);
+    auto reference = &target;
+    *reference = (count += 1, 9);
     return count * 10 + target;
 }
 comptime int result = calculate();

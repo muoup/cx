@@ -56,7 +56,7 @@ where
         err(auto err) => on_err(emit move err)!,
     };
 
-comptime ^T result::expect(^result(_: T, _) self, ^_str& error)
+comptime ^T result::expect(^result(_: T, _) self, ^str ref* error)
     => emit match (self) {
         ok(auto value) => move value,
         err(auto err) => std::panic(error)

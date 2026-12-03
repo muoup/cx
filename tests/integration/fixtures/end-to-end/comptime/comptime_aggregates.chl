@@ -39,7 +39,7 @@ comptime type Increment = @type.type_of(increment);
 comptime type Bare = fn(int) -> int;
 
 struct FunctionField {
-    Increment callback;
+    fn* callback(int) -> int;
 };
 
 comptime Policy make_policy(int amount) {
@@ -112,9 +112,8 @@ int apply(comptime Policy policy, int value) {
 }
 
 int main() {
-    Increment reference = increment;
-    fn* pointer(int) -> int = reference;
-    FunctionField field = { reference };
+    fn* pointer(int) -> int = increment;
+    FunctionField field = { pointer };
     Policy* opaque = 0;
     printf("%d %d %d\n", @type.c_sizeof(Increment) == @type.c_sizeof(void*),
         field.callback(9) == 10, opaque == 0);

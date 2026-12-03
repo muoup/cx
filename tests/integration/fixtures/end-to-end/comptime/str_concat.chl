@@ -1,13 +1,13 @@
 #include <stdio.h>
 
-comptime const _str& prefix = "a\0b";
+comptime const str ref* prefix = "a\0b";
 
-comptime const _str& suffix(bool long_form) {
+comptime const str ref* suffix(bool long_form) {
     if (long_form) return "cd\0";
     return "c";
 }
 
-comptime bool unsized = @type.equal(@type.type_of(@str.concat("a", "b")), _str&);
+comptime bool unsized = @type.equal(@type.type_of(@str.concat("a", "b")), str ref*);
 
 int main() {
     const char* joined = @str.concat(prefix, @str.concat(suffix(true), "e"));

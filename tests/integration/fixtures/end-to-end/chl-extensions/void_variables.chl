@@ -20,8 +20,8 @@ int consume(void unit, int value) {
 
 bool check_unit_address(nothing unit) {
     void* address = &unit;
-    nothing& borrowed = *address;
-    return address == &borrowed;
+    auto borrowed = &*address;
+    return address == borrowed;
 }
 
 int main() {
@@ -32,8 +32,8 @@ int main() {
     void units[4];
     holder h = { .value = 1, .tail = 3 };
     void* address = &local;
-    nothing& borrowed = *address;
-    if (&borrowed != address || !check_unit_address(moved)) return 1;
+    auto borrowed = &*address;
+    if (borrowed != address || !check_unit_address(moved)) return 1;
     int passed = consume(moved, 2);
     printf("%d %d %d %d %d\n", (int) sizeof(void), (int) sizeof(holder), (int) sizeof(units), h.tail, passed);
     return 0;

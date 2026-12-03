@@ -1,4 +1,4 @@
-void append(const _str& text) {
+void append(const str ref* text) {
     @str.concat(text, "suffix");
 }
 

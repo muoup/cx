@@ -15,7 +15,7 @@ pub(crate) use switch::{eval_case, eval_switch, seek};
 use chl_hmir::{
     HMIRBinaryOp, HMIRBodyContext, HMIRControlOp,
     expr::HMIRExprID,
-    ty::{HMIRTypeID, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
+    ty::{HMIRTypeID, HMIRTypeKind, PointerKind, aggregate::HMIRTypeSemantics, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
 use chl_mir::{MIRBasicBlockID, MIRValue};
 use chl_tokens::TokenRange;
@@ -269,6 +269,23 @@ fn merged_type(
                 let right = types::qualify::value(context, ty, span);
                 let env = context.env();
                 match (env.pointer_inner(left), env.pointer_inner(right)) {
+                    (Some(lhs), Some(rhs))
+                        if env.is_str(lhs) && env.is_str(rhs)
+                            && env.pointer_kind(left) == Some(PointerKind::Ref)
+                            && env.pointer_kind(right) == Some(PointerKind::Ref)
+                            && env.strong_identifier(lhs).is_none()
+                            && env.strong_identifier(rhs).is_none() =>
+                    {
+                        let (lhs, rhs) = (env.semantics(lhs), env.semantics(rhs));
+                        let qualifiers = HMIRTypeSemantics {
+                            constant: lhs.constant || rhs.constant,
+                            volatile: lhs.volatile || rhs.volatile,
+                            ..Default::default()
+                        };
+                        let ty = types::realize(context.env_mut(), HMIRTypeKind::Str(None), span);
+                        let ty = types::qualify::specify(context, ty, qualifiers, span);
+                        types::pointer(context.env_mut(), ty, PointerKind::Ref, span)
+                    }
                     (Some(left), Some(right)) => coerce::pointer(context, left, right, span),
                     _ => coerce::promotion::common(context, current, ty, span).unwrap_or(current),
                 }

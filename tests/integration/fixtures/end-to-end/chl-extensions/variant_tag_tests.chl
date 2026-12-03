@@ -37,11 +37,11 @@ Shape zeroed;
 
 int main() {
     Shape s = Shape::circle(3);
-    Shape& r = s;
+    auto r = &s;
     Shape* p = &s;
     printf("runtime %d %d %d\n", s is circle(_), s is square(_), s is empty());
-    printf("indirect %d %d\n", r is circle(_), (*p) is circle(_));
-    printf("qualified %d %d %d\n", s is Figure::circle(_), s is Shape::empty(), r is Figure::circle(_));
+    printf("indirect %d %d\n", (*r) is circle(_), (*p) is circle(_));
+    printf("qualified %d %d %d\n", s is Figure::circle(_), s is Shape::empty(), (*r) is Figure::circle(_));
     printf("once %d %d\n", make(0) is empty(), calls);
     printf("globals %d %d %d\n", global_shape is square(_), frozen is circle(_), zeroed is circle(_));
 

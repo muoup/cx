@@ -444,6 +444,19 @@ pub(crate) fn bitfield(env: &HMIREnvironment, reference: HMIRTypeID) -> Option<H
     }
 }
 
+pub(crate) fn require_nonreference(
+    env: &HMIREnvironment,
+    ty: HMIRTypeID,
+    context: &str,
+    span: &TokenRange,
+) -> CHLResult<()> {
+    if env.is_reference(ty) {
+        let kind = (format!("a reference of type '{}'", name(env, ty)), context.into());
+        return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, kind));
+    }
+    Ok(())
+}
+
 pub(crate) fn validate(env: &HMIREnvironment, ty: &HMIRType) -> CHLResult<()> {
     flexible::validate(env, ty)?;
     let fields = match ty.kind() {
