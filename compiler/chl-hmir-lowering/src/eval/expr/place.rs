@@ -153,21 +153,12 @@ fn eval_leak(
     require_impure(context, span, "@leak")?;
     require_local(body, operand, span, "@leak")?;
 
-    let value = (eval(context, body, operand))?.ready()?;
-    let inner = referenced(context, &value, "@leak", span)?;
-    if !context.env().is_nodrop(inner) {
-        return Ok(Evaluation::Ready(value));
-    }
+    let value = eval(context, body, operand)?.ready()?;
 
-    let Some(place) = storage::tracked(context, &value, span)? else {
-        let invalid = (
-            "value without tracked liveness".into(),
-            "'@leak' expression".into(),
-        );
-        return Err(hmir_error(span, &typecheck::INVALID_FORM, invalid).into());
+    if let Some(place) = storage::tracked(context, &value, span)? {
+        emit::storage::invalidate(context, place, MIRInvalidationKind::Leak, span)?;
     };
     
-    emit::storage::invalidate(context, place, MIRInvalidationKind::Leak, span)?;
     Ok(Evaluation::Ready(value::unit(context.env())))
 }
 

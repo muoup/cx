@@ -1,4 +1,4 @@
-/* CHL-STDOUT: 7 9 5 */
+/* CHL-STDOUT: 7 9 1 */
 
 #include <stdio.h>
 
@@ -34,9 +34,6 @@ int main() {
 
     Plain plain = (Plain) {
         .data = 1
-    };
-    @leak(plain) = (Plain) {
-        .data = 5
     };
     printf("%d\n", plain.data);
 

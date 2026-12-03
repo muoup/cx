@@ -33,9 +33,11 @@ pub(crate) fn tracked(
     let Some(place) = value::as_place(target) else {
         return Ok(None);
     };
+    
     if types::bitfield(context.env(), target.ty()).is_some() {
         return Ok(None);
     }
+    
     let ty = context.env().referent(target.ty());
     let tracked = match context.context() {
         FnContext::Runtime(runtime) => {
@@ -54,6 +56,7 @@ pub(crate) fn tracked(
             .slot(place)
             .is_some_and(|slot| context.env().same_type(slot.ty(), ty)),
     };
+    
     Ok(tracked.then_some(place))
 }
 

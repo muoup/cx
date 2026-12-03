@@ -1,4 +1,4 @@
-/* CHL-STDOUT: 7 3 4 */
+/* CHL-STDOUT: 7 1 4 */
 /* CHL-STDOUT-NEXT: note 1 */
 /* CHL-STDOUT-NEXT: note 2 */
 /* CHL-STDOUT-NEXT: note 3 */
@@ -45,9 +45,6 @@ void discharge(Resource value) safe {
 void places() safe {
     Plain plain = (Plain) {
         .data = 1
-    };
-    @unsafe(@leak(plain)) = (Plain) {
-        .data = 3
     };
     @unsafe {
         printf("%d ", plain.data);
