@@ -69,7 +69,7 @@ pub(crate) struct BodyLowering<'a> {
     // The def whose labels are in scope
     owner: Option<HMIRDefID>,
     address_labels: Vec<CHLIdent>,
-    pub(crate) parameter_holes: Option<Vec<HMIRLocalID>>,
+    pub(crate) parameter_holes: Option<Vec<(HMIRLocalID, HMIRExprID)>>,
 }
 
 impl<'a> Scope<'a> {
@@ -200,8 +200,9 @@ impl<'a> BodyLowering<'a> {
             self.body
                 .declare_local(HMIRLocal::new(Some(name.clone()), ty, span.clone(), true));
         self.scopes[0].symbols.insert(key, ScopeEntry::Local(local));
-        self.parameter_holes.as_mut().unwrap().push(local);
-        Ok(self.push(HMIRExprKind::Local(local), span))
+        let site = self.push(HMIRExprKind::Local(local), span);
+        self.parameter_holes.as_mut().unwrap().push((local, site));
+        Ok(site)
     }
 
     pub(crate) fn local(&self, local: HMIRLocalID) -> &HMIRLocal {

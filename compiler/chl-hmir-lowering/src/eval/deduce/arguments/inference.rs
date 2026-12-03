@@ -221,7 +221,7 @@ fn try_actual_type(
     }
     let mut eta = false;
     let span = body.expr(arg).span();
-    let ty = subject::typed(context, span, false, |child| {
+    let ty = subject::typed(context, span, true, |child| {
         let evaluation = eval(child, body, arg)?;
         eta = !quoted && evaluation.standing().is_some_and(|value| {
             let ty = child.env().referent(value.ty());

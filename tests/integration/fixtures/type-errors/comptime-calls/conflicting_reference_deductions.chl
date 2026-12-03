@@ -1,0 +1,13 @@
+import std::collections::vector as std;
+
+void push_exact(comptime type T = _, std::vector(T)& values, T value) {
+    std::vector::push(values, value);
+}
+
+int main() {
+    auto values = std::vector::new(int);
+    defer move values |> std::vector::drop();
+    int value = 5;
+    push_exact(values, value);
+    return 0;
+}

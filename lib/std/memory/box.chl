@@ -11,6 +11,7 @@ comptime auto box::default_allocator(type T) -> @type(box::allocator_type(T))
     => std::heap_allocator(@type.align_of(T));
 
 comptime type box(type T, std::allocator(@type.align_of(T)) A = box::default_allocator(T))
+    where pre: (!@type.is_reference(T))
     = @strong struct : @nodrop { void* data; };
 
 box(T, .A = A) box::new(

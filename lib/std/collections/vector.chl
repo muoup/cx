@@ -13,7 +13,7 @@ comptime usize initialization_size = 4;
 
 public:
 
-comptime bool valid_vector_inner(comptime type T) => !@type.is_reference(T) && !@type.is_const(T);
+comptime bool vector::valid_inner(comptime type T) => !@type.is_reference(T) && !@type.is_const(T);
 
 comptime auto vector::allocator_type(type T) -> type
     => std::allocator(@type.align_of(T));
@@ -23,7 +23,7 @@ comptime auto vector::default_allocator(type T) -> @type(vector::allocator_type(
 
 comptime type vector(type T, std::allocator(@type.align_of(T)) A = vector::default_allocator(T))
     where 
-        pre: (@unsafe(valid_vector_inner(T))),
+        pre: (@unsafe(vector::valid_inner(T))),
     = @strong struct : @nodrop {
         std::allocation(A) alloc;
         usize length;

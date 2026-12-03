@@ -42,7 +42,11 @@ pub(super) fn unify(
     match form.body.expr(form.expr).kind() {
         HMIRExprKind::Local(_) => {
             if let Some(index) = parameter(deduction.function, form) {
-                let actual = argument_type(context, form, actual, span);
+                let actual = if form.argument {
+                    types::qualify::unqualified(context, actual, span)
+                } else {
+                    actual
+                };
                 let actual = deduce::type_constant(context, actual, span);
                 record(deduction, context, frame, index, actual, span)?;
             }
@@ -77,14 +81,7 @@ pub(super) fn unify(
                 None => match_instance(deduction, context, frame, pattern, actual, span),
             }
         }
-        HMIRExprKind::Type(ty) => {
-            let actual = if matches!(ty.kind(), HMIRExprTypeKind::ReferenceTo { .. }) {
-                actual
-            } else {
-                argument_type(context, form, actual, span)
-            };
-            structure(deduction, context, frame, form, ty, actual, span)
-        }
+        HMIRExprKind::Type(ty) => structure(deduction, context, frame, form, ty, actual, span),
         _ => Ok(()),
     }
 }
@@ -209,6 +206,10 @@ fn structure(
     actual: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<()> {
+    let actual = match ty.kind() {
+        HMIRExprTypeKind::ReferenceTo { .. } | HMIRExprTypeKind::Staged(_) => actual,
+        _ => argument_type(context, form, actual, span),
+    };
     let env = context.env();
     let transparent = form.scope.is_some() || deduction.function.transparent_body().is_some();
     let (inner, actual) = match ty.kind() {
@@ -303,14 +304,23 @@ fn structure(
             )
         }
         HMIRExprTypeKind::Staged(inner) => {
-            let actual = match env.resolve_kind(actual) {
+            let shape = if form.argument {
+                env.referent(actual)
+            } else {
+                actual
+            };
+            let mut inner = form.at(*inner);
+            let actual = match env.resolve_kind(shape) {
                 HMIRTypeKind::Staged(inner) => *inner,
                 HMIRTypeKind::Function { signature, .. } if form.eta => {
                     staged::eta_result(env, signature, 0).unwrap_or(actual)
                 }
-                _ => actual,
+                _ => {
+                    inner.argument = form.argument;
+                    actual
+                }
             };
-            (*inner, Some(actual))
+            return unify(deduction, context, frame, inner, actual, span);
         }
         HMIRExprTypeKind::Function { signature, .. } => {
             let actual = env
@@ -368,5 +378,9 @@ fn parameter(function: &HMIRFunction, form: Form<'_>) -> Option<usize> {
     let HMIRExprKind::Local(local) = form.body.expr(form.expr).kind() else {
         return None;
     };
-    function.params().iter().position(|param| param == local)
+    let index = function.params().iter().position(|param| param == local)?;
+    function.prototype().params()[index]
+        .deduction_site()
+        .is_none_or(|site| site == form.expr)
+        .then_some(index)
 }

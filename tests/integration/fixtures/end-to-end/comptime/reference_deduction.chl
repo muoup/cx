@@ -16,7 +16,7 @@ T take(comptime type T = _, std::optional::opt(T) this) {
 
 int main() {
     int place = 5;
-    std::box(int) boxed = std::box::new(place);
+    std::box(int) boxed = std::box::new(@copy(place));
     printf("boxed %d\n", std::box::deref(boxed));
     move boxed |> std::box::drop();
 

@@ -38,6 +38,7 @@ pub struct HMIRFnParamDecl {
     default: Option<HMIRExprID>,
     default_local: Option<HMIRLocalID>,
     inferred: bool,
+    deduction_site: Option<HMIRExprID>,
 }
 
 #[derive(Debug, Clone)]
@@ -95,15 +96,17 @@ impl HMIRFunction {
         &mut self.body
     }
 
-    pub fn prepend_inferred_parameters(&mut self, locals: &[HMIRLocalID]) {
-        if locals.is_empty() {
-            return;
-        }
+    pub fn prepend_inferred_parameters(
+        &mut self,
+        locals: impl IntoIterator<Item = (HMIRLocalID, Option<HMIRExprID>)>,
+    ) {
         let prototype = &mut self.prototype;
         let mut declarations = Vec::new();
         let mut parameters = Vec::new();
         let mut contract_locals = Vec::new();
-        for &local in locals {
+        let mut inferred = Vec::new();
+        for (local, deduction_site) in locals {
+            inferred.push(local);
             let binding = self.body.local(local);
             let span = binding.span();
             let default = prototype.defaults.declare_hole(HMIRHole::new(span.clone()));
@@ -115,6 +118,7 @@ impl HMIRFunction {
                 default: Some(default),
                 default_local: None,
                 inferred: true,
+                deduction_site,
             });
             parameters.push(HMIRFnParam::new(true, binding.ty()));
             if binding.name().is_none() && !prototype.signature.contract.params.is_empty() {
@@ -129,6 +133,9 @@ impl HMIRFunction {
                 )));
             }
         }
+        if inferred.is_empty() {
+            return;
+        }
         prototype.params.splice(0..0, declarations);
         prototype.signature.params.splice(0..0, parameters);
         let contract = &mut prototype.signature.contract;
@@ -136,7 +143,8 @@ impl HMIRFunction {
             contract_locals.extend_from_slice(&contract.params);
             contract.params = contract_locals.into();
         }
-        self.params = locals.iter().chain(self.params.iter()).copied().collect();
+        inferred.extend_from_slice(&self.params);
+        self.params = inferred.into();
     }
 
     pub fn params(&self) -> &[HMIRLocalID] {
@@ -236,6 +244,7 @@ impl HMIRFnParamDecl {
             default,
             default_local,
             inferred: false,
+            deduction_site: None,
         }
     }
 
@@ -254,6 +263,10 @@ impl HMIRFnParamDecl {
 
     pub fn inferred(&self) -> bool {
         self.inferred
+    }
+
+    pub fn deduction_site(&self) -> Option<HMIRExprID> {
+        self.deduction_site
     }
 }
 

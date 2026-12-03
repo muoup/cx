@@ -7,6 +7,7 @@ use chl_hir::ast::{
 use chl_hmir::{
     HMIRBinaryOp, HMIRBodyContext, HMIRCoerceMode, HMIRComptimeGlobal, HMIRContract, HMIRDef,
     HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunction, HMIRFunctionStage, HMIRGlobal, HMIROp,
+    body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
         HMIRExprTypeKind, HMIRUndefined,
@@ -150,7 +151,7 @@ fn lower_function<'a>(
                         .as_ref()
                         .unwrap()
                         .iter()
-                        .any(|&local| this.local(local).name() == Some(name))
+                        .any(|&(local, _)| this.local(local).name() == Some(name))
                 {
                     return log_hir_error(
                         &param.range,
@@ -193,7 +194,7 @@ fn lower_function<'a>(
     let def = root.map(|root| context.finish_definition(root, transparent));
 
     let mut function = HMIRFunction::new(context.finish(), prototype, params.into(), def);
-    function.prepend_inferred_parameters(&holes);
+    function.prepend_inferred_parameters(holes.into_iter().map(|(local, site)| (local, Some(site))));
     Ok(HMIRDefKind::Function(Box::new(function)))
 }
 
@@ -316,7 +317,7 @@ fn lower_enum_variant<'a>(
 fn lower_contract(
     context: &mut BodyLowering<'_>,
     prototype: &HIRFunctionPrototype,
-    holes: &[chl_hmir::body::HMIRLocalID],
+    holes: &[(HMIRLocalID, HMIRExprID)],
 ) -> CHLResult<HMIRContract> {
     let contract = &prototype.contract;
     let span = &prototype.range;
@@ -327,7 +328,7 @@ fn lower_contract(
 
     let holes = holes
         .iter()
-        .map(|&local| context.local(local).clone())
+        .map(|&(local, _)| context.local(local).clone())
         .collect::<Vec<_>>();
     let declared = declared_params(prototype);
     let mut conditions = context.detached(prototype.comptime);

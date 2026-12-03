@@ -161,7 +161,7 @@ pub(crate) fn elaborate(
         }
     }
     Ok(expanded.map(|mut function| {
-        function.prepend_inferred_parameters(&locals);
+        function.prepend_inferred_parameters(locals.into_iter().map(|local| (local, None)));
         function
     }))
 }

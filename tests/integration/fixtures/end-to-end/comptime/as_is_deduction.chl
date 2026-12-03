@@ -1,0 +1,41 @@
+/* CHL-STDOUT: 9 2 5 6 8 11 */
+
+import std::{collections::vector, math, optional} as std;
+
+#include <stdio.h>
+
+void increment(int& value) {
+    value += 1;
+}
+
+void apply(comptime type T = _, comptime fn callback(^T) -> ^void, T value) {
+    callback(emit value);
+}
+
+int sum(comptime type T = _, T first, T second) {
+    @internal.assert(@type.equal(T, int), "expected an unqualified int");
+    return first + second;
+}
+
+int main() {
+    int x = 1;
+    int y = 2;
+    std::min(x, y) = 9;
+
+    auto values = std::vector::new(int);
+    defer move values |> std::vector::drop();
+    int value = 5;
+    std::vector::push(values, value);
+    apply(increment, value);
+
+    int staged_value = 3;
+    auto selected = std::opt::if_then(emit true, emit staged_value);
+    match (selected) {
+        some(auto item) => .{ item = 8; },
+        none() => (),
+    }
+
+    printf("%d %d %d %d %d %d\n", x, y, std::vector::at(values, 0),
+           value, staged_value, sum((const int) 4, 7));
+    return 0;
+}
