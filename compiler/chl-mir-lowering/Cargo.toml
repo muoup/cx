@@ -11,5 +11,6 @@ chl-mir = { path = "../chl-mir" }
 chl-lmir = { path = "../chl-lmir" }
 
 chl-target = { path = "../chl-target" }
+chl-tokens = { path = "../chl-tokens" }
 chl-util = { path = "../chl-util" }
 chl-log = { path = "../chl-log" }

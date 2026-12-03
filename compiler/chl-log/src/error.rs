@@ -7,7 +7,7 @@ use crate::error::note::CHLNote;
 use chl_tokens::TokenRange;
 
 pub fn write_bug_report_notes(f: &mut dyn std::io::Write) -> std::io::Result<()> {
-    writeln!(f, "note: this is a bug in the chl compiler, not in your code")?;
+    writeln!(f, "note: this is a bug in the Chloro compiler, not in your code")?;
     writeln!(
         f,
         "note: please report it at {ISSUE_TRACKER}, including the input that triggered it"

@@ -1,13 +1,18 @@
 use crate::lowering::memory;
 use chl_lmir::{LMIRCoercionType, LMIRInstructionKind, LMIRValue};
 use chl_mir::{MIRInternalIntrinsic, MIRVAIntrinsic};
+use chl_tokens::TokenRange;
 
 use crate::context::FunctionContext;
 use crate::lowering::values::{global_address, read, write_target};
 
 use super::output;
 
-pub(super) fn lower(context: &mut FunctionContext<'_, '_>, op: &MIRInternalIntrinsic) {
+pub(super) fn lower(
+    context: &mut FunctionContext<'_, '_>,
+    op: &MIRInternalIntrinsic,
+    span: &TokenRange,
+) {
     use MIRInternalIntrinsic as I;
     match op {
         I::AdoptPlace { place, address } => {
@@ -61,10 +66,15 @@ pub(super) fn lower(context: &mut FunctionContext<'_, '_>, op: &MIRInternalIntri
         }
         I::Assert { condition, message } => {
             let condition = read(context, condition);
+            let message = message.as_deref().unwrap_or("assertion failed");
+            let located_message = span.source_bounds().and_then(|(file, start, _)| {
+                let line = context.global.source_line(file, start)?;
+                Some(format!("{message} ({}:{line})", file.display()))
+            });
             let message = LMIRValue::Global(
                 context
                     .global
-                    .string(message.as_deref().unwrap_or("assertion failed")),
+                    .string(located_message.as_deref().unwrap_or(message)),
             );
             memory::void(context, LMIRInstructionKind::Assert { condition, message });
         }

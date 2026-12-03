@@ -329,6 +329,7 @@ dependencies = [
  "chl-log",
  "chl-mir",
  "chl-target",
+ "chl-tokens",
  "chl-util",
  "rustc-hash",
 ]

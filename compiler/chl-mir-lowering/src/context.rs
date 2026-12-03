@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use rustc_hash::FxHashMap;
 
 use chl_lmir::types::{LMIRIntegerType, LMIRType, LMIRTypeKind};
@@ -29,6 +31,12 @@ pub(crate) struct GlobalContext<'mir> {
     pub globals: Vec<LMIRGlobalValue>,
     pub global_indices: FxHashMap<MIRGlobalID, u32>,
     strings: FxHashMap<String, u32>,
+    source_lines: FxHashMap<PathBuf, Option<SourceLines>>,
+}
+
+struct SourceLines {
+    byte_len: usize,
+    newlines: Vec<usize>,
 }
 
 impl<'mir> GlobalContext<'mir> {
@@ -40,6 +48,7 @@ impl<'mir> GlobalContext<'mir> {
             globals: Vec::new(),
             global_indices: FxHashMap::default(),
             strings: FxHashMap::default(),
+            source_lines: FxHashMap::default(),
         }
     }
 
@@ -55,6 +64,27 @@ impl<'mir> GlobalContext<'mir> {
         });
         self.strings.insert(text.to_owned(), index);
         index
+    }
+
+    pub fn source_line(&mut self, path: &Path, offset: usize) -> Option<usize> {
+        let source = self
+            .source_lines
+            .entry(path.to_path_buf())
+            .or_insert_with(|| {
+                let bytes = std::fs::read(path).ok()?;
+                let newlines = bytes
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, &byte)| (byte == b'\n').then_some(index))
+                    .collect();
+                Some(SourceLines {
+                    byte_len: bytes.len(),
+                    newlines,
+                })
+            })
+            .as_ref()?;
+        (offset <= source.byte_len)
+            .then(|| source.newlines.partition_point(|&newline| newline < offset) + 1)
     }
 
     /// The function and block that the address of one of its labels refers to.

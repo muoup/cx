@@ -40,7 +40,7 @@ auto thread::spawn(
 ) -> std::opt(thread(void, return_arg, .A = A)) {
     return thread::spawn_with(
         .A = A,
-        |^void value| => callback(),
+        |^void value| => callback,
         ()
     );
 }
@@ -82,8 +82,9 @@ auto thread::spawn_with(
 }
 
 std::opt(ret_arg) thread::join(thread(_: call_arg, _: ret_arg, .A = _: A) self) {
+    defer @leak(self);
+    
     void* ret_value;
-
     std::posix::raw::posix_status join_result =
         (std::posix::raw::posix_status) pthread_join(self.posix_thread, &ret_value);
 

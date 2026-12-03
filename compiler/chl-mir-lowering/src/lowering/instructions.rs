@@ -75,7 +75,9 @@ pub(super) fn lower_instruction(
         MIRInstructionKind::Call { out, callee, args } => {
             calls::lower_call(context, *out, callee, args)
         }
-        MIRInstructionKind::IntrinsicOp(op) => intrinsics::lower_intrinsic(context, op),
+        MIRInstructionKind::IntrinsicOp(op) => {
+            intrinsics::lower_intrinsic(context, op, &instruction.token_range);
+        }
         MIRInstructionKind::Return { value } => calls::lower_return(context, value.as_ref()),
         MIRInstructionKind::Jump { target } => {
             let target = context.target(target);
