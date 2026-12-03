@@ -86,7 +86,7 @@ pub(crate) fn reference(
 ) -> CHLResult<Option<HMIRValue>> {
     demand::force(context.env_mut(), ty)?;
     demand::prepare(context.env_mut(), ty)?;
-    let ty = context.env().underlying(ty);
+    let ty = context.env().resolver().type_view(ty);
     let Some(Variant { index, .. }) = lookup(context.env(), ty, name) else {
         return Ok(None);
     };

@@ -38,7 +38,7 @@ pub(crate) fn specify(
         return ty;
     }
 
-    let kind = HMIRTypeKind::Nominal { inner: env.underlying(ty), strong_identifier: None };
+    let kind = HMIRTypeKind::Nominal { inner: ty, strong_identifier: None };
     env.resolver_mut()
         .realize_type(HMIRType::new(kind, semantics, span.clone(), None))
 }
@@ -60,12 +60,11 @@ pub(crate) fn remove(
         return ty;
     }
 
-    let underlying = env.underlying(ty);
-    let resolved = env.resolve_type_id(underlying);
-    let base = resolved.semantics();
-    let kind = match resolved.kind() {
+    let view = env.resolver().type_view(ty);
+    let base = env.semantics(view);
+    let kind = match env.resolve_type_id(view).kind() {
         _ if (!base.constant || semantics.constant) && (!base.volatile || semantics.volatile) => {
-            HMIRTypeKind::Nominal { inner: underlying, strong_identifier: None }
+            HMIRTypeKind::Nominal { inner: view, strong_identifier: None }
         }
         kind @ (HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::PointerTo { .. }) => {
             kind.clone()

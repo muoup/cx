@@ -68,7 +68,7 @@ auto thread::spawn_with(
             std::allocation::from_raw(A, pointer, sizeof(call_arg)) |> std::deallocate();
  
             void* return_leaked = std::allocate(A, sizeof(return_arg)) |> std::allocation::leak();
-            std::move_into((return_arg*) return_leaked, produced);
+            std::move_into((return_arg*) return_leaked, move produced);
             
             return return_leaked;
         }), leaked);

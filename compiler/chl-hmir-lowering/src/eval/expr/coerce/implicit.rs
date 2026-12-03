@@ -97,7 +97,8 @@ fn step(
         return Ok(Coercion::Unapplied(value));
     }
     if explicit && source_identity != target_identity
-        && env.representation(source) == env.representation(target)
+        && env.resolver().base_identity(env.representation(source))
+            == env.resolver().base_identity(env.representation(target))
         && env.semantics(source).move_semantics == env.semantics(target).move_semantics
         && !env.is_reference(source)
     {

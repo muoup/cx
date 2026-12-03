@@ -2,6 +2,7 @@
 
 import std::stream as std;
 import std::collections::{string, vector} as std;
+import std::optional as std;
 
 comptime type pointer(type Pointee = int) = Pointee*;
 comptime type indirect(type Element) = pointer(.Pointee = pointer(.Pointee = Element));
@@ -11,6 +12,10 @@ comptime type header_pointer(type T) => T*;
 comptime type payload(type T) = struct : @nodrop { std::string header; T body; };
 comptime type dependent_payload(type T) = struct { header_pointer(T) header; T body; };
 comptime type vector_payload(type T) = struct : @nodrop { std::vector(T) body; };
+comptime type fixed(type T) = struct { int value; };
+comptime type forwarded(type T) = fixed(T);
+comptime type callback(type T) => fn(^T) -> ^void;
+comptime type shape(type T) = struct : @comptime { callback(T) sink; };
 
 usize pointee_size(comptime type T = _, indirect(T) value) => sizeof(T);
 usize length(comptime type T = _, comptime usize N = _, buffer(T, N)& values) => N;
@@ -18,6 +23,12 @@ bool is_const(comptime type T = _, borrow(T) value) => @type.is_const(T);
 usize payload_size(comptime type T = _, payload(T)* value) => sizeof(T);
 usize dependent_size(comptime type T = _, dependent_payload(T)* value) => sizeof(T);
 usize vector_payload_size(comptime type T = _, vector_payload(T)* value) => sizeof(T);
+usize fixed_size(fixed(_: T) value) => sizeof(T);
+usize fixed_pointee_size(fixed(_: T) ref* value) => sizeof(T);
+usize optional_size(std::opt(fixed(_: T)) value) => sizeof(T);
+usize shape_size(comptime shape(_: T) value) => sizeof(T);
+void ignore_double(double value) {}
+comptime shape(double) configured = { ignore_double };
 
 comptime fn(fn(^int) -> ^void) -> ^void one()
     => |fn sink(^int) -> ^void| => .{ sink(7); };
@@ -31,6 +42,13 @@ int main() {
     struct : @nodrop { std::string header; double body; }* record = 0;
     struct { double* header; double body; }* dependent = 0;
     struct : @nodrop { std::vector(long) body; }* vector = 0;
+    fixed(int) first = {1};
+    const fixed(double) second = first;
+    forwarded(double) third = second;
+    fixed(_) inferred = third;
+    struct { fixed(int) item; } left = { first };
+    struct { fixed(double) item; } right = left;
+    std::opt(fixed(double)) optional = _::some(second);
 
     int observed = 0;
     one() |> std::stream::for_each(|auto value| => .{ observed = value; });
@@ -39,9 +57,21 @@ int main() {
         payload_size(record) == sizeof(double)
         && dependent_size(dependent) == sizeof(double)
         && vector_payload_size(vector) == sizeof(long);
+    bool instances_match =
+        @type.equal(fixed(int), fixed(double))
+        && @type.equal(fixed(int) ref*, fixed(double) ref*)
+        && @type.equal(std::opt(fixed(int)), std::opt(fixed(double)))
+        && fixed_size(first) == sizeof(int)
+        && fixed_size(second) == sizeof(double)
+        && fixed_size(third) == sizeof(double)
+        && fixed_size(inferred) == sizeof(double)
+        && fixed_size(right.item) == sizeof(double)
+        && fixed_pointee_size(&inferred) == sizeof(double)
+        && optional_size(optional) == sizeof(double)
+        && shape_size(configured) == sizeof(double);
     printf("%d\n", (int) payloads_match);
 
     return q == p && pointee_size(q) == sizeof(int) && length(copy) == 3
-        && is_const(constant) && observed == 7 && payloads_match
+        && is_const(constant) && observed == 7 && payloads_match && instances_match
         ? 0 : 1;
 }

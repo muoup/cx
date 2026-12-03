@@ -98,7 +98,7 @@ pub(super) fn lower_representation(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<MIRTypeID> {
-    let underlying = env.underlying(ty);
+    let underlying = env.resolver().base_identity(ty);
     let metadata = lower_metadata(env, ty);
     let base = match env.resolver().lowered_type(underlying) {
         Some(id) => id,

@@ -8,7 +8,7 @@ use smallvec::SmallVec;
 pub(super) struct TypeKey {
     kind: Discriminant<HMIRTypeKind>,
     semantics: HMIRTypeSemantics,
-    types: SmallVec<[HMIRTypeID; 4]>,
+    pub(super) types: SmallVec<[HMIRTypeID; 4]>,
     scalars: SmallVec<[u64; 4]>,
     names: Vec<Option<String>>,
 }

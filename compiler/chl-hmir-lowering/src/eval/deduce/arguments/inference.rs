@@ -4,7 +4,7 @@ use chl_hmir::{
     expr::{HMIRExprID, HMIRExprKind},
     ty::{HMIRExprTypeKind, HMIRTypeID, context::HMIRTypeContext},
 };
-use chl_log::{CHLResult, catalogue::mir};
+use chl_log::{CHLResult, catalogue::{mir, typecheck}};
 use chl_tokens::TokenRange;
 
 use crate::{
@@ -21,7 +21,7 @@ use crate::{
     value::HMIRValue,
 };
 
-use super::{Deduction, Form, bind, matching::unify};
+use super::{Deduction, Form, Input, bind, matching::unify, pattern_text};
 
 pub(crate) fn infer_from_types(
     deduction: &mut Deduction,
@@ -41,7 +41,7 @@ pub(crate) fn infer_from_types(
         return Ok(None);
     }
     let mut values = vec![None; params.len()];
-    flow::boundary(bind(deduction, context, frame, body, &mut values, span))?;
+    flow::boundary(bind(deduction, context, Some(frame), body, &mut values, span))?;
     Ok(Some(values))
 }
 
@@ -69,15 +69,29 @@ pub(crate) fn infer(
                 eta,
                 ..Form::new(function.body(), *function.signature().params()[index].ty())
             };
-            unify(deduction, context, frame, form, actual, span)?;
+            let span = body.expr(arg).span();
+            deduction.inputs.insert(
+                index,
+                Input { ty: actual, span: span.clone() },
+            );
+            unify(deduction, context, frame, form, actual, span).map_err(|error| {
+                if error.code() == typecheck::CONFLICTING_DEDUCTIONS.code
+                    && let Some(pattern) = pattern_text(form.body.expr(form.expr).span())
+                {
+                    let actual = types::name(context.env(), actual);
+                    error.with_note(format!("matching type '{actual}' against '{pattern}'"), None)
+                } else {
+                    error
+                }
+            })?;
         }
     }
-    bind(deduction, context, frame, body, values, span)?;
+    bind(deduction, context, Some(frame), body, values, span)?;
     for (index, (params, root)) in closures {
         infer_closure(
             deduction, context, frame, body, values, index, params, root, span,
         )?;
-        bind(deduction, context, frame, body, values, span)?;
+        bind(deduction, context, Some(frame), body, values, span)?;
     }
     Ok(())
 }
@@ -113,7 +127,7 @@ fn infer_closure(
             unify(deduction, context, frame, form, ty, span)?;
         }
     }
-    bind(deduction, context, frame, body, values, span)?;
+    bind(deduction, context, Some(frame), body, values, span)?;
 
     let result_form = Form::new(function.body(), *signature.return_type());
     let references = staged::references(result_form.body, result_form.expr);

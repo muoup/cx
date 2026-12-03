@@ -14,11 +14,11 @@ void serve(std::tcp_server& server) {
     while (true) {
         std::tcp_connection client = server
             |> std::tcp_server::accept()
-            |> std::result::unwrap_or(emit .{ continue; })!;
+            |> std::result::unwrap_or(|auto err| => .{ continue; })!;
 
         std::span(const u8) reply = std::str::as_const_bytes("hello\\n");
         client |> std::tcp_connection::send(reply)
-            |> std::result::unwrap_or(emit .{ continue; })!;
+            |> std::result::unwrap_or(|auto err| => .{ continue; })!;
 
         move client |> std::tcp_connection::drop();
     }
@@ -30,11 +30,11 @@ void serve(std::tcp_server& server) {
     while (true) {
         std::tcp_connection client = server
             |> std::tcp_server::accept()
-            |> std::result::unwrap_or(emit .{ continue; })!;
+            |> std::result::unwrap_or(|auto err| => .{ continue; })!;
 
         std::span(const u8) reply = std::str::as_const_bytes("hello\\n");
         client |> std::tcp_connection::send(reply)
-            |> std::result::unwrap_or(emit .{
+            |> std::result::unwrap_or(|auto err| => .{
                 move client |> std::tcp_connection::drop();
                 continue;
             })!;
@@ -268,7 +268,7 @@ function LeakDiagnostic() {
             <span className={styles.error}>error:</span> `client` is marked @nodrop but is leaked without cleanup{"\n"}
             {"  "}{gutter("-->")} server.chl:12:44{"\n"}
             {"   "}{gutter("|")}{"\n"}
-            {gutter("12 |")}{"             |> std::result::unwrap_or(emit .{ continue; })!;\n"}
+            {gutter("12 |")}{"             |> std::result::unwrap_or(|auto err| => .{ continue; })!;\n"}
             {"   "}{gutter("|")}{" ".repeat(44)}
             <span className={styles.error}>^^^^^^^^ `client` leaks here</span>{"\n"}
             {"   "}{gutter("=")} <span className={styles.help}>help:</span> close it first: move client |&gt; std::tcp_connection::drop();

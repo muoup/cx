@@ -80,17 +80,18 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
     fn name(&mut self, id: HMIRTypeID) -> String {
         let env = self.env;
         let constant = env.semantics(id).constant;
-        let id = env.underlying(id);
-        let ty = env.resolve_type_id(id);
+        let view = env.resolver().type_view(id);
+        let ty = env.resolve_type_id(env.underlying(view));
         let base = match ty.kind() {
             _ if self.expanded
-                && let Some((def, args)) = env.resolver().origin(id)
-                && self.active.insert(id) =>
+                && let Some((def, args)) = env.resolver().origin(view)
+                && self.active.insert(view) =>
             {
                 let name = self.generated_name(def, args, &[]);
-                self.active.remove(&id);
+                self.active.remove(&view);
                 name
             }
+            _ if let Some(name) = env.resolve_type_id(view).debug_name() => name.to_owned(),
             _ if let Some(name) = ty.debug_name() => name.to_owned(),
             HMIRTypeKind::Nominal {
                 inner,

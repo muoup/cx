@@ -223,7 +223,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
     }
 
     fn opaque(&self, image: &mut Image, offset: usize, ty: HMIRTypeID, value: HMIRValueKind) {
-        let ty = self.env.underlying(ty);
+        let ty = self.env.resolver().base_identity(ty);
         image.cells.insert(offset, Cell { ty, value });
     }
 
@@ -340,7 +340,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
         ty: HMIRTypeID,
     ) -> CHLResult<&'image HMIRValueKind> {
         let fault = match image.cells.get(&offset) {
-            Some(cell) if cell.ty == self.env.underlying(ty) => return Ok(&cell.value),
+            Some(cell) if cell.ty == self.env.resolver().base_identity(ty) => return Ok(&cell.value),
             Some(_) => Fault::Opaque,
             None if image.states[offset] == ByteState::Uninitialized => Fault::Uninitialized,
             None => Fault::Opaque,

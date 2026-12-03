@@ -1,5 +1,5 @@
 use chl_hmir::{
-    HMIRDefID, HMIRFunction, HMIRFunctionStage,
+    HMIRFunction, HMIRFunctionStage,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
         HMIRExprType, HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
@@ -10,7 +10,6 @@ use chl_hmir::{
 };
 use chl_log::{CHLResult, catalogue::mir};
 use chl_tokens::TokenRange;
-use chl_util::identifier::CHLIdent;
 
 use crate::{
     env::function::LocalLoweringContext,
@@ -43,7 +42,11 @@ pub(super) fn unify(
         HMIRExprKind::Local(_) => {
             if let Some(index) = parameter(deduction.function, form) {
                 let actual = if form.argument {
-                    types::qualify::unqualified(context, actual, span)
+                    let mut ty = actual;
+                    while let Some(inner) = context.env().reference_inner(ty) {
+                        ty = inner;
+                    }
+                    types::qualify::unqualified(context, ty, span)
                 } else {
                     actual
                 };
@@ -68,87 +71,60 @@ pub(super) fn unify(
                 return Ok(());
             };
             let function = symbol::function(context.env_mut(), def)?;
-            let pattern = CallPattern {
-                form,
-                def,
-                function: &function,
-                curried,
+            let instance = instance(context, def, actual).or_else(|| {
+                let inner = context.env().reference_inner(actual).filter(|_| form.argument)?;
+                instance(context, def, inner)
+            });
+            let root = function.structural_body().filter(|_| instance.is_none());
+            if instance.is_none() && root.is_none() {
+                return Ok(());
+            }
+            let name = symbol::name(context.env(), def);
+            if root.is_some() && form.scope.is_some_and(|scope| scope.contains(def)) {
+                let subject = format!("transparent type alias '{name}'");
+                return Err(hmir_error(span, &mir::DEPENDENCY_CYCLE, subject));
+            }
+            let (arguments, partial) = call::bind(
+                Some(&function),
+                function.signature(),
+                &curried,
+                form.body,
                 args,
                 named,
-            };
-            match function.structural_body() {
-                Some(root) => unfold(deduction, context, frame, pattern, root, actual, span),
-                None => match_instance(deduction, context, frame, pattern, actual, span),
+                &name,
+                form.body.expr(form.expr).span(),
+            )?;
+            if partial {
+                return Ok(());
             }
+            if let Some(instance) = instance {
+                return match_instance(deduction, context, frame, form, arguments, instance, span);
+            }
+            let scope = pattern::bind_alias(form, def, &function, &curried, arguments);
+            let expanded = Form {
+                body: function.body(),
+                expr: root.expect("a constructor match without an instance has a structural body"),
+                scope: Some(&scope),
+                source: Some(def.brand()),
+                argument: form.argument,
+                eta: form.eta,
+            };
+            unify(deduction, context, frame, expanded, actual, span)
         }
         HMIRExprKind::Type(ty) => structure(deduction, context, frame, form, ty, actual, span),
         _ => Ok(()),
     }
 }
 
-struct CallPattern<'a> {
-    form: Form<'a>,
-    def: HMIRDefID,
-    function: &'a HMIRFunction,
-    curried: Vec<Option<HMIRValue>>,
-    args: &'a [HMIRExprID],
-    named: &'a [(CHLIdent, HMIRExprID)],
-}
-
-fn unfold(
-    deduction: &mut Deduction,
-    context: &mut LocalLoweringContext,
-    frame: &mut Frame,
-    pattern: CallPattern<'_>,
-    root: HMIRExprID,
-    actual: HMIRTypeID,
-    span: &TokenRange,
-) -> CHLResult<()> {
-    let CallPattern {
-        form,
-        def,
-        function,
-        ..
-    } = pattern;
-    if form.scope.is_some_and(|scope| scope.contains(def)) {
-        let subject = format!(
-            "transparent type alias '{}'",
-            symbol::name(context.env(), def)
-        );
-        return Err(hmir_error(span, &mir::DEPENDENCY_CYCLE, subject));
-    }
-
-    let Some(arguments) = try_align(context, &pattern)? else {
-        return Ok(());
-    };
-    let scope = pattern::bind_alias(form, def, function, &pattern.curried, arguments);
-    let expanded = Form {
-        body: function.body(),
-        expr: root,
-        scope: Some(&scope),
-        source: Some(def.brand()),
-        argument: form.argument,
-        eta: form.eta,
-    };
-    unify(deduction, context, frame, expanded, actual, span)
-}
-
 fn match_instance(
     deduction: &mut Deduction,
     context: &mut LocalLoweringContext,
     frame: &mut Frame,
-    pattern: CallPattern<'_>,
-    actual: HMIRTypeID,
+    form: Form<'_>,
+    arguments: Vec<Option<HMIRExprID>>,
+    instance: Vec<HMIRValue>,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    let form = pattern.form;
-    let actual = argument_type(context, form, actual, span);
-    let Some(instance) = instance(context, pattern.def, actual) else {
-        return Ok(());
-    };
-    let Some(arguments) = try_align(context, &pattern)? else {
-        return Ok(());
-    };
     for (arg, actual) in arguments.into_iter().zip(instance) {
         let Some(arg) = arg else {
             continue;
@@ -164,24 +140,6 @@ fn match_instance(
         }
     }
     Ok(())
-}
-
-fn try_align(
-    context: &LocalLoweringContext,
-    pattern: &CallPattern<'_>,
-) -> CHLResult<Option<Vec<Option<HMIRExprID>>>> {
-    let span = pattern.form.body.expr(pattern.form.expr).span();
-    let (arguments, partial) = call::bind(
-        Some(pattern.function),
-        pattern.function.signature(),
-        &pattern.curried,
-        pattern.form.body,
-        pattern.args,
-        pattern.named,
-        &symbol::name(context.env(), pattern.def),
-        span,
-    )?;
-    Ok((!partial).then_some(arguments))
 }
 
 fn argument_type(

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRFunction,
     expr::HMIRExprID,
-    ty::{HMIRTypeID, context::HMIRTypeContext},
+    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
 };
 use chl_log::{CHLResult, catalogue::typecheck, error::CHLError};
 use chl_tokens::TokenRange;
@@ -33,6 +33,12 @@ pub(crate) struct Deduction<'a> {
     function: &'a HMIRFunction,
     def: HMIRDefID,
     slots: BTreeMap<usize, Slot>,
+    inputs: BTreeMap<usize, Input>,
+}
+
+struct Input {
+    ty: HMIRTypeID,
+    span: TokenRange,
 }
 
 struct Slot {
@@ -52,6 +58,7 @@ impl<'a> Deduction<'a> {
             function,
             def,
             slots: BTreeMap::new(),
+            inputs: BTreeMap::new(),
         }
     }
 
@@ -106,7 +113,7 @@ pub(crate) fn blocking(
 fn bind(
     deduction: &mut Deduction,
     context: &mut LocalLoweringContext,
-    frame: &mut Frame,
+    mut frame: Option<&mut Frame>,
     body: &HMIRBodyContext,
     values: &mut [Option<HMIRValue>],
     span: &TokenRange,
@@ -130,7 +137,11 @@ fn bind(
                 Evaluation::Incomplete(pending).complete(context, source, Some(ty))?
             }
         };
-        values[index] = Some(frame.argument(context, index, value, span)?);
+        let value = match frame.as_deref_mut() {
+            Some(frame) => frame.argument(context, index, value, span)?,
+            None => value,
+        };
+        values[index] = Some(value);
     }
     Ok(())
 }
@@ -206,21 +217,50 @@ pub(crate) fn undeduced(
         parameter(deduction.function, index),
         symbol::name(context.env(), deduction.def)
     );
-    hmir_error(span, &typecheck::TEMPLATE_DEDUCTION, subject)
+    let mut error = hmir_error(span, &typecheck::TEMPLATE_DEDUCTION, subject);
+    let function = deduction.function;
+    for (&argument, input) in &deduction.inputs {
+        let form = *function.signature().params()[argument].ty();
+        if staged::references(function.body(), form).contains(&function.params()[index]) {
+            let pattern = function.body().expr(form).span();
+            let fallback = || format!("the type of argument '{}'", parameter(function, argument));
+            let pattern = pattern_text(pattern).unwrap_or_else(fallback);
+            let actual = types::name(context.env(), input.ty);
+            error = error.with_note(
+                format!("could not deduce type '{pattern}' from type '{actual}'"),
+                Some(&input.span),
+            );
+        }
+    }
+    error
 }
 
-// The arguments 'def' was applied to when it generated 'ty'.
-//
-// A generator that yields a type it did not define, such as one another generator defined, is not its origin, so
-// 'foo(_)' only deduces from a type that 'foo' was the first to generate.
+fn pattern_text(span: &TokenRange) -> Option<String> {
+    let (file, start, end) = span.source_bounds()?;
+    let source = std::fs::read_to_string(file).ok()?;
+    let text = source.get(start..end)?.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
 fn instance(
     context: &LocalLoweringContext,
     def: HMIRDefID,
-    ty: HMIRTypeID,
+    mut ty: HMIRTypeID,
 ) -> Option<Vec<HMIRValue>> {
-    let ty = context.env().underlying(ty);
-    let (origin, args) = context.env().resolver().origin(ty)?;
-    (origin == def).then(|| args.to_vec())
+    let env = context.env();
+    loop {
+        if let Some((origin, args)) = env.resolver().origin(ty)
+            && origin == def
+        {
+            return Some(args.to_vec());
+        }
+        let HMIRTypeKind::Nominal { inner, strong_identifier: None } =
+            *env.resolve_type_id(ty).kind()
+        else {
+            return None;
+        };
+        ty = inner;
+    }
 }
 
 pub(crate) fn generates_type(function: &HMIRFunction) -> bool {
@@ -234,10 +274,11 @@ pub(crate) fn generated(
     deduction: Deduction,
     context: &LocalLoweringContext,
     values: Vec<Option<HMIRValue>>,
-    undeduced_error: CHLError,
     span: &TokenRange,
 ) -> Evaluation<Vec<Option<HMIRValue>>> {
-    let Deduction { def, slots, .. } = deduction;
+    let Deduction {
+        def, slots, inputs, ..
+    } = deduction;
     let span = span.clone();
     Evaluation::Incomplete(Incomplete::new(
         context,
@@ -245,21 +286,41 @@ pub(crate) fn generated(
         IncompleteReason::ExpectedType,
         None,
         move |context, body, expected| {
+            let error = |deduction: &Deduction, context: &LocalLoweringContext, index| {
+                let pattern = pattern_text(&span).unwrap_or_else(|| symbol::name(context.env(), def));
+                let actual = types::name(context.env(), expected);
+                undeduced(deduction, context, index, &span).with_note(
+                    format!("could not deduce '{pattern}' from expected type '{actual}'"),
+                    None,
+                )
+            };
+            let direct = instance(context, def, expected);
             let expected = context.env().referent(expected);
+            let direct = direct.or_else(|| instance(context, def, expected));
             let function = symbol::function(context.env_mut(), def)?;
-            if let Some(root) = function.structural_body() {
-                let mut values = values;
+            let mut values = values;
+            let mut deduction = Deduction {
+                function: &function,
+                def,
+                slots,
+                inputs,
+            };
+            let mut frame = if let Some(instance) = direct {
+                for (index, bound) in instance.into_iter().enumerate() {
+                    if values[index].is_none()
+                        && let Some(slot) = deduction.slots.get_mut(&index)
+                    {
+                        slot.evidence = Some(bound);
+                    }
+                }
+                None
+            } else if let Some(root) = function.structural_body() {
                 let mut frame = Frame::new(&function, def, ComptimeContext::of(def), false);
                 for (index, value) in values.iter().enumerate() {
                     if let Some(value) = value {
                         frame.argument(context, index, value.clone(), &span)?;
                     }
                 }
-                let mut deduction = Deduction {
-                    function: &function,
-                    def,
-                    slots,
-                };
                 matching::unify(
                     &mut deduction,
                     context,
@@ -268,41 +329,14 @@ pub(crate) fn generated(
                     expected,
                     &span,
                 )?;
-                bind(
-                    &mut deduction,
-                    context,
-                    &mut frame,
-                    body,
-                    &mut values,
-                    &span,
-                )?;
-                if let Some(index) = deduction.first_open() {
-                    return Err(undeduced(&deduction, context, index, &span).into());
-                }
-                return Ok(Evaluation::Ready(values));
-            }
-            let instance = instance(context, def, expected).ok_or(undeduced_error)?;
-            let mut values = values;
-            let mut slots = slots;
-            for (index, bound) in instance.into_iter().enumerate() {
-                if values[index].is_some() {
-                    continue;
-                }
-                let Some(slot) = slots.remove(&index) else {
-                    continue;
-                };
-                values[index] = Some(match slot.pending {
-                    Some(Pending::Argument(pending)) => {
-                        let ty = value::as_type(&bound).expect("a deferred type infers a type");
-                        Evaluation::Incomplete(pending).complete(context, body, Some(ty))?
-                    }
-                    Some(Pending::Default(pending)) => {
-                        let ty = value::as_type(&bound).expect("a deferred type infers a type");
-                        let defaults = function.prototype().defaults();
-                        Evaluation::Incomplete(pending).complete(context, defaults, Some(ty))?
-                    }
-                    Some(Pending::Value) | None => bound,
-                });
+                Some(frame)
+            } else {
+                let index = deduction.first_open().expect("a suspended call has an open argument");
+                return Err(error(&deduction, context, index).into());
+            };
+            bind(&mut deduction, context, frame.as_mut(), body, &mut values, &span)?;
+            if let Some(index) = deduction.first_open() {
+                return Err(error(&deduction, context, index).into());
             }
             Ok(Evaluation::Ready(values))
         },

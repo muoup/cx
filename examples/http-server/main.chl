@@ -10,21 +10,21 @@ int main() {
     u8 buffer[1024];
 
     while (true) {
-        auto client = std::tcp_server::accept(server) |> std::result::unwrap_or(emit .{
+        auto client = std::tcp_server::accept(server) |> std::result::unwrap_or(|auto err| => .{
             std::println("Could not accept client");
             continue;
         })!;
         defer std::tcp_connection::drop(move client);
 
         auto request = std::tcp_connection::read(client, std::span::new(buffer, sizeof(buffer)))
-            |> std::result::unwrap_or(emit .{ continue; })!;
+            |> std::result::unwrap_or(|auto err| => .{ continue; })!;
         if (request.length == 0) continue;
 
         auto response = std::str::as_const_bytes(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 48\r\nConnection: close\r\n\r\n"
             "<html><body><h1>Hello, world!</h1></body></html>"
         );
-        std::tcp_connection::send(client, response) |> std::result::unwrap_or(emit .{
+        std::tcp_connection::send(client, response) |> std::result::unwrap_or(|auto err| => .{
             std::println("Could not send response");
             continue;
         })!;

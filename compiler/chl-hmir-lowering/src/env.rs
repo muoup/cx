@@ -59,7 +59,7 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
         }
 
         let (a, b) = (self.underlying(a), self.underlying(b));
-        if a == b {
+        if self.resolver.base_identity(a) == self.resolver.base_identity(b) {
             return true;
         }
 

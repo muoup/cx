@@ -48,12 +48,12 @@ T result::unwrap(comptime type T = _, comptime type Err = _, result(T, Err) this
 where pre: (!@type.is_nodrop(Err))
 => move this |> result::expect("Called `result::unwrap()` on an `Err` value");
 
-comptime ^T result::unwrap_or(type T = _, type Err = _, ^result(T, Err) self, ^T default_value)
+comptime ^T result::unwrap_or(type T = _, type Err = _, ^result(T, Err) self, fn on_err(^Err) -> ^T)
 where
     pre: (!@type.is_nodrop(Err))
     => emit match (self) {
         ok(auto val) => move val,
-        err(auto err) => default_value!,
+        err(auto err) => on_err(emit move err)!,
     };
 
 comptime ^T result::expect(^result(_: T, _) self, ^_str& error)

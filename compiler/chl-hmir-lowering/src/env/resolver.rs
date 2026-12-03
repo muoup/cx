@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::{convert::Infallible, rc::Rc};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -25,6 +25,7 @@ use key::TypeKey;
 #[derive(Debug)]
 struct TypeState {
     ty: HMIRType,
+    identity: Option<HMIRTypeID>,
     symbol_name: Option<CHLIdent>,
     specialization: Option<HMIRTypeID>,
     pending: Option<HMIRDefID>,
@@ -103,7 +104,7 @@ impl HMIRResolver {
         let semantics = *ty.semantics();
         if let HMIRTypeKind::Nominal { inner, strong_identifier: None } = *ty.kind() {
             let full = semantics.apply(self.semantics(inner));
-            return self.qualified(self.underlying(inner), full, ty.decl_span());
+            return self.qualified(self.type_view(inner), full, ty.decl_span());
         }
         // REVIEW: Why is undefined tagged here? Do we need to intern incomplete types?
         let aggregate = matches!(
@@ -203,6 +204,7 @@ impl HMIRResolver {
     pub fn reserve_type(&mut self, ty: HMIRType) -> HMIRTypeID {
         self.types.push(TypeState {
             ty,
+            identity: None,
             symbol_name: None,
             specialization: None,
             pending: None,
@@ -219,12 +221,30 @@ impl HMIRResolver {
         &self.types[id].ty
     }
 
+    pub fn identity(&self, id: HMIRTypeID) -> HMIRTypeID {
+        self.types[id].identity.unwrap_or(id)
+    }
+
+    pub fn base_identity(&self, id: HMIRTypeID) -> HMIRTypeID {
+        self.underlying(self.identity(id))
+    }
+
+    pub fn type_view(&self, mut id: HMIRTypeID) -> HMIRTypeID {
+        while let HMIRTypeKind::Nominal { inner, strong_identifier: None } =
+            *self.realized_type(id).kind()
+            && !self.origins.contains_key(&id)
+        {
+            id = inner;
+        }
+        id
+    }
+
     pub fn type_name(&self, id: HMIRTypeID) -> Option<&CHLIdent> {
-        self.types[self.underlying(id)].symbol_name.as_ref()
+        self.types[self.base_identity(id)].symbol_name.as_ref()
     }
 
     pub fn name_type(&mut self, id: HMIRTypeID, name: CHLIdent) {
-        let id = self.underlying(id);
+        let id = self.base_identity(id);
         self.types[id].symbol_name = Some(name);
     }
 
@@ -327,7 +347,17 @@ impl HMIRResolver {
         self.generated.entry(def).or_default().insert(args, value);
     }
 
-    pub fn complete_generated(&mut self, def: HMIRDefID, args: &[HMIRValue], value: HMIRValue) {
+    pub fn complete_generated(
+        &mut self,
+        def: HMIRDefID,
+        args: &[HMIRValue],
+        value: HMIRValue,
+        reserved: bool,
+    ) {
+        if !reserved {
+            self.generated.entry(def).or_default().insert(args.to_vec(), value);
+            return;
+        }
         let ty = self.underlying(value::as_type(&value).expect("a type generator returns a type"));
         let pending = self.generated.get_mut(&def)
             .and_then(|calls| calls.get_mut(args))
@@ -352,11 +382,60 @@ impl HMIRResolver {
         Some((*def, args.as_slice()))
     }
 
-    fn intern(&mut self, key: TypeKey, ty: impl FnOnce() -> HMIRType) -> HMIRTypeID {
+    pub fn generated_view(
+        &mut self,
+        inner: HMIRTypeID,
+        def: HMIRDefID,
+        args: Vec<HMIRValue>,
+        name: String,
+        span: &TokenRange,
+    ) -> HMIRTypeID {
+        let full = self.semantics(inner);
+        let inner = self.type_view(inner);
+        let kind = HMIRTypeKind::Nominal { inner, strong_identifier: None };
+        let view = self.reserve_type(HMIRType::new(
+            kind,
+            HMIRTypeSemantics::default(),
+            span.clone(),
+            Some(name),
+        ));
+        self.types[view].identity = Some(self.identity(inner));
+        self.origins.insert(view, (def, args));
+        self.qualified(view, full, span)
+    }
+
+    fn intern(&mut self, key: TypeKey, make_type: impl FnOnce() -> HMIRType) -> HMIRTypeID {
         if let Some(id) = self.interned.get(&key) {
             return *id;
         }
-        let id = self.reserve_type(ty());
+        let ty = make_type();
+        let canonical = key
+            .types
+            .iter()
+            .any(|&ty| self.identity(ty) != ty)
+            .then(|| {
+                ty.map(
+                    &mut (),
+                    |_, ty| Ok::<_, Infallible>(self.identity(*ty)),
+                    |_, length| Ok(*length),
+                    |_, semantics| Ok(*semantics),
+                )
+                .unwrap()
+            });
+        let id = self.insert_interned(key, ty);
+        if let Some(canonical) = canonical {
+            let key = key::key(canonical.kind(), *canonical.semantics());
+            let identity = match self.interned.get(&key) {
+                Some(&identity) => identity,
+                None => self.insert_interned(key, canonical),
+            };
+            self.types[id].identity = Some(identity);
+        }
+        id
+    }
+
+    fn insert_interned(&mut self, key: TypeKey, ty: HMIRType) -> HMIRTypeID {
+        let id = self.reserve_type(ty);
         self.interned.insert(key, id);
         id
     }

@@ -409,7 +409,7 @@ pub(crate) fn alike(env: &HMIREnvironment, a: HMIRTypeID, b: HMIRTypeID, qualifi
         left.constant = false;
         right.constant = false;
     }
-    left == right && env.underlying(a) == env.underlying(b)
+    left == right && env.resolver().base_identity(a) == env.resolver().base_identity(b)
 }
 
 // Declarations of one function agree apart from the qualifiers of their parameters and result

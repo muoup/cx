@@ -1,13 +1,10 @@
-import std::collections::vector as std;
+import std::optional as std;
 
-void push_exact(comptime type T = _, std::vector(T)& values, T value) {
-    std::vector::push(values, value);
-}
+void require_same(comptime type T = _, std::opt(T) optional, T value) {}
 
 int main() {
-    auto values = std::vector::new(int);
-    defer move values |> std::vector::drop();
     int value = 5;
-    push_exact(values, value);
+    std::opt(int&) optional = _::some(value);
+    require_same(optional, value);
     return 0;
 }

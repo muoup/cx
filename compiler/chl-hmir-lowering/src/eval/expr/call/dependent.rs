@@ -1,3 +1,5 @@
+mod generated;
+
 use std::{mem, rc::Rc};
 
 use chl_hmir::{
@@ -20,7 +22,7 @@ use crate::{
         HMIREnvironment,
         function::{ComptimeContext, FnContext, LocalLoweringContext},
         generation::Generation,
-        resolver::{CompletingSource, demand},
+        resolver::demand,
     },
     eval::{
         EvalResult, coerce, comptime, control,
@@ -306,20 +308,18 @@ pub(crate) fn call(
     let mut values = vec![None; params.len()];
     let mut defaults = defaults.unwrap_or_default();
     let mut deferred = Vec::new();
-    let mut deferred_provided = Vec::new();
     let defer_to_expected = !partial && deduce::generates_type(function);
     for index in 0..params.len() {
         let arg = args[index];
-        let provided = applied.get_mut(index).and_then(Option::take);
-        let omitted = default(index).filter(|_| arg.is_none() && provided.is_none());
+        let has_applied = applied.get(index).is_some_and(Option::is_some);
+        let omitted = default(index).filter(|_| arg.is_none() && !has_applied);
         if deduce::blocking(&deduction, &deferred, index, omitted).is_some() {
             deduce::infer(&mut deduction, context, &mut frame, body, args, &mut values, index, span)?;
             if let Some(hole) = deduce::blocking(&deduction, &deferred, index, omitted) {
                 if !defer_to_expected {
                     return Err(deduce::undeduced(&deduction, context, hole, span).into());
                 }
-                if let Some(value) = provided {
-                    deferred_provided.push((index, value));
+                if has_applied {
                     deferred.push(index);
                 } else if arg.is_some() || omitted.is_some() {
                     let is_hole = match (arg, omitted) {
@@ -338,7 +338,7 @@ pub(crate) fn call(
                 continue;
             }
         }
-        if let Some(value) = provided {
+        if let Some(value) = applied.get_mut(index).and_then(Option::take) {
             values[index] = Some(frame.argument(context, index, value, span)?);
             continue;
         }
@@ -406,28 +406,25 @@ pub(crate) fn call(
     let Some(index) = deduction.first_open() else {
         return finish(context, frame, values, &defaults, span);
     };
-    let undeduced = deduce::undeduced(&deduction, context, index, span);
-    if partial || !deduce::generates_type(function) {
-        return Err(undeduced.into());
+    if !defer_to_expected {
+        return Err(deduce::undeduced(&deduction, context, index, span).into());
     }
     if function.structural_body().is_none() {
         defaults.retain(|&index| values[index].is_some());
     }
     let span = span.clone();
-    if deferred.is_empty() {
-        return deduce::generated(deduction, context, values, undeduced, &span).and_then(
-            context,
-            body,
-            move |context, _, values| apply(context, def, values, &defaults, &span),
-        );
-    }
-    let args = args.to_vec();
-    deduce::generated(deduction, context, values, undeduced, &span).and_then(
+    let replay = (!deferred.is_empty()).then(|| args.to_vec());
+    deduce::generated(deduction, context, values, &span).and_then(
         context,
         body,
         move |context, body, mut values| {
-            for (index, value) in deferred_provided {
-                values[index] = Some(value);
+            let Some(args) = replay else {
+                return apply(context, def, values, &defaults, &span);
+            };
+            for (value, provided) in values.iter_mut().zip(applied) {
+                if provided.is_some() {
+                    *value = provided;
+                }
             }
             let function = symbol::function(context.env_mut(), def)?;
             call(context, body, def, &function, values, &args, false, Some(defaults), &span)
@@ -505,63 +502,31 @@ fn finish(
     // A type generator yields one type for the same arguments, however often it is called
     let generator =
         !spliced && matches!(context.env().resolve_kind(*signature.return_type()), HMIRTypeKind::Type);
-    if generator && let Some(value) = context.env().resolver().generated(def, &args) {
-        return Ok(Evaluation::Ready(value.clone()));
-    }
     let mut run = |context: &mut LocalLoweringContext, defining| {
         frame.enter(context, span, |child| {
             execute(child, function, &signature, &args, def, defining, span)
         })
     };
-    let value = match generator {
-        false => {
-            let value = run(context, None)?;
-            if spliced
-                || matches!(
-                    value.kind(),
-                    HMIRValueKind::Immediate(HMIRImmValue::Unit | HMIRImmValue::Type(_))
-                )
-            {
-                value
-            } else {
-                let origin = ValueOrigin::Call {
-                    def,
-                    args: args.clone(),
-                    defaults: defaults.to_vec(),
-                };
-                value.with_origin(Some(Rc::new(origin)))
-            }
-        }
-        true => {
-            let generated = types::generated_name(context.env(), def, &args, defaults);
-            let provisional = args.clone();
-            let template_args = args.clone();
-            let track_origin = function.structural_body().is_none();
-            let publish = |env: &mut HMIREnvironment, value: HMIRValue| {
-                if let Some(ty) = value::as_type(&value) {
-                    env.resolver_mut().begin_completing(
-                        ty,
-                        CompletingSource::Template {
-                            def,
-                            args: template_args,
-                        },
-                    );
-                }
-                env.resolver_mut()
-                    .reserve_generated(def, provisional, value, track_origin)
-            };
-            let result = types::alias::define(context, generated, span, publish, |context, reserved| {
-                let value = run(context, Some(reserved))?;
-                Ok(value::as_type(&value).expect("a type generator yields a type"))
-            });
-            if result.is_err() {
-                context.env_mut().resolver_mut().forget_generated(def, &args);
-            }
-            let value = result?;
-            let resolver = context.env_mut().resolver_mut();
-            resolver.complete_generated(def, &args, value.clone());
-            value
-        }
+    if generator {
+        let transparent = function.structural_body().is_some();
+        let value = generated::evaluate(context, def, &args, defaults, transparent, span, run)?;
+        return Ok(Evaluation::Ready(value));
+    }
+    let value = run(context, None)?;
+    let value = if spliced
+        || matches!(
+            value.kind(),
+            HMIRValueKind::Immediate(HMIRImmValue::Unit | HMIRImmValue::Type(_))
+        )
+    {
+        value
+    } else {
+        let origin = ValueOrigin::Call {
+            def,
+            args,
+            defaults: defaults.to_vec(),
+        };
+        value.with_origin(Some(Rc::new(origin)))
     };
     match spliced {
         true => staged::splice(context, value, span),

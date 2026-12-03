@@ -35,7 +35,8 @@ pub(crate) fn variant(
     };
     if let Some(sum) = sum {
         let qualifier = flow::top(eval_type(context, body, *sum).and_then(Evaluation::description))?;
-        if context.env().underlying(qualifier) != context.env().underlying(ty) {
+        let resolver = context.env().resolver();
+        if resolver.base_identity(qualifier) != resolver.base_identity(ty) {
             let mismatch = (
                 "variant pattern".into(),
                 format!("'{}'", types::name(context.env(), ty)),
