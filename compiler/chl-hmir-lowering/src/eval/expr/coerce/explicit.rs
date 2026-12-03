@@ -124,6 +124,10 @@ fn extension(
             expr::require_nonsafe(context, span, operation)?;
             Coercion::Applied(value.with_ty(target))
         }
+        (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::Int(_)) => {
+            expr::require_nonsafe(context, span, "Unsafe type conversion")?;
+            Coercion::Applied(coerce::cast(context, &value, target, span)?)
+        }
         (
             HMIRTypeKind::Int(_),
             HMIRTypeKind::PointerTo {

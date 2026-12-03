@@ -16,7 +16,7 @@ use crate::{
     eval::{
         call::dependent,
         coerce::{self, applied},
-        comptime, expr, flow, staged,
+        comptime, flow, staged,
         types::{self, signatures_alike},
     },
     log::hmir_error,
@@ -85,21 +85,14 @@ fn step(
 ) -> CHLResult<Coercion> {
     let env = context.env();
     let source = value.ty();
-    let source_identity = env.strong_identifier(source);
-    let target_identity = env.strong_identifier(target);
-    let carries_value = |ty| {
-        matches!(env.resolve_kind(ty), HMIRTypeKind::Staged(_) | HMIRTypeKind::ReferenceTo { .. })
-    };
-    if source_identity != target_identity && !explicit
-        && !(source_identity.is_none() && carries_value(source))
-        && !(target_identity.is_none() && carries_value(target))
-    {
-        return Ok(Coercion::Unapplied(value));
-    }
-    if explicit && source_identity != target_identity
+    let source_id = env.strong_identifier(source);
+    let target_id = env.strong_identifier(target);
+    let same_move = env.semantics(source).move_semantics == env.semantics(target).move_semantics;
+    if explicit
+        && source_id != target_id
         && env.resolver().base_identity(env.representation(source))
             == env.resolver().base_identity(env.representation(target))
-        && env.semantics(source).move_semantics == env.semantics(target).move_semantics
+        && same_move
         && !env.is_reference(source)
     {
         return Ok(Coercion::Applied(value.with_ty(target)));
@@ -108,236 +101,60 @@ fn step(
         env.resolve_kind(source).clone(),
         env.resolve_kind(target).clone(),
     );
-    if let HMIRTypeKind::ReferenceTo { inner, .. } = from
-        && matches!(
-            env.resolve_kind(inner),
-            HMIRTypeKind::PointerTo {
-                kind: PointerKind::Ref,
-                ..
+    let is_wrapper = |ty, kind: &HMIRTypeKind| {
+        env.strong_identifier(ty).is_none()
+            && matches!(kind, HMIRTypeKind::ReferenceTo { .. } | HMIRTypeKind::Staged(_))
+    };
+    if !explicit
+        && ((source_id.is_some() && !is_wrapper(target, &to))
+            || (target_id.is_some() && !is_wrapper(source, &from)))
+    {
+        return Ok(Coercion::Unapplied(value));
+    }
+
+    match (from, to) {
+        (_, HMIRTypeKind::Staged(result)) => {
+            to_staged(context, value, source, result, target, span, explicit)
+        }
+        (HMIRTypeKind::ReferenceTo { inner, bitfield }, to) => {
+            from_reference(context, value, inner, bitfield.is_some(), to, target, span)
+        }
+        (HMIRTypeKind::Staged(_), _) if !staged::is_code(context, target) => {
+            match context.is_comptime() {
+                true => Ok(Coercion::Applied(flow::top(staged::materialize(
+                    context, value, span,
+                ))?)),
+                false => promotion::step(context, value, false, span),
             }
-        )
-        && matches!(
-            to,
-            HMIRTypeKind::Array { .. } | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. })
-        )
-    {
-        return promotion::step(context, value, false, span);
-    }
-    if let HMIRTypeKind::PointerTo {
-        inner,
-        kind: PointerKind::Ref,
-    } = from
-        && let HMIRTypeKind::Str(Some(length)) = *env.resolve_kind(inner)
-        && let HMIRTypeKind::Array {
-            element,
-            length: bound,
-        } = to
-    {
-        return string(context, value, target, element, length, Some(bound), span);
-    }
-    if let HMIRTypeKind::PointerTo {
-        inner,
-        kind: PointerKind::Ref,
-    } = from
-        && let HMIRTypeKind::Str(Some(length)) = *env.resolve_kind(inner)
-        && let HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) = to
-    {
-        return string(context, value, target, element, length, None, span);
-    }
-    if let (
-        HMIRTypeKind::PointerTo {
-            inner,
-            kind: PointerKind::Ref,
+        }
+        (_, HMIRTypeKind::ReferenceTo { inner, .. }) => bind(context, value, inner, target, span),
+        (
+            HMIRTypeKind::PointerTo {
+                inner,
+                kind: PointerKind::Ref,
+            },
+            to @ (HMIRTypeKind::Array { .. }
+            | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. })),
+        ) => match *env.resolve_kind(inner) {
+            HMIRTypeKind::Str(Some(length)) if env.strong_identifier(inner).is_none() => {
+                string(context, value, target, length, &to, span)
+            }
+            _ => Ok(Coercion::Unapplied(value)),
         },
-        HMIRTypeKind::PointerTo {
-            inner: target_inner,
-            kind: PointerKind::Standard,
-        },
-    ) = (&from, &to)
-        && env.is_str(*inner)
-        && is_char(env, *target_inner)
-        && qualified(env, source, target)
-        && env.strong_identifier(*inner).is_none()
-        && env.strong_identifier(*target_inner).is_none()
-    {
-        return Ok(Coercion::Applied(value.with_ty(target)));
-    }
-    match (env.resolve_kind(env.referent(source)), &to) {
-        (HMIRTypeKind::Str(Some(length)), HMIRTypeKind::Array { element, length: bound }) => {
-            return string(context, value, target, *element, *length, Some(*bound), span);
-        }
-        (HMIRTypeKind::Str(Some(length)), HMIRTypeKind::Undefined(HMIRUndefined::Array { element })) => {
-            return string(context, value, target, *element, *length, None, span);
-        }
-        (HMIRTypeKind::Str(_), HMIRTypeKind::PointerTo { .. }) => {
-            return promotion::step(context, value, true, span);
-        }
+        (
+            HMIRTypeKind::Array { .. } | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. }),
+            HMIRTypeKind::PointerTo { .. },
+        ) => promotion::step(context, value, true, span),
         (HMIRTypeKind::Function { .. }, HMIRTypeKind::PointerTo { .. }) => {
-            return promotion::function_pointer(context, value, span);
+            promotion::function_pointer(context, value, span)
         }
         (
-            HMIRTypeKind::Function {
-                signature: from, ..
-            },
-            HMIRTypeKind::Staged(result),
-        ) if from.stage() == HMIRFunctionStage::Runtime
-            && from.params().is_empty()
-            && (env.same_type(*from.return_type(), *result)
-                || discards(env, *from.return_type(), *result)) =>
-        {
-            let from = from.clone();
-            let to = HMIRFnSignature::new(
-                HMIRFunctionStage::Comptime,
-                Vec::new(),
-                target,
-                false,
-                from.contract().clone(),
-            );
-            return eta(context, value, &from, &to, target, span);
-        }
-        (
-            HMIRTypeKind::Function {
-                signature: from, ..
-            },
+            HMIRTypeKind::Function { signature: from, .. },
             HMIRTypeKind::Function { signature: to, .. },
         ) if from.stage() == HMIRFunctionStage::Runtime
             && to.stage() == HMIRFunctionStage::Comptime =>
         {
-            let (from, to) = (from.clone(), to.clone());
-            return eta(context, value, &from, &to, target, span);
-        }
-        (HMIRTypeKind::Function { .. }, HMIRTypeKind::Function { .. })
-            if context.is_comptime() && source != env.referent(source) =>
-        {
-            let function = env.referent(source);
-            return promotion::function(context, value, function, span).map(Coercion::Applied);
-        }
-        _ => {}
-    }
-
-    match (&from, &to) {
-        (_, HMIRTypeKind::Staged(inner))
-            if !context.is_runtime() && !staged::is_code(context, source) =>
-        {
-            return lift(context, value, *inner, target, span, explicit);
-        }
-        (
-            HMIRTypeKind::ReferenceTo { inner, .. },
-            HMIRTypeKind::Array { element, .. }
-            | HMIRTypeKind::Undefined(HMIRUndefined::Array { element }),
-        ) => {
-            let HMIRTypeKind::Array {
-                element: from,
-                length,
-            } = *env.resolve_kind(*inner)
-            else {
-                return if env.is_reference(*inner) {
-                    promotion::step(context, value, false, span)
-                } else {
-                    Ok(Coercion::Unapplied(value))
-                };
-            };
-            let target_length = match &to {
-                HMIRTypeKind::Array { length, .. } => Some(*length),
-                _ => None,
-            };
-            if !env.same_type(from, *element)
-                || target_length.is_some_and(|target| target != length)
-                || env.is_nocopy(*inner)
-                || env.semantics(*inner).move_semantics != env.semantics(target).move_semantics
-            {
-                return Ok(Coercion::Unapplied(value));
-            }
-            let ty = match target_length {
-                Some(_) => target,
-                None => types::array(context.env_mut(), target, length, span),
-            };
-            return Ok(Coercion::Applied(
-                emit::storage::read(context, &value, span)?.with_ty(ty),
-            ));
-        }
-        (HMIRTypeKind::ReferenceTo { inner, .. }, HMIRTypeKind::ReferenceTo { .. })
-            if env.is_reference(*inner) =>
-        {
-            return promotion::step(context, value, false, span);
-        }
-        (
-            HMIRTypeKind::ReferenceTo {
-                inner: from,
-                bitfield: Some(_),
-            },
-            HMIRTypeKind::ReferenceTo {
-                inner: to,
-                bitfield: None,
-            },
-        ) if compatible(env, *from, *to) => {
-            let usage = "bind a reference to".into();
-            return Err(hmir_error(span, &typecheck::BITFIELD_REFERENCE, usage));
-        }
-        (HMIRTypeKind::ReferenceTo { .. }, HMIRTypeKind::ReferenceTo { .. }) => {
-            return Ok(Coercion::Unapplied(value));
-        }
-        (HMIRTypeKind::ReferenceTo { .. }, _)
-        | (
-            HMIRTypeKind::Array { .. } | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. }),
-            HMIRTypeKind::PointerTo { .. },
-        ) => {
-            let decay_comptime_arrays = matches!(to, HMIRTypeKind::PointerTo { .. });
-            return promotion::step(context, value, decay_comptime_arrays, span);
-        }
-        (HMIRTypeKind::Staged(_), _) if !staged::is_code(context, target) => {
-            return match context.is_comptime() {
-                true => {
-                    let value = flow::top(staged::materialize(context, value, span))?;
-                    Ok(Coercion::Applied(value))
-                }
-                false => promotion::step(context, value, false, span),
-            };
-        }
-        (_, HMIRTypeKind::ReferenceTo { inner, .. }) => {
-            return bind(context, value, *inner, target, span);
-        }
-        _ => {}
-    }
-
-    if env.semantics(source).move_semantics != env.semantics(target).move_semantics {
-        return Ok(Coercion::Unapplied(value));
-    }
-    Ok(match (from, to) {
-        (
-            HMIRTypeKind::Int(_),
-            HMIRTypeKind::PointerTo {
-                kind: PointerKind::Standard,
-                ..
-            },
-        ) if matches!(value.kind(), HMIRValueKind::Immediate(HMIRImmValue::Int(0))) => {
-            Coercion::Applied(HMIRValue::new(target, HMIRImmValue::Int(0)))
-        }
-        (
-            HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::PointerTo { .. },
-            HMIRTypeKind::Int(to),
-        ) if to.width() == HMIRIntWidth::I1 => {
-            truth(context, value, span)?.map(|value| value.with_ty(target))
-        }
-        (HMIRTypeKind::Int(from), HMIRTypeKind::Int(to)) if from.width() == to.width() => {
-            Coercion::Applied(value.with_ty(target))
-        }
-        (HMIRTypeKind::Int(_), HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_))
-        | (HMIRTypeKind::Float(_), HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_)) => {
-            let origin = value.origin().cloned();
-            let casted = coerce::cast(context, &value, target, span)?;
-            let lossless = !explicit
-                && value::as_int(&value).is_some()
-                && value::as_int(&value) == value::as_int(&casted);
-            Coercion::Applied(if lossless {
-                casted.with_origin(origin)
-            } else {
-                casted
-            })
-        }
-        (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::Int(_)) => {
-            expr::require_nonsafe(context, span, "Unsafe type conversion")?;
-            Coercion::Applied(coerce::cast(context, &value, target, span)?)
+            eta(context, value, &from, &to, target, span)
         }
         (
             HMIRTypeKind::PointerTo {
@@ -348,19 +165,190 @@ fn step(
                 inner: to,
                 kind: target_kind,
             },
-        ) if source_kind >= target_kind
-            && pointer_pointees(env, from, to, target_kind)
-            && qualified(env, source, target) =>
-        {
-            Coercion::Applied(value.with_ty(target))
+        ) if same_move && source_kind >= target_kind => {
+            if source_kind == PointerKind::Ref
+                && target_kind == PointerKind::Standard
+                && env.is_str(from)
+                && is_char(env, to)
+                && qualified(env, source, target)
+                && env.strong_identifier(from).is_none()
+                && env.strong_identifier(to).is_none()
+            {
+                return Ok(Coercion::Applied(value.with_ty(target)));
+            }
+            if pointer_pointees(env, from, to, target_kind) && qualified(env, source, target) {
+                return Ok(Coercion::Applied(value.with_ty(target)));
+            }
+            discard(context, value, target, span)
         }
-        (HMIRTypeKind::PointerTo { kind: from, .. }, HMIRTypeKind::PointerTo { kind: to, .. })
-            if from >= to =>
+        (
+            HMIRTypeKind::Int(from),
+            HMIRTypeKind::PointerTo {
+                kind: PointerKind::Standard,
+                ..
+            },
+        ) if same_move
+            && from.width() != HMIRIntWidth::I1
+            && matches!(value.kind(), HMIRValueKind::Immediate(HMIRImmValue::Int(0))) =>
         {
-            discard(context, value, target, span, explicit)?
+            Ok(Coercion::Applied(HMIRValue::new(
+                target,
+                HMIRImmValue::Int(0),
+            )))
         }
-        _ => Coercion::Unapplied(value),
-    })
+        (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::Int(to))
+            if same_move && to.width() == HMIRIntWidth::I1 =>
+        {
+            Ok(truth(context, value, span)?.map(|value| value.with_ty(target)))
+        }
+        (
+            HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_),
+            to @ (HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_)),
+        ) if same_move => {
+            if let HMIRTypeKind::Int(to) = to
+                && to.width() == HMIRIntWidth::I1
+            {
+                return Ok(truth(context, value, span)?.map(|value| value.with_ty(target)));
+            }
+            let origin = value.origin().cloned();
+            let casted = coerce::cast(context, &value, target, span)?;
+            let lossless = !explicit
+                && value::as_int(&value).is_some()
+                && value::as_int(&value) == value::as_int(&casted);
+            Ok(Coercion::Applied(if lossless {
+                casted.with_origin(origin)
+            } else {
+                casted
+            }))
+        }
+        _ => Ok(Coercion::Unapplied(value)),
+    }
+}
+
+fn to_staged(
+    context: &mut LocalLoweringContext,
+    value: HMIRValue,
+    source: HMIRTypeID,
+    result: HMIRTypeID,
+    target: HMIRTypeID,
+    span: &TokenRange,
+    explicit: bool,
+) -> CHLResult<Coercion> {
+    let env = context.env();
+    if let Some(inner) = env.reference_inner(source)
+        && env.is_reference(inner)
+    {
+        return promotion::reference_load(context, value, inner, span).map(Coercion::Applied);
+    }
+    let referent = env.referent(source);
+    if env.strong_identifier(referent).is_none()
+        && let HMIRTypeKind::Function { signature: from, .. } = env.resolve_kind(referent)
+        && from.stage() == HMIRFunctionStage::Runtime
+        && from.params().is_empty()
+        && (env.same_type(*from.return_type(), result) || discards(env, *from.return_type(), result))
+    {
+        let from = from.clone();
+        let to = HMIRFnSignature::new(
+            HMIRFunctionStage::Comptime,
+            Vec::new(),
+            target,
+            false,
+            from.contract().clone(),
+        );
+        return eta(context, value, &from, &to, target, span);
+    }
+    if !context.is_runtime() && !staged::is_code(context, source) {
+        return lift(context, value, result, target, span, explicit);
+    }
+    if let Some(inner) = env.reference_inner(source) {
+        return load_copyable(context, value, inner, span);
+    }
+    Ok(Coercion::Unapplied(value))
+}
+
+fn from_reference(
+    context: &mut LocalLoweringContext,
+    value: HMIRValue,
+    inner: HMIRTypeID,
+    bitfield: bool,
+    to: HMIRTypeKind,
+    target: HMIRTypeID,
+    span: &TokenRange,
+) -> CHLResult<Coercion> {
+    let env = context.env();
+    if let HMIRTypeKind::ReferenceTo {
+        inner: to_inner,
+        bitfield: to_bitfield,
+    } = to
+    {
+        if env.is_reference(inner) {
+            return promotion::reference_load(context, value, inner, span).map(Coercion::Applied);
+        }
+        if bitfield && to_bitfield.is_none() && compatible(env, inner, to_inner) {
+            let usage = "bind a reference to".into();
+            return Err(hmir_error(span, &typecheck::BITFIELD_REFERENCE, usage));
+        }
+        return Ok(Coercion::Unapplied(value));
+    }
+    let anonymous = env.strong_identifier(inner).is_none();
+    match (env.resolve_kind(inner), &to) {
+        (
+            HMIRTypeKind::Str(Some(length)),
+            HMIRTypeKind::Array { .. } | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. }),
+        ) if anonymous => string(context, value, target, *length, &to, span),
+        (
+            HMIRTypeKind::Array { .. },
+            HMIRTypeKind::Array { .. } | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. }),
+        ) => load_copyable(context, value, inner, span),
+        (
+            HMIRTypeKind::Str(_)
+            | HMIRTypeKind::Array { .. }
+            | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. }),
+            _,
+        ) if anonymous => {
+            let decay_comptime_arrays = matches!(to, HMIRTypeKind::PointerTo { .. });
+            promotion::step(context, value, decay_comptime_arrays, span)
+        }
+        (HMIRTypeKind::Function { .. }, HMIRTypeKind::PointerTo { .. }) if anonymous => {
+            promotion::function_pointer(context, value, span)
+        }
+        (
+            HMIRTypeKind::Function { signature: from, .. },
+            HMIRTypeKind::Function {
+                signature: to_sig, ..
+            },
+        ) if anonymous => {
+            if from.stage() == HMIRFunctionStage::Runtime
+                && to_sig.stage() == HMIRFunctionStage::Comptime
+            {
+                let from = from.clone();
+                eta(context, value, &from, to_sig, target, span)
+            } else if context.is_comptime() || !types::runtime_function(env, inner) {
+                promotion::function(context, value, inner, span).map(Coercion::Applied)
+            } else {
+                Ok(Coercion::Unapplied(value))
+            }
+        }
+        _ => load_copyable(context, value, inner, span),
+    }
+}
+
+fn load_copyable(
+    context: &mut LocalLoweringContext,
+    value: HMIRValue,
+    inner: HMIRTypeID,
+    span: &TokenRange,
+) -> CHLResult<Coercion> {
+    if matches!(
+        context.env().resolve_kind(inner),
+        HMIRTypeKind::Str(_)
+            | HMIRTypeKind::Undefined(_)
+            | HMIRTypeKind::Unreachable
+            | HMIRTypeKind::Function { .. }
+    ) {
+        return Ok(Coercion::Unapplied(value));
+    }
+    promotion::reference_load(context, value, inner, span).map(Coercion::Applied)
 }
 
 fn lift(
@@ -493,11 +481,15 @@ fn string(
     context: &mut LocalLoweringContext,
     value: HMIRValue,
     target: HMIRTypeID,
-    element: HMIRTypeID,
     extent: u64,
-    length: Option<u64>,
+    to: &HMIRTypeKind,
     span: &TokenRange,
 ) -> CHLResult<Coercion> {
+    let (element, length) = match to {
+        HMIRTypeKind::Array { element, length } => (*element, Some(*length)),
+        HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => (*element, None),
+        _ => unreachable!("string coercion requires an array target"),
+    };
     if !is_char(context.env(), element) || context.env().strong_identifier(element).is_some() {
         return Ok(Coercion::Unapplied(value));
     }
@@ -509,13 +501,6 @@ fn string(
     let ty = match length {
         None => types::array(context.env_mut(), target, bound, span),
         Some(_) => target,
-    };
-    let value = if context.env().is_reference(value.ty())
-        || context.env().pointer_kind(value.ty()) == Some(PointerKind::Ref)
-    {
-        value
-    } else {
-        coerce::temporary(context, &value, span)?
     };
     let copy_ty = types::realize(
         context.env_mut(),
@@ -538,7 +523,6 @@ fn discard(
     value: HMIRValue,
     target: HMIRTypeID,
     span: &TokenRange,
-    explicit: bool,
 ) -> CHLResult<Coercion> {
     fn signature<'a>(
         env: &'a HMIREnvironment,
@@ -551,6 +535,9 @@ fn discard(
     }
 
     let env = context.env();
+    if !qualified(env, value.ty(), target) {
+        return Ok(Coercion::Unapplied(value));
+    }
     let (Some(from), Some(to)) = (signature(env, value.ty()), signature(env, target)) else {
         return Ok(Coercion::Unapplied(value));
     };
@@ -569,10 +556,6 @@ fn discard(
         return Ok(Coercion::Unapplied(value));
     }
     discarded(context, result, value.ty(), target, span)?;
-    let env = context.env();
-    if explicit && !(compatible(env, value.ty(), target) && qualified(env, value.ty(), target)) {
-        expr::require_nonsafe(context, span, "Unsafe type conversion")?;
-    }
     Ok(Coercion::Applied(value.with_ty(target)))
 }
 

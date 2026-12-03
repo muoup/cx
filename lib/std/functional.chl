@@ -13,3 +13,10 @@ comptime ^T inspect(comptime type T = _, ^T value, fn func(^const T&) -> ^void) 
         func(emit val);
         yield move val;
     };
+
+comptime T ref* address_of(comptime type T = _, T& value) => &value;
+comptime T& dereference(comptime type T = _, T ref* value) => *value;
+comptime T copy(comptime type T = _, T& value)
+    where
+        pre: (!@type.is_nocopy(T))
+    => @copy(value);
