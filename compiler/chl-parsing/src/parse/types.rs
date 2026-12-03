@@ -16,6 +16,7 @@ use chl_tokens::token::{AttributeType, SpecifierType, TokenKind};
 use chl_tokens::{identifier, intrinsic, keyword, operator, punctuator, specifier, TokenIter};
 
 use crate::parse::{parse_intrinsic, parser::LocalName, try_parse_qualified_name};
+use declarator::pointer_modifier;
 
 pub(super) enum TypePosition {
     Statement,
@@ -43,7 +44,10 @@ pub(super) fn starts_type(data: &mut ParserData, position: TypePosition) -> CHLR
             let name = try_parse_qualified_name(&mut data.tokens);
             let end = std::mem::replace(&mut data.tokens.index, start);
             let name = name?.expect("an identifier starts a qualified name");
-            let following = data.tokens.slice.get(end).map(|token| &token.kind);
+            let suffix = &data.tokens.slice[end..];
+            let following = suffix.first().map(|token| &token.kind);
+            let native = !data.c_mode && !data.in_include();
+            let pointer = pointer_modifier(suffix, native).is_some();
 
             if matches!(
                 following,
@@ -59,16 +63,19 @@ pub(super) fn starts_type(data: &mut ParserData, position: TypePosition) -> CHLR
                     LocalName::Type => true,
                     LocalName::Value => false,
                     LocalName::Inferred => {
-                        let tail = &data.tokens.slice[end..];
-                        let mut tail = tail.iter().skip_while(|token| {
-                            matches!(
-                                token.kind,
-                                operator!(Asterisk) | operator!(Ampersand) | specifier!()
-                            )
-                        });
+                        let mut tail = suffix;
+                        while let Some(token) = tail.first() {
+                            if let Some((_, consumed)) = pointer_modifier(tail, native) {
+                                tail = &tail[consumed..];
+                            } else if matches!(token.kind, operator!(Ampersand) | specifier!()) {
+                                tail = &tail[1..];
+                            } else {
+                                break;
+                            }
+                        }
+                        let mut tail = tail.iter();
                         let next = tail.next().map(|token| &token.kind);
-                        let indirect =
-                            matches!(following, Some(operator!(Asterisk) | operator!(Ampersand)));
+                        let indirect = pointer || matches!(following, Some(operator!(Ampersand)));
                         match position {
                             TypePosition::Statement => matches!(next, Some(identifier!())),
                             TypePosition::Expression => {
@@ -117,10 +124,8 @@ pub(super) fn starts_type(data: &mut ParserData, position: TypePosition) -> CHLR
                 if matches!(following, Some(punctuator!(OpenParen))) {
                     return Ok(!scoped);
                 }
-                let declarator = matches!(
-                    following,
-                    Some(specifier!() | operator!(Asterisk) | operator!(Ampersand))
-                );
+                let declarator =
+                    pointer || matches!(following, Some(specifier!() | operator!(Ampersand)));
                 match position {
                     TypePosition::Statement => {
                         declarator || matches!(following, Some(identifier!()))

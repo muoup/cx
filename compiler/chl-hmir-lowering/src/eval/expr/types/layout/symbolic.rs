@@ -559,9 +559,12 @@ fn resolve_form(
                         bytes.min(arch.pointer_size()),
                     )))
                 }
-                HMIRExprTypeKind::PointerTo(_) | HMIRExprTypeKind::ReferenceTo { .. } => Ok(Some(
-                    MIRTypeLayout::new(arch.pointer_size(), arch.pointer_alignment()),
-                )),
+                HMIRExprTypeKind::PointerTo { .. } | HMIRExprTypeKind::ReferenceTo { .. } => {
+                    Ok(Some(MIRTypeLayout::new(
+                        arch.pointer_size(),
+                        arch.pointer_alignment(),
+                    )))
+                }
                 HMIRExprTypeKind::Type
                 | HMIRExprTypeKind::Staged(_)
                 | HMIRExprTypeKind::Dependent

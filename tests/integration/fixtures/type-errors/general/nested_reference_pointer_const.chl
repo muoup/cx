@@ -1,0 +1,7 @@
+int main() safe {
+    const int value = 1;
+    const int ref* borrowed = &value;
+    int ref* ref* alias = &borrowed;
+    **alias = 2;
+    return value;
+}

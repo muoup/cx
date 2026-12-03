@@ -223,7 +223,7 @@ fn lower_underlying(
         HMIRTypeKind::Float(float) => MIRTypeKind::Float {
             ty: mir_float(float.width()),
         },
-        HMIRTypeKind::PointerTo(inner) => MIRTypeKind::PointerTo {
+        HMIRTypeKind::PointerTo { inner, .. } => MIRTypeKind::PointerTo {
             inner: lower_pointee(env, inner, span)?,
         },
         HMIRTypeKind::ReferenceTo { inner, .. } => MIRTypeKind::MemoryReference {

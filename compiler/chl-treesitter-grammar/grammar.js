@@ -53,11 +53,12 @@ const KEYWORDS = [
     "typedef",
     "union",
     "volatile",
-    "weak",
     "where",
     "while",
     "yield",
 ];
+
+const POINTER_KINDS = ["nonnull", "ref"];
 
 const BUILTIN_TYPES = [
     "auto",
@@ -191,7 +192,7 @@ module.exports = grammar({
     word: ($) => $.identifier,
 
     inline: ($) => [
-        $._decl_type, $._decl_base_type, $._fn_decl_type, $._declared_type,
+        $._decl_type, $._decl_base_type, $._fn_decl_type, $._declared_type, $._identifier,
     ],
 
     reserved: {
@@ -200,6 +201,7 @@ module.exports = grammar({
     },
 
     conflicts: ($) => [
+        [$.decl_type],
         [$.declaration_specifier, $.access_section],
         [$.compiler_attribute, $.primary_expression],
         [$._top_level_item, $._unlabeled_statement],
@@ -271,6 +273,8 @@ module.exports = grammar({
 
         identifier: (_) => /[A-Za-z_][A-Za-z0-9_]*/,
 
+        _identifier: ($) => choice($.identifier, ...POINTER_KINDS.map((kind) => alias(kind, $.identifier))),
+
         compiler_identifier: (_) => /@[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*/,
 
         compiler_attribute: ($) =>
@@ -279,8 +283,8 @@ module.exports = grammar({
         qualified_name: ($) =>
             prec.right(
                 seq(
-                    $.identifier,
-                    repeat(seq(op($, "::"), $.identifier)),
+                    $._identifier,
+                    repeat(seq(op($, "::"), $._identifier)),
                 ),
             ),
 
@@ -292,7 +296,7 @@ module.exports = grammar({
             seq("<", commaSep1($.template_parameter), ">"),
 
         template_parameter: ($) =>
-            seq($.identifier, optional(seq(":", $.type))),
+            seq($._identifier, optional(seq(":", $.type))),
 
         template_arguments: ($) =>
             seq("<", commaSep1($.template_argument), ">"),
@@ -330,7 +334,7 @@ module.exports = grammar({
                 repeat(op($, "^")),
                 keyword($, "fn"),
                 repeat($._function_indirection),
-                field("name", $.identifier),
+                field("name", $._identifier),
                 repeat($.array_modifier),
                 $.parameter_list,
                 op($, "->"),
@@ -360,15 +364,18 @@ module.exports = grammar({
 
         pointer_modifier: ($) =>
             seq(
+                optional($.pointer_kind),
                 op($, "*"),
                 optional($.type_qualifier),
             ),
+
+        pointer_kind: (_) => choice(...POINTER_KINDS),
 
         reference_modifier: ($) =>
             seq(optional($.lifetime_modifier), op($, "&")),
 
         lifetime_modifier: ($) =>
-            seq("'", choice($.identifier, keyword($, "static"))),
+            seq("'", choice($._identifier, keyword($, "static"))),
 
         array_modifier: ($) => seq("[", optional($.expression), "]"),
 
@@ -440,7 +447,7 @@ module.exports = grammar({
         struct_definition: ($) =>
             seq(
                 keyword($, "struct"),
-                optional(field("name", $.identifier)),
+                optional(field("name", $._identifier)),
                 optional($.template_parameters),
                 optional($.type_attributes),
                 choice(
@@ -457,7 +464,7 @@ module.exports = grammar({
         union_definition: ($) =>
             seq(
                 keyword($, "union"),
-                optional(field("name", $.identifier)),
+                optional(field("name", $._identifier)),
                 optional($.template_parameters),
                 optional($.type_attributes),
                 choice(
@@ -474,7 +481,7 @@ module.exports = grammar({
         enum_definition: ($) =>
             seq(
                 keyword($, "enum"),
-                optional(field("name", $.identifier)),
+                optional(field("name", $._identifier)),
                 optional(seq(":", field("underlying", $.enum_underlying_type))),
                 "{",
                 repeat(choice($.preprocessor_directive, seq($.enum_member, ","))),
@@ -490,7 +497,7 @@ module.exports = grammar({
             seq(
                 keyword($, "enum"),
                 keyword($, "union"),
-                optional(field("name", $.identifier)),
+                optional(field("name", $._identifier)),
                 optional($.type_attributes),
                 "{",
                 optional(commaSep1($.union_variant)),
@@ -518,7 +525,7 @@ module.exports = grammar({
                 $.function_pointer_declarator,
                 seq(
                     optional($.compiler_attribute),
-                    $.identifier,
+                    $._identifier,
                     optional($.parameter_list),
                     repeat($.array_modifier),
                 ),
@@ -541,11 +548,11 @@ module.exports = grammar({
 
         enum_member: ($) =>
             seq(
-                $.identifier,
+                $._identifier,
                 optional(seq(op($, "="), $.expression)),
             ),
 
-        union_variant: ($) => seq($.identifier, optional(seq(op($, "::"), $.type))),
+        union_variant: ($) => seq($._identifier, optional(seq(op($, "::"), $.type))),
 
         declaration_specifier: ($) =>
             choice(
@@ -556,7 +563,6 @@ module.exports = grammar({
                 keyword($, "static"),
                 keyword($, "strong"),
                 keyword($, "thread_local"),
-                keyword($, "weak"),
             ),
 
         declaration: ($) =>
@@ -577,7 +583,7 @@ module.exports = grammar({
                 seq(
                     repeat($.type_qualifier),
                     alias("auto", $.builtin_type),
-                    $.identifier,
+                    $._identifier,
                     ":",
                     $.type,
                     optional(seq(op($, "="), $.expression)),
@@ -597,7 +603,7 @@ module.exports = grammar({
                 $.function_pointer_declarator,
                 seq(
                     optional($.compiler_attribute),
-                    $.identifier,
+                    $._identifier,
                     repeat($.array_modifier),
                 ),
             ),
@@ -606,7 +612,7 @@ module.exports = grammar({
             seq(
                 "(",
                 repeat($.pointer_modifier),
-                $.identifier,
+                $._identifier,
                 ")",
                 $.parameter_list,
                 repeat($.array_modifier),
@@ -749,7 +755,7 @@ module.exports = grammar({
                     keyword($, "pre"),
                     seq(
                         keyword($, "post"),
-                        optional(seq("(", $.identifier, ")")),
+                        optional(seq("(", $._identifier, ")")),
                     ),
                 ),
                 ":",
@@ -768,8 +774,8 @@ module.exports = grammar({
 
         import_path: ($) =>
             seq(
-                repeat(seq($.identifier, op($, "::"))),
-                choice($.identifier, $.import_group),
+                repeat(seq($._identifier, op($, "::"))),
+                choice($._identifier, $.import_group),
             ),
 
         import_group: ($) => seq("{", commaSep1($.import_path), "}"),
@@ -934,7 +940,7 @@ module.exports = grammar({
                 optional(keyword($, "const")),
                 alias("auto", $.builtin_type),
                 optional(op($, "&")),
-                $.identifier,
+                $._identifier,
             ),
 
         _pattern_path: ($) =>
@@ -948,7 +954,7 @@ module.exports = grammar({
                 1,
                 seq(
                     reserved("match", $.identifier),
-                    repeat1(seq(op($, "::"), $.identifier)),
+                    repeat1(seq(op($, "::"), $._identifier)),
                 ),
             ),
 
@@ -983,7 +989,7 @@ module.exports = grammar({
         goto_statement: ($) =>
             seq(
                 keyword($, "goto"),
-                choice($.identifier, seq(op($, "*"), $.expression)),
+                choice($._identifier, seq(op($, "*"), $.expression)),
                 ";",
             ),
 
@@ -1008,13 +1014,13 @@ module.exports = grammar({
                 ";",
             ),
 
-        unpack_binding: ($) => seq($.identifier, ":", $.identifier),
+        unpack_binding: ($) => seq($._identifier, ":", $._identifier),
 
         labeled_statement: ($) =>
-            prec.right(seq($.identifier, ":", optional($._statement))),
+            prec.right(seq($._identifier, ":", optional($._statement))),
 
         _labeled_block_item: ($) =>
-            prec.right(seq($.identifier, ":", optional($._block_item))),
+            prec.right(seq($._identifier, ":", optional($._block_item))),
 
         staged_continuation_statement: ($) => $.staged_continuation_expression,
 
@@ -1148,7 +1154,7 @@ module.exports = grammar({
                     repeat1(
                         choice(
                             $.argument_list,
-                            seq(choice(".", op($, "->"), op($, "::")), $.identifier),
+                            seq(choice(".", op($, "->"), op($, "::")), $._identifier),
                             seq("[", $.expression, "]"),
                             choice(op($, "++"), op($, "--"), op($, "!")),
                             seq(op($, "is"), $.match_pattern),
@@ -1161,7 +1167,7 @@ module.exports = grammar({
             seq("(", optional(commaSep1(choice($.named_argument, $.expression, prec.dynamic(-1, $.type)))), ")"),
 
         named_argument: ($) =>
-            seq(".", field("name", $.identifier), op($, "="), field("value", choice($.expression, prec.dynamic(-1, $.type)))),
+            seq(".", field("name", $._identifier), op($, "="), field("value", choice($.expression, prec.dynamic(-1, $.type)))),
 
         primary_expression: ($) =>
             choice(
@@ -1192,7 +1198,7 @@ module.exports = grammar({
             seq(keyword($, "union"), $.anonymous_union_body),
         ),
 
-        label_address_expression: ($) => seq(op($, "&&"), $.identifier),
+        label_address_expression: ($) => seq(op($, "&&"), $._identifier),
 
         literal: ($) =>
             choice(
@@ -1220,7 +1226,7 @@ module.exports = grammar({
 
         initializer_item: ($) =>
             seq(
-                optional(seq(".", $.identifier, op($, "="))),
+                optional(seq(".", $._identifier, op($, "="))),
                 $.expression,
             ),
 
@@ -1243,7 +1249,7 @@ module.exports = grammar({
             ),
 
         _lambda_parameters: ($) =>
-            seq("|", optional(commaSep1(choice(seq($._decl_type, $.identifier), $.function_type_declarator))), "|"),
+            seq("|", optional(commaSep1(choice(seq($._decl_type, $._identifier), $.function_type_declarator))), "|"),
 
         staged_then: ($) => prec(20, keyword($, "then")),
 
@@ -1319,7 +1325,7 @@ module.exports = grammar({
                 $.compiler_identifier,
                 $.keyword,
                 $.builtin_type,
-                $.identifier,
+                $._identifier,
                 $.operator,
                 $.punctuation,
             ),

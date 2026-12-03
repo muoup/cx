@@ -131,15 +131,17 @@ pub(crate) fn binary_operands(
 ) -> CHLResult<HMIRValue> {
     let env = context.env();
     match (env.resolve_kind(lhs.ty()), env.resolve_kind(rhs.ty())) {
-        (HMIRTypeKind::PointerTo(element), HMIRTypeKind::Int(_))
+        (HMIRTypeKind::PointerTo { inner: element, .. }, HMIRTypeKind::Int(_))
             if matches!(op, HMIRBinaryOp::Add | HMIRBinaryOp::Sub) =>
         {
             pointer_offset(context, span, lhs, rhs, *element, op == HMIRBinaryOp::Sub)
         }
-        (HMIRTypeKind::Int(_), HMIRTypeKind::PointerTo(element)) if op == HMIRBinaryOp::Add => {
+        (HMIRTypeKind::Int(_), HMIRTypeKind::PointerTo { inner: element, .. })
+            if op == HMIRBinaryOp::Add =>
+        {
             pointer_offset(context, span, rhs, lhs, *element, false)
         }
-        (HMIRTypeKind::PointerTo(element), HMIRTypeKind::PointerTo(_))
+        (HMIRTypeKind::PointerTo { inner: element, .. }, HMIRTypeKind::PointerTo { .. })
             if op == HMIRBinaryOp::Sub =>
         {
             let element = *element;
@@ -150,23 +152,29 @@ pub(crate) fn binary_operands(
             if is_comparison(op)
                 && matches!(
                     (left, right),
-                    (HMIRTypeKind::PointerTo(_), _) | (_, HMIRTypeKind::PointerTo(_))
+                    (HMIRTypeKind::PointerTo { .. }, _) | (_, HMIRTypeKind::PointerTo { .. })
                 ) =>
         {
             let (lhs, rhs) = match (left, right) {
-                (HMIRTypeKind::PointerTo(left), HMIRTypeKind::PointerTo(right)) => {
+                (
+                    HMIRTypeKind::PointerTo { inner: left, .. },
+                    HMIRTypeKind::PointerTo { inner: right, .. },
+                ) => {
                     let ty = coerce::pointer(context, *left, *right, span);
                     let lhs = coerce::implicit::standard(context, lhs, ty, span)?;
                     (lhs, coerce::implicit::standard(context, rhs, ty, span)?)
                 }
-                (HMIRTypeKind::PointerTo(_), _) => {
-                    let ty = lhs.ty();
+                (HMIRTypeKind::PointerTo { .. }, _) => {
+                    let ty = types::raw_pointer(context.env_mut(), lhs.ty(), span);
+                    let lhs = coerce::implicit::standard(context, lhs, ty, span)?;
                     (lhs, coerce::implicit::standard(context, rhs, ty, span)?)
                 }
-                _ => {
-                    let ty = rhs.ty();
-                    (coerce::implicit::standard(context, lhs, ty, span)?, rhs)
+                (_, HMIRTypeKind::PointerTo { .. }) => {
+                    let ty = types::raw_pointer(context.env_mut(), rhs.ty(), span);
+                    let lhs = coerce::implicit::standard(context, lhs, ty, span)?;
+                    (lhs, coerce::implicit::standard(context, rhs, ty, span)?)
                 }
+                _ => unreachable!(),
             };
             let ty = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
             binary(context, op, &lhs, &rhs, ty, span)
@@ -266,7 +274,7 @@ pub(crate) fn binary(
                 span,
             )
         }
-        HMIRTypeKind::PointerTo(_) => {
+        HMIRTypeKind::PointerTo { .. } => {
             let op = pointer_op(op);
             intrinsics::pointer(
                 context,
@@ -321,10 +329,11 @@ pub(crate) fn offset(
         false => PointerOffsetOp::Add,
     };
     let ptr = pointer.clone();
+    let result = types::raw_pointer(context.env_mut(), pointer.ty(), span);
     intrinsics::pointer(
         context,
         &PointerIntrinsic::Offset { op, ptr, offset },
-        pointer.ty(),
+        result,
         span,
     )
 }
@@ -424,7 +433,7 @@ fn increment(
             let one = value::float(context.env(), 1.0, ty);
             binary(context, op, &current, &one, ty, span)?
         }
-        HMIRTypeKind::PointerTo(element) => {
+        HMIRTypeKind::PointerTo { inner: element, .. } => {
             let element = *element;
             let offset_ty = types::int(context.env_mut(), HMIRIntWidth::I64, true, span);
             let one = value::int(context.env(), 1, offset_ty);
@@ -442,6 +451,7 @@ fn increment(
             return Err(hmir_error(span, &typecheck::INVALID_OPERAND, operand));
         }
     };
+    let updated = coerce::implicit::standard(context, updated, ty, span)?;
     emit::storage::write(context, &target, &updated, span)?;
     Ok(if prefix { target } else { current })
 }

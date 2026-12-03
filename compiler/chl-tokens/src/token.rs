@@ -493,7 +493,6 @@ pub enum KeywordType {
     Import,
     As,
     Strong,
-    Weak,
     Template,
     Class,
     Match,
@@ -599,7 +598,6 @@ impl TokenKind {
                     KeywordType::Import => "import",
                     KeywordType::As => "as",
                     KeywordType::Strong => "strong",
-                    KeywordType::Weak => "weak",
                     KeywordType::Template => "template",
                     KeywordType::Class => "class",
                     KeywordType::Match => "match",
@@ -688,7 +686,6 @@ impl TokenKind {
             "import" => TokenKind::Keyword(KeywordType::Import),
             "as" => TokenKind::Keyword(KeywordType::As),
 
-            "weak" => TokenKind::Keyword(KeywordType::Weak),
             "move" => TokenKind::Operator(OperatorType::Move),
 
             "template" => TokenKind::Keyword(KeywordType::Template),

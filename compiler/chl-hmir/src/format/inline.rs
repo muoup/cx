@@ -86,7 +86,7 @@ impl BodyPrinter<'_> {
     pub(super) fn is_place(&self, op: &HMIROp) -> bool {
         matches!(
             op,
-            HMIROp::AddressOf(_)
+            HMIROp::AddressOf { .. }
                 | HMIROp::Dereference(_)
                 | HMIROp::AggregateOp(
                     HMIRAggregateOp::Member { .. } | HMIRAggregateOp::Index { .. }
@@ -103,15 +103,22 @@ impl BodyPrinter<'_> {
             return value(id);
         };
         match op {
-            HMIROp::AggregateOp(HMIRAggregateOp::Member { base, name }) => {
-                format!("{}.{name}", self.place_base(*base, value))
+            HMIROp::AggregateOp(HMIRAggregateOp::Member {
+                base,
+                name,
+                indirect,
+            }) => {
+                let op = if *indirect { "->" } else { "." };
+                format!("{}{op}{name}", self.place_base(*base, value))
             }
             HMIROp::AggregateOp(HMIRAggregateOp::Index { base, index }) => {
                 let base = self.place_base(*base, value);
                 format!("{base}[{}]", value(*index))
             }
             HMIROp::Dereference(pointer) => format!("*{}", value(*pointer)),
-            HMIROp::AddressOf(place) => format!("&{}", self.place_with(*place, value)),
+            HMIROp::AddressOf { operand: place, .. } => {
+                format!("&{}", self.place_with(*place, value))
+            }
             _ => value(id),
         }
     }
@@ -119,7 +126,7 @@ impl BodyPrinter<'_> {
     fn place_base(&self, base: HMIRExprID, value: &mut dyn FnMut(HMIRExprID) -> String) -> String {
         let place = self.place_with(base, value);
         match self.body().expr(base).kind() {
-            HMIRExprKind::Op(HMIROp::Dereference(_) | HMIROp::AddressOf(_)) => {
+            HMIRExprKind::Op(HMIROp::Dereference(_) | HMIROp::AddressOf { .. }) => {
                 format!("({place})")
             }
             _ => place,

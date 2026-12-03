@@ -107,9 +107,10 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
             inner: lower_type(context, inner_type)?,
             bitfield: None,
         },
-        HIRTypeKind::PointerTo { inner_type } => {
-            HMIRExprTypeKind::PointerTo(lower_type(context, inner_type)?)
-        }
+        HIRTypeKind::PointerTo { inner_type, kind } => HMIRExprTypeKind::PointerTo {
+            inner: lower_type(context, inner_type)?,
+            kind: *kind,
+        },
         HIRTypeKind::Structured {
             name,
             attributes,

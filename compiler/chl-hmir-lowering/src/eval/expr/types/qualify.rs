@@ -67,7 +67,7 @@ pub(crate) fn remove(
         _ if (!base.constant || semantics.constant) && (!base.volatile || semantics.volatile) => {
             HMIRTypeKind::Nominal { inner: underlying, strong_identifier: None }
         }
-        kind @ (HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::PointerTo(_)) => {
+        kind @ (HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::PointerTo { .. }) => {
             kind.clone()
         }
         _ => return ty,

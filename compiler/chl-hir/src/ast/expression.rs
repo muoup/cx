@@ -4,7 +4,11 @@ use chl_tokens::TokenRange;
 use chl_util::{identifier::CHLIdent, unsafe_float::FloatWrapper};
 use speedy::{Readable, Writable};
 
-use crate::ast::{modifiers::LinkageMode, pattern::HIRPattern, types::HIRType};
+use crate::ast::{
+    modifiers::LinkageMode,
+    pattern::HIRPattern,
+    types::{HIRType, PointerKind},
+};
 
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub struct HIRExpression {
@@ -245,7 +249,7 @@ pub enum HIRBlockKind {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum HIRUnOp {
     Dereference,
-    AddressOf,
+    AddressOf(PointerKind),
     Negative,
     BNot,
     LNot,
@@ -289,7 +293,7 @@ pub enum HIRBinOp {
 
     Assign(Option<Box<HIRBinOp>>),
 
-    Access,
+    Access { indirect: bool },
     MethodCall,
     ArrayIndex,
     // The piped value becomes the argument at this index

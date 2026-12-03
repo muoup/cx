@@ -1,7 +1,9 @@
 use chl_hmir::{
     HMIRBodyContext,
     expr::{HMIRExprID, op::HMIRTypeOp},
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
+    ty::{
+        HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
+    },
 };
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
@@ -145,7 +147,7 @@ fn decay(context: &mut LocalLoweringContext, ty: HMIRTypeID, span: &TokenRange) 
         _ => env.array_inner(ty),
     };
     match pointee {
-        Some(pointee) => types::pointer(context.env_mut(), pointee, span),
+        Some(pointee) => types::pointer(context.env_mut(), pointee, PointerKind::Standard, span),
         None => ty,
     }
 }

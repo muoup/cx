@@ -28,9 +28,11 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
             key.scalars.push(int.signed() as u64);
         }
         HMIRTypeKind::Float(float) => key.scalars.push(float.width().bytes() as u64),
-        HMIRTypeKind::PointerTo(inner) | HMIRTypeKind::Staged(inner) => {
-            key.types.push(*inner)
+        HMIRTypeKind::PointerTo { inner, kind } => {
+            key.types.push(*inner);
+            key.scalars.push(*kind as u64);
         }
+        HMIRTypeKind::Staged(inner) => key.types.push(*inner),
         HMIRTypeKind::Nominal { inner, strong_identifier } => {
             key.types.push(*inner);
             key.scalars.extend(strong_identifier.map(|id| id.0));

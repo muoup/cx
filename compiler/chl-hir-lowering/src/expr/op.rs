@@ -81,7 +81,7 @@ pub(crate) fn lower_binop<'a>(
             let value = lower_expr(context, rhs)?;
             Ok(context.op(HMIROp::Assign { target, op, value }, span))
         }
-        HIRBinOp::Access => {
+        HIRBinOp::Access { indirect } => {
             let HIRExprKind::Identifier { name, .. } = &rhs.kind else {
                 return log_hir_error(
                     span,
@@ -91,7 +91,14 @@ pub(crate) fn lower_binop<'a>(
             };
             let base = lower_expr(context, lhs)?;
             let name = name.name.clone();
-            Ok(context.aggregate_op(HMIRAggregateOp::Member { base, name }, span))
+            Ok(context.aggregate_op(
+                HMIRAggregateOp::Member {
+                    base,
+                    name,
+                    indirect: *indirect,
+                },
+                span,
+            ))
         }
         HIRBinOp::ArrayIndex => {
             let base = lower_expr(context, lhs)?;
@@ -118,7 +125,13 @@ pub(crate) fn lower_unop<'a>(
 
     Ok(match op {
         HIRUnOp::Dereference => context.op(HMIROp::Dereference(value), span),
-        HIRUnOp::AddressOf => context.op(HMIROp::AddressOf(value), span),
+        HIRUnOp::AddressOf(kind) => context.op(
+            HMIROp::AddressOf {
+                operand: value,
+                kind: *kind,
+            },
+            span,
+        ),
         HIRUnOp::Negative => unary(context, HMIRUnaryOp::Neg),
         HIRUnOp::BNot => unary(context, HMIRUnaryOp::BNot),
         HIRUnOp::LNot => unary(context, HMIRUnaryOp::LNot),

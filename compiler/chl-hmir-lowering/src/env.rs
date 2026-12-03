@@ -69,8 +69,11 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
         }
 
         match (self.resolve_kind(a), self.resolve_kind(b)) {
-            (HMIRTypeKind::PointerTo(a), HMIRTypeKind::PointerTo(b))
-            | (HMIRTypeKind::Staged(a), HMIRTypeKind::Staged(b))
+            (
+                HMIRTypeKind::PointerTo { inner: a, kind: ak },
+                HMIRTypeKind::PointerTo { inner: b, kind: bk },
+            ) => ak == bk && self.same_type(*a, *b),
+            (HMIRTypeKind::Staged(a), HMIRTypeKind::Staged(b))
             | (
                 HMIRTypeKind::Undefined(HMIRUndefined::Array { element: a }),
                 HMIRTypeKind::Undefined(HMIRUndefined::Array { element: b }),

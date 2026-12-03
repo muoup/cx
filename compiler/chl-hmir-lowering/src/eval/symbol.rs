@@ -458,13 +458,29 @@ pub(crate) fn initialize(context: &mut LocalLoweringContext, id: HMIRDefID) -> C
     }
 }
 
-pub(crate) fn zero(
+fn zero(
     context: &mut LocalLoweringContext,
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRImmValue> {
+    require_global_zero(context.env(), ty, span)?;
     types::zero(context.env(), ty).ok_or_else(|| {
         let subject = format!("global of type '{}'", types::name(context.env(), ty));
         hmir_error(span, &typecheck::INCOMPLETE_TYPE, subject)
     })
+}
+
+pub(crate) fn require_global_zero(
+    env: &HMIREnvironment,
+    ty: HMIRTypeID,
+    span: &TokenRange,
+) -> CHLResult<()> {
+    if types::contains_nonnull_pointer(env, ty, true) {
+        let kind = (
+            format!("a global of type '{}'", types::name(env, ty)),
+            "a declaration without an initializer".into(),
+        );
+        return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, kind));
+    }
+    Ok(())
 }

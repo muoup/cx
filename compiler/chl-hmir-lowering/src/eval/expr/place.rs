@@ -2,7 +2,9 @@ use chl_hmir::{
     HMIRBinaryOp, HMIRBodyContext, HMIRControlOp, HMIROp, HMIROwnershipOp,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
+    ty::{
+        HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
+    },
 };
 use chl_intrinsics::InternalIntrinsic;
 use chl_log::{
@@ -271,6 +273,7 @@ pub(crate) fn eval_address_of(
     body: &HMIRBodyContext,
     span: &TokenRange,
     operand: HMIRExprID,
+    kind: PointerKind,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let value = eval(context, body, operand)?
         .ready()
@@ -288,7 +291,12 @@ pub(crate) fn eval_address_of(
                     types::require_runtime(context.env(), inner, span)?;
                 }
                 emit::storage::require_live(context, &value, span)?;
-                let ty = types::pointer(context.env_mut(), inner, span);
+                let kind = if context.env().is_function(inner) {
+                    PointerKind::Standard
+                } else {
+                    kind
+                };
+                let ty = types::pointer(context.env_mut(), inner, kind, span);
                 value.with_ty(ty)
             }
 
@@ -326,7 +334,7 @@ pub(crate) fn dereference(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let pointer = promotion::operand(context, pointer, span)?;
-    let Some(inner) = context.env().pointer_inner(pointer.ty()) else {
+    let HMIRTypeKind::PointerTo { inner, kind } = *context.env().resolve_kind(pointer.ty()) else {
         let kind = (types::name(context.env(), pointer.ty()), "a pointer".into());
         return Err(hmir_error(span, &typecheck::UNEXPECTED_KIND, kind));
     };
@@ -334,28 +342,41 @@ pub(crate) fn dereference(
         types::require_runtime(context.env(), inner, span)?;
     }
 
-    require_nonsafe(context, span, "dereferencing a pointer")?;
-    null_check(context, base.unwrap_or(&pointer), span)?;
+    if kind != PointerKind::Ref {
+        require_nonsafe(context, span, "dereferencing a pointer")?;
+    }
+    if kind == PointerKind::Standard && context.env().settings().assertions() {
+        let subject = base.filter(|base| {
+            matches!(
+                context.env().pointer_kind(base.ty()),
+                Some(PointerKind::Standard)
+            )
+        });
+        require_nonnull(
+            context,
+            subject.unwrap_or(&pointer),
+            "Attempted to dereference a null pointer",
+            span,
+        )?;
+    }
 
     let ref_ty = types::reference(context.env_mut(), inner, None, span);
     Ok(pointer.with_ty(ref_ty))
 }
 
-pub(crate) fn null_check(
+pub(crate) fn require_nonnull(
     context: &mut LocalLoweringContext,
     pointer: &HMIRValue,
+    message: &str,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    if !context.env().settings().assertions() {
-        return Ok(());
-    }
     let null = HMIRValue::new(pointer.ty(), HMIRImmValue::Int(0));
     let boolean = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
     let valid = arithmetic::binary(context, HMIRBinaryOp::Neq, pointer, &null, boolean, span)?;
     let unit = value::unit(context.env()).ty();
     let assert = InternalIntrinsic::Assert {
         condition: valid,
-        message: Some("Attempted to dereference a null pointer".into()),
+        message: Some(message.into()),
     };
     emit::intrinsics::internal(context, &assert, unit, span)?;
 

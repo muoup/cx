@@ -1,0 +1,7 @@
+struct State { int value; };
+
+int main() {
+    State state = { 0 };
+    State ref* pointer = &state;
+    return pointer.value;
+}

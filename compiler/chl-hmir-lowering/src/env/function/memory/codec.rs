@@ -314,7 +314,9 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
     pub(super) fn decode(&mut self, ty: HMIRTypeID, image: &Image) -> CHLResult<HMIRValueKind> {
         let ty = types::storage(self.env, ty, self.span);
         match self.env.resolve_kind(ty) {
-            HMIRTypeKind::PointerTo(_) | HMIRTypeKind::ReferenceTo { .. } => self.pointer(image, 0),
+            HMIRTypeKind::PointerTo { .. } | HMIRTypeKind::ReferenceTo { .. } => {
+                self.pointer(image, 0)
+            }
             _ if types::opaque_slot(self.env, ty) => self.cell(image, 0, ty).cloned(),
             _ => self.immediate(ty, image, 0).map(HMIRValueKind::Immediate),
         }
@@ -456,7 +458,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                 let payload = Box::new(self.immediate(*fields[variant].ty(), image, offset)?);
                 HMIRImmValue::Union { variant, payload }
             }
-            HMIRTypeKind::PointerTo(_) | HMIRTypeKind::ReferenceTo { .. } => {
+            HMIRTypeKind::PointerTo { .. } | HMIRTypeKind::ReferenceTo { .. } => {
                 match self.pointer(image, offset)? {
                     HMIRValueKind::Immediate(value) => value,
                     _ => return Err(fault(Fault::Nested)),

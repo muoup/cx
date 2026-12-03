@@ -13,6 +13,23 @@ pub struct HIRType {
     pub range: TokenRange,
 }
 
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PointerKind {
+    Standard,
+    NonNull,
+    Ref,
+}
+
+impl PointerKind {
+    pub fn spelling(self) -> &'static str {
+        match self {
+            Self::Standard => "*",
+            Self::NonNull => " nonnull*",
+            Self::Ref => " ref*",
+        }
+    }
+}
+
 #[derive(Debug, Hash, Clone, Copy, PartialEq, Eq)]
 pub enum HIRTagKind {
     Struct,
@@ -101,6 +118,7 @@ pub enum HIRTypeKind {
     },
     PointerTo {
         inner_type: Box<HIRType>,
+        kind: PointerKind,
     },
 
     Structured {
@@ -158,12 +176,13 @@ impl HIRType {
         }
     }
 
-    pub fn pointer_to(self, specifier: HIRTypeQualifiers) -> Self {
+    pub fn pointer_to(self, kind: PointerKind, specifier: HIRTypeQualifiers) -> Self {
         let range = self.range.clone();
         let mut ty = Self::new(
             specifier,
             HIRTypeKind::PointerTo {
                 inner_type: Box::new(self),
+                kind,
             },
         );
         ty.range = range;

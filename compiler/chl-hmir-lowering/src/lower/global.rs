@@ -96,7 +96,10 @@ pub(crate) fn lower(env: &mut HMIREnvironment, def: HMIRDefID) -> CHLResult<()> 
             let immediate = runtime::immediate(&mut context, immediate, value.ty(), span)?;
             MIRGlobalState::Initialized(immediate)
         }
-        None => MIRGlobalState::ZeroInitialized,
+        None => {
+            symbol::require_global_zero(env, ty, &span)?;
+            MIRGlobalState::ZeroInitialized
+        }
     };
     env.module_mut().define_global(id, state);
 

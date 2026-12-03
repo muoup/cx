@@ -60,9 +60,9 @@ pub(super) fn write_generic_type<T, L, M>(
         HMIRGenericTypeKind::Str(None) => f.write_str("str"),
         HMIRGenericTypeKind::Int(ty) => write_int_type(f, ty),
         HMIRGenericTypeKind::Float(ty) => write_float_type(f, ty),
-        HMIRGenericTypeKind::PointerTo(inner) => {
+        HMIRGenericTypeKind::PointerTo { inner, kind } => {
             write_inner(f, inner)?;
-            f.write_str("*")
+            f.write_str(kind.spelling())
         }
         HMIRGenericTypeKind::ReferenceTo { inner, bitfield } => {
             write_inner(f, inner)?;

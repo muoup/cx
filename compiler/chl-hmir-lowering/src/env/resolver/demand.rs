@@ -67,7 +67,7 @@ fn walk(
     }
     let children = match env.resolve_kind(ty) {
         HMIRTypeKind::Undefined(HMIRUndefined::Forward(_)) => return Ok(false),
-        HMIRTypeKind::PointerTo(inner)
+        HMIRTypeKind::PointerTo { inner, .. }
         | HMIRTypeKind::ReferenceTo { inner, .. }
         | HMIRTypeKind::Staged(inner)
         | HMIRTypeKind::Array { element: inner, .. }

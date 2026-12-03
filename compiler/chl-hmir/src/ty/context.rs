@@ -1,6 +1,9 @@
 use chl_target::ArchitectureConfig;
 
-use crate::ty::{HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, NominalID, aggregate::HMIRTypeSemantics};
+use crate::ty::{
+    HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, NominalID, PointerKind,
+    aggregate::HMIRTypeSemantics,
+};
 
 pub trait HMIRTypeContext {
     fn architecture(&self) -> &ArchitectureConfig;
@@ -39,7 +42,14 @@ pub trait HMIRTypeContext {
     }
 
     fn is_pointer(&self, ty: HMIRTypeID) -> bool {
-        matches!(self.resolve_kind(ty), HMIRTypeKind::PointerTo(_))
+        self.pointer_kind(ty).is_some()
+    }
+
+    fn pointer_kind(&self, ty: HMIRTypeID) -> Option<PointerKind> {
+        match self.resolve_kind(ty) {
+            HMIRTypeKind::PointerTo { kind, .. } => Some(*kind),
+            _ => None,
+        }
     }
 
     fn reference_inner(&self, ty: HMIRTypeID) -> Option<HMIRTypeID> {

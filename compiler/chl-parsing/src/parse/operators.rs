@@ -2,6 +2,7 @@ use super::types::TagScope;
 use crate::parse::ParserData;
 use crate::{log::parse_point_error, next_kind};
 use chl_hir::ast::expression::{HIRBinOp, HIRUnOp};
+use chl_hir::ast::types::PointerKind;
 use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
 use chl_tokens::token::{OperatorType, PunctuatorType, TokenKind};
@@ -27,7 +28,7 @@ impl PrecOperator {
 
 pub(crate) fn binop_prec(op: HIRBinOp) -> u8 {
     match op {
-        HIRBinOp::Access | HIRBinOp::MethodCall | HIRBinOp::ArrayIndex => 1,
+        HIRBinOp::Access { .. } | HIRBinOp::MethodCall | HIRBinOp::ArrayIndex => 1,
         HIRBinOp::Pipe(_) | HIRBinOp::BackwardPipe => 2,
         HIRBinOp::As => 3,
 
@@ -63,7 +64,7 @@ pub(crate) fn unop_prec(op: HIRUnOp) -> u8 {
         HIRUnOp::LNot => 2,
         HIRUnOp::Negative => 2,
         HIRUnOp::Dereference => 2,
-        HIRUnOp::AddressOf => 2,
+        HIRUnOp::AddressOf(_) => 2,
 
         HIRUnOp::Is(_) => 3,
         HIRUnOp::ExplicitCast(_) => 3,
@@ -73,7 +74,14 @@ pub(crate) fn unop_prec(op: HIRUnOp) -> u8 {
 pub(crate) fn parse_prefix_unop(data: &mut ParserData, allow_cast: bool) -> CHLResult<Option<HIRUnOp>> {
     Ok(match &next_kind!(data.tokens)? {
         TokenKind::Operator(op) => match op {
-            OperatorType::Ampersand => Some(HIRUnOp::AddressOf),
+            OperatorType::Ampersand => {
+                let kind = if data.c_mode || data.in_include() {
+                    PointerKind::Standard
+                } else {
+                    PointerKind::Ref
+                };
+                Some(HIRUnOp::AddressOf(kind))
+            }
             OperatorType::Asterisk => Some(HIRUnOp::Dereference),
             OperatorType::Increment => Some(HIRUnOp::PreIncrement(1)),
             OperatorType::Decrement => Some(HIRUnOp::PreIncrement(-1)),
@@ -172,7 +180,8 @@ fn op_to_binop(data: &ParserData, op: OperatorType) -> CHLResult<HIRBinOp> {
         OperatorType::Slash => HIRBinOp::Divide,
         OperatorType::Percent => HIRBinOp::Modulus,
 
-        OperatorType::Access | OperatorType::Arrow => HIRBinOp::Access,
+        OperatorType::Access => HIRBinOp::Access { indirect: false },
+        OperatorType::Arrow => HIRBinOp::Access { indirect: true },
         OperatorType::Comma => HIRBinOp::Comma,
 
         OperatorType::Equal => HIRBinOp::Equal,

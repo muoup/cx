@@ -21,7 +21,7 @@ use chl_hmir::{
     HMIRBodyContext, HMIRFnSignature, HMIRFunction,
     expr::HMIRExprID,
     ty::{
-        HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+        HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
         aggregate::{HMIRBitfield, HMIRTypeSemantics},
         context::HMIRTypeContext,
         intrinsic::{HMIRFloatType, HMIRIntType, HMIRIntWidth},
@@ -174,7 +174,12 @@ pub(crate) fn parameter(
         _ => return Ok(ty),
     };
 
-    Ok(pointer(context.env_mut(), pointee, span))
+    Ok(pointer(
+        context.env_mut(),
+        pointee,
+        PointerKind::Standard,
+        span,
+    ))
 }
 
 pub(crate) fn element(
@@ -246,9 +251,24 @@ pub(crate) fn universe(env: &mut HMIREnvironment, span: &TokenRange) -> HMIRType
 pub(crate) fn pointer(
     env: &mut HMIREnvironment,
     inner: HMIRTypeID,
+    kind: PointerKind,
     span: &TokenRange,
 ) -> HMIRTypeID {
-    realize(env, HMIRTypeKind::PointerTo(inner), span)
+    realize(env, HMIRTypeKind::PointerTo { inner, kind }, span)
+}
+
+pub(crate) fn raw_pointer(
+    env: &mut HMIREnvironment,
+    ty: HMIRTypeID,
+    span: &TokenRange,
+) -> HMIRTypeID {
+    let HMIRTypeKind::PointerTo { inner, kind } = *env.resolve_kind(ty) else {
+        unreachable!("raw pointer conversion requires a pointer");
+    };
+    match kind {
+        PointerKind::Standard => ty,
+        _ => pointer(env, inner, PointerKind::Standard, span),
+    }
 }
 
 pub(crate) fn reference(
@@ -331,9 +351,14 @@ pub(crate) fn member(env: &HMIREnvironment, ty: HMIRTypeID, index: usize) -> HMI
 
 pub(crate) fn zero(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<HMIRImmValue> {
     Some(match env.resolve_kind(ty) {
-        HMIRTypeKind::Int(_) | HMIRTypeKind::PointerTo(_) => HMIRImmValue::Int(0),
+        HMIRTypeKind::Int(_)
+        | HMIRTypeKind::PointerTo {
+            kind: PointerKind::Standard,
+            ..
+        } => HMIRImmValue::Int(0),
         HMIRTypeKind::Float(_) => HMIRImmValue::Float(0.0.into()),
         HMIRTypeKind::Void => HMIRImmValue::Unit,
+        HMIRTypeKind::Array { length: 0, .. } => HMIRImmValue::Aggregate { fields: Vec::new() },
         HMIRTypeKind::Array { element, length } => HMIRImmValue::Aggregate {
             fields: vec![zero(env, *element)?; *length as usize],
         },
@@ -349,6 +374,23 @@ pub(crate) fn zero(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<HMIRImmValue
         },
         _ => return None,
     })
+}
+
+pub(crate) fn contains_nonnull_pointer(env: &HMIREnvironment, ty: HMIRTypeID, zero: bool) -> bool {
+    let contains = |ty| contains_nonnull_pointer(env, ty, zero);
+    match env.resolve_kind(ty) {
+        HMIRTypeKind::PointerTo { kind, .. } => *kind != PointerKind::Standard,
+        HMIRTypeKind::Array { element, length } => *length != 0 && contains(*element),
+        HMIRTypeKind::Union { fields } | HMIRTypeKind::TaggedUnion { fields } if zero => {
+            fields.first().is_some_and(|field| contains(*field.ty()))
+        }
+        HMIRTypeKind::Struct { fields }
+        | HMIRTypeKind::Union { fields }
+        | HMIRTypeKind::TaggedUnion { fields } => fields
+            .iter()
+            .any(|field| contains(*field.ty())),
+        _ => false,
+    }
 }
 
 pub(crate) fn is_complete(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
@@ -408,7 +450,7 @@ pub(crate) fn validate(env: &HMIREnvironment, ty: &HMIRType) -> CHLResult<()> {
         HMIRTypeKind::Struct { fields }
         | HMIRTypeKind::Union { fields }
         | HMIRTypeKind::TaggedUnion { fields } => fields,
-        HMIRTypeKind::PointerTo(inner)
+        HMIRTypeKind::PointerTo { inner, .. }
             if matches!(env.resolve_kind(*inner), HMIRTypeKind::Unreachable) =>
         {
             let requirement = ("pointer target".into(), "a reachable type".into(), None);

@@ -141,9 +141,9 @@ pub(crate) fn eval_let(
         _ => None,
     };
     let initialized = storage.is_some()
-        && declared
-            .known()
-            .is_some_and(|ty| !context.env().is_nocopy(*ty));
+        && declared.known().is_some_and(|ty| {
+            !context.env().is_nocopy(*ty) && !types::contains_nonnull_pointer(context.env(), *ty, false)
+        });
     if initialized && let Some(storage) = &storage {
         storage::initialize(context, storage, None, span)?;
     }
@@ -154,7 +154,10 @@ pub(crate) fn eval_let(
             Some(storage) => storage,
             None => declare(context, body, local_id, ty, span)?,
         };
-        if !initialized && !context.env().is_nocopy(ty) {
+        if !initialized
+            && !context.env().is_nocopy(ty)
+            && !types::contains_nonnull_pointer(context.env(), ty, false)
+        {
             storage::initialize(context, &storage, None, span)?;
         }
         return Ok(Evaluation::Ready(value::unit(context.env())));

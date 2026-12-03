@@ -1,0 +1,39 @@
+/* CHL-STDOUT: 9 1 1 6 1 1 1 1 */
+#include <stdio.h>
+import std::memory as std;
+
+struct State { int value; };
+
+int update(State ref* state) safe {
+    state->value = 9;
+    return (*state).value;
+}
+
+bool is_ref(comptime type T = _, T value) => @type.equal(T, State ref*);
+bool is_raw(comptime type T = _, T value) => @type.equal(T, State*);
+
+bool matches_pointee(comptime type T = _, T* value) => @type.equal(T, State);
+
+bool check_nonnull(int* raw) safe {
+    int nonnull* checked = raw as int nonnull*;
+    return checked != 0;
+}
+
+int main() {
+    State state = { 3 };
+    State ref* borrowed = &state, weak = { 0 };
+    State ref** slot = &borrowed;
+    State* raw = *slot;
+    State nonnull* nonnull = borrowed;
+
+    int value = 6;
+    int ref* stored = &value;
+    std::move_into(&stored, &value);
+    int ref* restored;
+    std::force_initialize(emit restored, emit (int ref**) &stored);
+
+    printf("%d %d %d %d %d %d %d %d\n",
+           update(&state), borrowed + 0 == raw, nonnull == raw, *restored, is_ref(&state),
+           is_raw(borrowed + 0), matches_pointee(&state), check_nonnull(&value));
+    return weak.value;
+}

@@ -54,6 +54,29 @@ pub(crate) fn initialize(
     fields: &[(usize, HMIRValue)],
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    let env = context.env();
+    let omitted = match env.resolve_kind(ty) {
+        HMIRTypeKind::Struct { fields: declared } => {
+            declared.iter().enumerate().find_map(|(index, field)| {
+                let ty = *field.ty();
+                (types::contains_nonnull_pointer(env, ty, true)
+                    && !fields.iter().any(|(i, _)| *i == index))
+                .then_some(ty)
+            })
+        }
+        HMIRTypeKind::Union { fields: declared } if fields.is_empty() => {
+            declared.first().map(|field| *field.ty())
+        }
+        HMIRTypeKind::Array { element, length } if *length > fields.len() as u64 => Some(*element),
+        _ => None,
+    };
+    if let Some(ty) = omitted.filter(|ty| types::contains_nonnull_pointer(env, *ty, true)) {
+        let kind = (
+            format!("an omitted field of type '{}'", types::name(env, ty)),
+            "an initializer list".into(),
+        );
+        return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, kind));
+    }
     let init = AggregateIntrinsic::Init { ty, fields: fields.to_vec() };
     emit::intrinsics::aggregate(context, &init, ty, span)
 }

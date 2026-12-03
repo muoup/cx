@@ -69,7 +69,7 @@ fn reaches(
         return false;
     }
     match env.resolve_type_id(ty).kind() {
-        HMIRTypeKind::PointerTo(inner)
+        HMIRTypeKind::PointerTo { inner, .. }
         | HMIRTypeKind::ReferenceTo { inner, .. }
         | HMIRTypeKind::Nominal { inner, .. }
         | HMIRTypeKind::Staged(inner)

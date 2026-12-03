@@ -4,7 +4,7 @@ pub(crate) mod dependent;
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunction,
     expr::HMIRExprID,
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
+    ty::{HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext},
 };
 use chl_log::{
     CHLResult,
@@ -452,8 +452,15 @@ fn coerce_callee(
     let ty = callee.ty();
     let (subject, ty) = match *context.env().resolve_kind(ty) {
         HMIRTypeKind::ReferenceTo { inner, .. } => (inner, ty),
-        HMIRTypeKind::PointerTo(base) => {
-            place::null_check(context, &callee, span)?;
+        HMIRTypeKind::PointerTo { inner: base, kind } => {
+            if kind == PointerKind::Standard && context.env().settings().assertions() {
+                place::require_nonnull(
+                    context,
+                    &callee,
+                    "Attempted to dereference a null pointer",
+                    span,
+                )?;
+            }
             (base, types::reference(context.env_mut(), base, None, span))
         }
         _ => (ty, types::reference(context.env_mut(), ty, None, span)),

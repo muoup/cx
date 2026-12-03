@@ -1,14 +1,15 @@
 use chl_hmir::{
     HMIRFnSignature, HMIRFunctionStage,
     ty::{
-        HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
+        HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind, context::HMIRTypeContext,
+        intrinsic::HMIRIntWidth,
     },
     unit::function::HMIRFnParam,
 };
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 
-use super::{Coercion, compatible, is_char, promotion, qualified, truth};
+use super::{Coercion, compatible, is_char, pointer_pointees, promotion, qualified, truth};
 use crate::{
     emit,
     env::{HMIREnvironment, function::LocalLoweringContext},
@@ -113,10 +114,10 @@ fn step(
         (HMIRTypeKind::Str(Some(length)), HMIRTypeKind::Undefined(HMIRUndefined::Array { element })) => {
             return string(context, value, target, *element, *length, None, span);
         }
-        (HMIRTypeKind::Str(_), HMIRTypeKind::PointerTo(_)) => {
+        (HMIRTypeKind::Str(_), HMIRTypeKind::PointerTo { .. }) => {
             return promotion::step(context, value, true, span);
         }
-        (HMIRTypeKind::Function { .. }, HMIRTypeKind::PointerTo(_)) => {
+        (HMIRTypeKind::Function { .. }, HMIRTypeKind::PointerTo { .. }) => {
             return promotion::function_pointer(context, value, span);
         }
         (
@@ -224,9 +225,9 @@ fn step(
         (HMIRTypeKind::ReferenceTo { .. }, _)
         | (
             HMIRTypeKind::Array { .. } | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. }),
-            HMIRTypeKind::PointerTo(_),
+            HMIRTypeKind::PointerTo { .. },
         ) => {
-            let decay_comptime_arrays = matches!(to, HMIRTypeKind::PointerTo(_));
+            let decay_comptime_arrays = matches!(to, HMIRTypeKind::PointerTo { .. });
             return promotion::step(context, value, decay_comptime_arrays, span);
         }
         (HMIRTypeKind::Staged(_), _) if !staged::is_code(context, target) => {
@@ -248,13 +249,17 @@ fn step(
         return Ok(Coercion::Unapplied(value));
     }
     Ok(match (from, to) {
-        (HMIRTypeKind::Int(_), HMIRTypeKind::PointerTo(_))
-            if matches!(value.kind(), HMIRValueKind::Immediate(HMIRImmValue::Int(0))) =>
-        {
+        (
+            HMIRTypeKind::Int(_),
+            HMIRTypeKind::PointerTo {
+                kind: PointerKind::Standard,
+                ..
+            },
+        ) if matches!(value.kind(), HMIRValueKind::Immediate(HMIRImmValue::Int(0))) => {
             Coercion::Applied(HMIRValue::new(target, HMIRImmValue::Int(0)))
         }
         (
-            HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::PointerTo(_),
+            HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::PointerTo { .. },
             HMIRTypeKind::Int(to),
         ) if to.width() == HMIRIntWidth::I1 => {
             truth(context, value, span)?.map(|value| value.with_ty(target))
@@ -275,16 +280,28 @@ fn step(
                 casted
             })
         }
-        (HMIRTypeKind::PointerTo(_), HMIRTypeKind::Int(_)) => {
+        (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::Int(_)) => {
             expr::require_nonsafe(context, span, "Unsafe type conversion")?;
             Coercion::Applied(coerce::cast(context, &value, target, span)?)
         }
-        (HMIRTypeKind::PointerTo(from), HMIRTypeKind::PointerTo(to))
-            if (env.is_void(from) || env.is_void(to)) && qualified(env, source, target) =>
+        (
+            HMIRTypeKind::PointerTo {
+                inner: from,
+                kind: source_kind,
+            },
+            HMIRTypeKind::PointerTo {
+                inner: to,
+                kind: target_kind,
+            },
+        ) if source_kind >= target_kind
+            && pointer_pointees(env, from, to, target_kind)
+            && qualified(env, source, target) =>
         {
             Coercion::Applied(value.with_ty(target))
         }
-        (HMIRTypeKind::PointerTo(_), HMIRTypeKind::PointerTo(_)) => {
+        (HMIRTypeKind::PointerTo { kind: from, .. }, HMIRTypeKind::PointerTo { kind: to, .. })
+            if from >= to =>
+        {
             discard(context, value, target, span, explicit)?
         }
         _ => Coercion::Unapplied(value),

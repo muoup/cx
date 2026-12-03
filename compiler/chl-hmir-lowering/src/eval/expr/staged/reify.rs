@@ -129,7 +129,7 @@ fn runtime_signature(
     let candidate = if unwrap_indirection {
         let referent = env.referent(ty);
         match env.resolve_kind(referent) {
-            HMIRTypeKind::PointerTo(inner) => *inner,
+            HMIRTypeKind::PointerTo { inner, .. } => *inner,
             _ => referent,
         }
     } else {

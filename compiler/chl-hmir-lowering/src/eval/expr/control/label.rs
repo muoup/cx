@@ -1,7 +1,7 @@
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID,
     expr::HMIRExprID,
-    ty::{HMIRType, HMIRTypeID, HMIRTypeKind, aggregate::HMIRTypeSemantics},
+    ty::{HMIRType, HMIRTypeID, HMIRTypeKind, PointerKind, aggregate::HMIRTypeSemantics},
 };
 use chl_log::{
     CHLResult,
@@ -129,5 +129,5 @@ fn address_type(
     };
     let void = HMIRType::new(HMIRTypeKind::Void, semantics, span.clone(), None);
     let void = context.env_mut().resolver_mut().realize_type(void);
-    types::pointer(context.env_mut(), void, span)
+    types::pointer(context.env_mut(), void, PointerKind::Standard, span)
 }

@@ -112,7 +112,9 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
                 int.width().bytes() * 8
             ),
             HMIRTypeKind::Float(float) => format!("f{}", float.width().bytes() * 8),
-            HMIRTypeKind::PointerTo(inner) => format!("{}*", self.name(*inner)),
+            HMIRTypeKind::PointerTo { inner, kind } => {
+                format!("{}{}", self.name(*inner), kind.spelling())
+            }
             HMIRTypeKind::ReferenceTo {
                 inner,
                 bitfield: Some(bitfield),

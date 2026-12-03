@@ -1,0 +1,6 @@
+int main() {
+    int value = 0;
+    int nonnull* pointer = &value;
+    ++pointer;
+    return 0;
+}

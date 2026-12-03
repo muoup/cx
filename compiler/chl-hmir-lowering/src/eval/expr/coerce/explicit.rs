@@ -1,12 +1,14 @@
-use chl_hmir::ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext};
+use chl_hmir::ty::{HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext};
 use chl_log::CHLResult;
 use chl_tokens::TokenRange;
 
 use crate::{
     env::{HMIREnvironment, function::LocalLoweringContext},
     eval::{
-        coerce::{self, Coercion, applied, implicit, is_char, promotion},
-        expr,
+        coerce::{
+            self, Coercion, applied, implicit, is_char, pointer_pointees, promotion, qualified,
+        },
+        expr, place,
     },
     value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
 };
@@ -81,13 +83,39 @@ fn extension(
         return Ok(Coercion::Unapplied(value));
     }
     Ok(match (env.resolve_kind(source), env.resolve_kind(target)) {
-        (HMIRTypeKind::PointerTo(_), HMIRTypeKind::PointerTo(_)) => {
-            expr::require_nonsafe(context, span, "Unsafe type conversion")?;
+        (
+            HMIRTypeKind::PointerTo {
+                inner: from,
+                kind: source_kind,
+            },
+            HMIRTypeKind::PointerTo {
+                inner: to,
+                kind: target_kind,
+            },
+        ) => {
+            let checked = *source_kind == PointerKind::Standard
+                && *target_kind == PointerKind::NonNull
+                && pointer_pointees(env, *from, *to, *target_kind)
+                && qualified(env, source, target);
+            let needs_check =
+                *source_kind == PointerKind::Standard && *target_kind != PointerKind::Standard;
+            if !checked {
+                expr::require_nonsafe(context, span, "Unsafe type conversion")?;
+            }
+            if needs_check {
+                place::require_nonnull(
+                    context,
+                    &value,
+                    "Cannot convert a null pointer to a non-null pointer",
+                    span,
+                )?;
+            }
             Coercion::Applied(value.with_ty(target))
         }
-        (HMIRTypeKind::PointerTo(char), HMIRTypeKind::ReferenceTo { inner: string, .. })
-            if env.is_str(*string) && is_char(env, *char) =>
-        {
+        (
+            HMIRTypeKind::PointerTo { inner: char, .. },
+            HMIRTypeKind::ReferenceTo { inner: string, .. },
+        ) if env.is_str(*string) && is_char(env, *char) => {
             let operation = if array {
                 "Unsafe type conversion"
             } else {
@@ -96,11 +124,14 @@ fn extension(
             expr::require_nonsafe(context, span, operation)?;
             Coercion::Applied(value.with_ty(target))
         }
-        (HMIRTypeKind::Int(_), HMIRTypeKind::PointerTo(_)) => {
-            if !matches!(
-                value.kind(),
-                HMIRValueKind::Immediate(HMIRImmValue::Int(0))
-            ) {
+        (
+            HMIRTypeKind::Int(_),
+            HMIRTypeKind::PointerTo {
+                kind: PointerKind::Standard,
+                ..
+            },
+        ) => {
+            if !matches!(value.kind(), HMIRValueKind::Immediate(HMIRImmValue::Int(0))) {
                 expr::require_nonsafe(context, span, "Unsafe type conversion")?;
             }
             Coercion::Applied(coerce::cast(context, &value, target, span)?)

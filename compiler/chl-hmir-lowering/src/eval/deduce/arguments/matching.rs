@@ -2,7 +2,7 @@ use chl_hmir::{
     HMIRDefID, HMIRFunction, HMIRFunctionStage,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        HMIRExprType, HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+        HMIRExprType, HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
         aggregate::{HMIRDeclaredMove, HMIRTypeSemantics},
         context::HMIRTypeContext,
         intrinsic::HMIRIntWidth,
@@ -213,12 +213,21 @@ fn structure(
     let env = context.env();
     let transparent = form.scope.is_some() || deduction.function.transparent_body().is_some();
     let (inner, actual) = match ty.kind() {
-        HMIRExprTypeKind::PointerTo(inner) => {
-            let actual = match env.resolve_kind(env.referent(actual)) {
-                HMIRTypeKind::Function { .. } => Some(env.referent(actual)),
-                _ => env
-                    .pointer_inner(actual)
-                    .or_else(|| env.array_inner(actual)),
+        HMIRExprTypeKind::PointerTo { inner, kind } => {
+            let actual = match env.resolve_kind(actual) {
+                HMIRTypeKind::PointerTo {
+                    inner,
+                    kind: actual_kind,
+                } if actual_kind == kind || form.argument && actual_kind >= kind => Some(*inner),
+                _ if *kind == PointerKind::Standard => {
+                    let base = env.referent(actual);
+                    if env.is_function(base) {
+                        Some(base)
+                    } else {
+                        env.array_inner(actual)
+                    }
+                }
+                _ => None,
             };
             (*inner, actual)
         }

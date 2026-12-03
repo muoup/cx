@@ -216,7 +216,7 @@ impl Locals<'_> {
                     children.extend([*lhs, *rhs]);
                 }
                 HMIROp::UnOp { operand, .. }
-                | HMIROp::AddressOf(operand)
+                | HMIROp::AddressOf { operand, .. }
                 | HMIROp::Dereference(operand) => children.push(*operand),
                 HMIROp::Coerce { value, target, .. }
                 | HMIROp::EnumMember { value, target }

@@ -460,7 +460,7 @@ impl Display for HIRBinOp {
             HIRBinOp::LessEqual => write!(f, "<="),
             HIRBinOp::Greater => write!(f, ">"),
             HIRBinOp::GreaterEqual => write!(f, ">="),
-            HIRBinOp::Access => write!(f, "."),
+            HIRBinOp::Access { indirect } => f.write_str(if *indirect { "->" } else { "." }),
             HIRBinOp::As => write!(f, "as"),
             HIRBinOp::MethodCall => write!(f, "()"),
             HIRBinOp::ArrayIndex => write!(f, "[]"),
@@ -553,8 +553,8 @@ impl Display for HIRTypeKind {
                     write!(f, "&")
                 }
             },
-            HIRTypeKind::PointerTo { inner_type } => {
-                write!(f, "*{}", inner_type)
+            HIRTypeKind::PointerTo { inner_type, kind } => {
+                write!(f, "{}{}", inner_type, kind.spelling())
             }
 
             HIRTypeKind::Structured {

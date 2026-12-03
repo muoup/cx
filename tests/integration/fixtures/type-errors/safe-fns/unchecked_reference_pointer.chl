@@ -1,0 +1,8 @@
+int ref* upgrade(int* pointer) safe {
+    return pointer as int ref*;
+}
+
+int main() {
+    int value = 0;
+    return *upgrade(&value);
+}

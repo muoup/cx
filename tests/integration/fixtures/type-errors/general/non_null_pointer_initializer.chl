@@ -1,0 +1,9 @@
+struct Container {
+    int ref* pointer;
+    int value;
+};
+
+int main() {
+    Container container = { .value = 1 };
+    return container.value;
+}

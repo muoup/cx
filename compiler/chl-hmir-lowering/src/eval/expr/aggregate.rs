@@ -9,7 +9,7 @@ use chl_hmir::{
     body::HMIRLocalID,
     expr::HMIRExprID,
     ty::{
-        HMIRTypeID, HMIRTypeKind,
+        HMIRTypeID, HMIRTypeKind, PointerKind,
         aggregate::{HMIRFieldDef, HMIRTypeSemantics},
         context::HMIRTypeContext,
     },
@@ -43,7 +43,11 @@ pub(crate) fn eval_aggregate(
     op: &HMIRAggregateOp,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     match op {
-        HMIRAggregateOp::Member { base, name } => eval_member(context, body, span, *base, name),
+        HMIRAggregateOp::Member {
+            base,
+            name,
+            indirect,
+        } => eval_member(context, body, span, *base, name, *indirect),
         HMIRAggregateOp::Initialize { ty, fields } => {
             initializer::eval_initializer(context, body, span, *ty, fields)
         }
@@ -90,20 +94,35 @@ pub(crate) fn eval_member(
     span: &TokenRange,
     base: HMIRExprID,
     name: &CHLIdent,
+    indirect: bool,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let base = eval(context, body, base)?.ready()?;
     let base = coerce::collapse(context, base, span)?;
     let owner = context.env().referent(base.ty());
+    if context.env().pointer_kind(owner) == Some(PointerKind::Ref) {
+        if !indirect {
+            let member = (types::name(context.env(), owner), name.to_string());
+            let error = hmir_error(span, &typecheck::UNKNOWN_MEMBER, member);
+            return Err(error
+                .with_note(
+                    "use '->' to access a member through a reference pointer",
+                    None,
+                )
+                .into());
+        }
+        let base = place::dereference(context, base, None, span)?;
+        return Ok(Evaluation::Ready(member(context, base, name, span, false)?));
+    }
     let opaque = matches!(base.kind(), HMIRValueKind::Immediate(HMIRImmValue::Opaque));
     if context.is_runtime() && types::comptime_only(context.env(), owner) && !opaque {
         let mut child = comptime::child(context);
-        let field = member(&mut child, base, name, span)?;
+        let field = member(&mut child, base, name, span, true)?;
         let value = emit::comptime::storage::contents(&mut child, &field, span)?;
         return Ok(Evaluation::Ready(comptime::converge(
             &mut child, value, span,
         )?));
     }
-    Ok(Evaluation::Ready(member(context, base, name, span)?))
+    Ok(Evaluation::Ready(member(context, base, name, span, true)?))
 }
 
 fn member(
@@ -111,9 +130,10 @@ fn member(
     base: HMIRValue,
     name: &CHLIdent,
     span: &TokenRange,
+    coerce_base: bool,
 ) -> CHLResult<HMIRValue> {
     let opaque = matches!(base.kind(), HMIRValueKind::Immediate(HMIRImmValue::Opaque));
-    let mut value = if opaque {
+    let mut value = if opaque || !coerce_base {
         base
     } else {
         coerce::aggregate(context, base, span)?
@@ -145,6 +165,17 @@ pub(crate) fn field(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let owner = context.env().referent(base.ty());
+    if matches!(
+        context.env().resolve_kind(owner),
+        HMIRTypeKind::Union { .. }
+    ) && types::contains_nonnull_pointer(context.env(), ty, false)
+    {
+        expr::require_nonsafe(
+            context,
+            span,
+            "accessing a union field containing a non-null pointer",
+        )?;
+    }
     let semantics = context.env().semantics(owner);
     let qualifiers = HMIRTypeSemantics {
         constant: semantics.constant,

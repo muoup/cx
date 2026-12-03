@@ -3,6 +3,7 @@ use chl_util::identifier::CHLIdent;
 
 use crate::{
     expr::{HMIRExprID, aggregate::HMIRAggregateOp},
+    ty::PointerKind,
     unit::def::HMIRDefID,
 };
 
@@ -31,7 +32,10 @@ pub enum HMIROp {
         op: Option<HMIRBinaryOp>,
         value: HMIRExprID,
     },
-    AddressOf(HMIRExprID),
+    AddressOf {
+        operand: HMIRExprID,
+        kind: PointerKind,
+    },
     Dereference(HMIRExprID),
     StrConcat {
         lhs: HMIRExprID,

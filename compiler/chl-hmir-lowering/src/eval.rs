@@ -155,7 +155,9 @@ pub(crate) fn eval_expected(
             HMIROp::Assign { target, op, value } => {
                 place::eval_assign(context, body, span, *target, *op, *value)
             }
-            HMIROp::AddressOf(operand) => place::eval_address_of(context, body, span, *operand),
+            HMIROp::AddressOf { operand, kind } => {
+                place::eval_address_of(context, body, span, *operand, *kind)
+            }
             HMIROp::Dereference(pointer) => place::eval_dereference(context, body, span, *pointer),
             HMIROp::StrConcat { lhs, rhs } => expr::string::concat(context, body, span, *lhs, *rhs),
             HMIROp::OwnershipOp(op) => place::eval_ownership(context, body, span, op),

@@ -14,6 +14,7 @@ use crate::{
     },
 };
 use chl_hir::ast::types::HIRTagKind;
+pub use chl_hir::ast::types::PointerKind;
 use chl_tokens::TokenRange;
 use chl_util::dense_id;
 
@@ -46,7 +47,7 @@ pub enum HMIRGenericTypeKind<T, L> {
     Str(Option<u64>),
     Int(HMIRIntType),
     Float(HMIRFloatType),
-    PointerTo(T),
+    PointerTo { inner: T, kind: PointerKind },
     ReferenceTo { inner: T, bitfield: Option<HMIRBitfield> },
     Array { element: T, length: L },
     Function { signature: HMIRFnSignature<T>, decays: bool },
@@ -109,7 +110,7 @@ impl<T, L, M> HMIRGenericType<T, L, M> {
 
     pub fn pointer_inner(&self) -> Option<&T> {
         match &self.kind {
-            HMIRGenericTypeKind::PointerTo(inner) => Some(inner),
+            HMIRGenericTypeKind::PointerTo { inner, .. } => Some(inner),
             _ => None,
         }
     }
@@ -182,7 +183,10 @@ impl<T, L> HMIRGenericTypeKind<T, L> {
                 HMIRGenericTypeKind::Undefined(HMIRUndefined::Array { element: ty(state, element)? })
             }
 
-            Self::PointerTo(inner) => HMIRGenericTypeKind::PointerTo(ty(state, inner)?),
+            Self::PointerTo { inner, kind } => HMIRGenericTypeKind::PointerTo {
+                inner: ty(state, inner)?,
+                kind: *kind,
+            },
             Self::ReferenceTo { inner, bitfield } => HMIRGenericTypeKind::ReferenceTo {
                 inner: ty(state, inner)?,
                 bitfield: *bitfield,

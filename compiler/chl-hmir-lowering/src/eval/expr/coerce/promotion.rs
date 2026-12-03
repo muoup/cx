@@ -1,5 +1,5 @@
 use chl_hmir::ty::{
-    HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+    HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
     context::HMIRTypeContext,
     intrinsic::{HMIRFloatType, HMIRFloatWidth, HMIRIntWidth},
 };
@@ -133,7 +133,7 @@ fn address(
     span: &TokenRange,
 ) -> CHLResult<Coercion> {
     emit::storage::require_live(context, &value, span)?;
-    let pointer = types::pointer(context.env_mut(), pointee, span);
+    let pointer = types::pointer(context.env_mut(), pointee, PointerKind::Standard, span);
     Ok(Coercion::Applied(value.with_ty(pointer)))
 }
 

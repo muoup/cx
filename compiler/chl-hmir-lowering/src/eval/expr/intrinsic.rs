@@ -1,7 +1,9 @@
 use chl_hmir::{
     HMIRBodyContext,
     expr::{HMIRExprID, HMIRExprIntrinsic},
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
+    ty::{
+        HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
+    },
 };
 use chl_intrinsics::{
     FloatBinaryOp, FloatIntrinsic, IntBinaryOp, IntIntrinsic, InternalIntrinsic, Intrinsic,
@@ -196,7 +198,12 @@ fn int(
         IntIntrinsic::ToPtr { value, .. } => {
             require(context, value.ty(), is_int, integer, path, span)?;
             let void = types::unit(context.env_mut());
-            Ok(types::pointer(context.env_mut(), void, span))
+            Ok(types::pointer(
+                context.env_mut(),
+                void,
+                PointerKind::Standard,
+                span,
+            ))
         }
     }
 }
@@ -260,7 +267,7 @@ fn pointer(
             require(context, ptr.ty(), is_pointer, pointer, path, span)?;
             let expected = "an integer the size of a pointer";
             require(context, offset.ty(), is_pointer_sized, expected, path, span)?;
-            Ok(ptr.ty())
+            Ok(types::raw_pointer(context.env_mut(), ptr.ty(), span))
         }
         PointerIntrinsic::Diff { lhs, rhs, .. } => {
             require(context, lhs.ty(), is_pointer, pointer, path, span)?;
@@ -285,7 +292,13 @@ fn internal(
         InternalIntrinsic::Bitcast { value, target } => {
             let env = context.env();
             let compatible = match (env.resolve_kind(value.ty()), env.resolve_kind(*target)) {
-                (HMIRTypeKind::PointerTo(_), HMIRTypeKind::PointerTo(_)) => true,
+                (
+                    HMIRTypeKind::PointerTo { kind: from, .. },
+                    HMIRTypeKind::PointerTo { kind: to, .. },
+                ) => {
+                    from >= to
+                        && (*to != PointerKind::Ref || alike(env, value.ty(), *target, false))
+                }
                 (HMIRTypeKind::Int(from), HMIRTypeKind::Int(to)) => from.width() == to.width(),
                 _ => false,
             };
@@ -351,6 +364,6 @@ fn va_list(
         );
         return Err(hmir_error(span, &typecheck::TYPE_MISMATCH, mismatch).into());
     }
-    let ty = types::pointer(context.env_mut(), expected, span);
+    let ty = types::pointer(context.env_mut(), expected, PointerKind::Standard, span);
     Ok(Evaluation::Ready(value.with_ty(ty)))
 }

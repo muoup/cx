@@ -75,7 +75,9 @@ impl BodyPrinter<'_> {
                 };
                 (head, vec![Arg::Place(*target), Arg::Value(*value)])
             }
-            HMIROp::AddressOf(operand) => ("op.address_of".to_string(), vec![Arg::Place(*operand)]),
+            HMIROp::AddressOf { operand, .. } => {
+                ("op.address_of".to_string(), vec![Arg::Place(*operand)])
+            }
             HMIROp::Dereference(operand) => ("op.dereference".to_string(), values(&[*operand])),
             HMIROp::StrConcat { lhs, rhs } => ("str.concat".to_string(), values(&[*lhs, *rhs])),
             HMIROp::Type(op) => self.type_parts(op),
@@ -93,7 +95,7 @@ impl BodyPrinter<'_> {
 
     fn aggregate_parts(&self, op: &HMIRAggregateOp) -> (String, Vec<Arg>) {
         let args = match op {
-            HMIRAggregateOp::Member { base, name } => {
+            HMIRAggregateOp::Member { base, name, .. } => {
                 vec![Arg::Value(*base), Arg::Text(name.to_string())]
             }
             HMIRAggregateOp::Index { base, index } => values(&[*base, *index]),

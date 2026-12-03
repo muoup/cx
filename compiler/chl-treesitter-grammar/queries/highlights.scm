@@ -6,6 +6,7 @@
 (unit_literal) @constant.builtin
 (builtin_type) @type.builtin
 (keyword) @keyword
+(pointer_kind) @keyword
 (compiler_identifier) @keyword
 (operator) @operator
 (lifetime_modifier) @type.parameter

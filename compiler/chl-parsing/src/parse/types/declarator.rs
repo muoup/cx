@@ -2,11 +2,13 @@ use chl_hir::ast::{
     expression::HIRExpression,
     function::{HIRFunctionKind, HIRFunctionPrototype},
     modifiers::{HIRSymbolNameScheme, HIRTypeQualifiers, LinkageMode},
-    types::{HIRType, HIRTypeKind},
+    types::{HIRType, HIRTypeKind, PointerKind},
 };
 use chl_log::{catalogue::parse::*, CHLResult};
 use chl_tokens::{
-    identifier, keyword, operator, punctuator, specifier, token::TokenKind, TokenRange,
+    identifier, keyword, operator, punctuator, specifier,
+    token::{Token, TokenKind},
+    TokenRange,
 };
 use chl_util::identifier::CHLIdent;
 
@@ -104,13 +106,13 @@ pub(crate) fn parse_declarator(
     let mut name = None;
     let open = data.tokens.index;
     if try_next!(data.tokens, punctuator!(OpenParen)) {
-        if try_next!(data.tokens, operator!(Asterisk)) {
+        if let Some(Indirection::Pointer(kind, qualifiers)) = parse_pointer(data) {
             name = named
                 .then(|| try_parse_simple_identifier(&mut data.tokens))
                 .flatten();
             let bounds = parse_array_bounds(data)?;
             assert_token_matches!(data.tokens, punctuator!(CloseParen), "')'");
-            ty = parse_function_type(data, scope, Some(ty), false)?.pointer_to(0);
+            ty = parse_function_type(data, scope, Some(ty), false)?.pointer_to(kind, qualifiers);
             ty = array_type(ty, bounds);
         } else if named
             && peek_kind!(data.tokens, identifier!())
@@ -157,7 +159,7 @@ fn indirection_is_infix(data: &ParserData) -> bool {
         | TokenKind::StringLiteral(_)
         | TokenKind::CompilerIdentifier(_) => true,
         punctuator!(OpenParen) => {
-            !matches!(tail.first().map(|token| &token.kind), Some(operator!(Asterisk)))
+            pointer_modifier(tail, !data.c_mode && !data.in_include()).is_none()
         }
         _ => false,
     }
@@ -188,14 +190,14 @@ pub(crate) fn parse_typedef_declarator(
 }
 
 enum Indirection {
-    Pointer(HIRTypeQualifiers),
+    Pointer(PointerKind, HIRTypeQualifiers),
     Reference(Option<CHLIdent>),
 }
 
 impl Indirection {
     fn apply(self, ty: HIRType) -> HIRType {
         match self {
-            Self::Pointer(qualifiers) => ty.pointer_to(qualifiers),
+            Self::Pointer(kind, qualifiers) => ty.pointer_to(kind, qualifiers),
             Self::Reference(lifetime) => {
                 let range = ty.range.clone();
                 HIRTypeKind::MemoryReference {
@@ -228,14 +230,44 @@ fn parse_indirection(data: &mut ParserData, extended: bool) -> CHLResult<Option<
             Indirection::Reference(Some(lifetime))
         } else if try_next!(data.tokens, operator!(Ampersand)) {
             Indirection::Reference(None)
-        } else if try_next!(data.tokens, operator!(Asterisk)) {
-            Indirection::Pointer(parse_specifier(&mut data.tokens))
-        } else if extended && try_next!(data.tokens, keyword!(Weak)) {
-            assert_token_matches!(data.tokens, operator!(Asterisk), "'*'");
-            Indirection::Pointer(parse_specifier(&mut data.tokens))
         } else {
-            return Ok(None);
+            return Ok(parse_pointer(data));
         },
+    ))
+}
+
+pub(super) fn pointer_modifier(tokens: &[Token], native: bool) -> Option<(PointerKind, usize)> {
+    match tokens {
+        [Token {
+            kind: operator!(Asterisk),
+            ..
+        }, ..] => Some((PointerKind::Standard, 1)),
+        [Token {
+            kind: identifier!(name),
+            ..
+        }, Token {
+            kind: operator!(Asterisk),
+            ..
+        }, ..]
+            if native =>
+        {
+            match name.as_str() {
+                "nonnull" => Some((PointerKind::NonNull, 2)),
+                "ref" => Some((PointerKind::Ref, 2)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn parse_pointer(data: &mut ParserData) -> Option<Indirection> {
+    let native = !data.c_mode && !data.in_include();
+    let (kind, consumed) = pointer_modifier(&data.tokens.slice[data.tokens.index..], native)?;
+    data.tokens.index += consumed;
+    Some(Indirection::Pointer(
+        kind,
+        parse_specifier(&mut data.tokens),
     ))
 }
 

@@ -235,7 +235,7 @@ pub(crate) fn parse_expr_op_concat(
             let callee = expr_stack.pop().expect("a call has a callee");
             parse_call(data, callee)?
         }
-        HIRBinOp::Access => {
+        HIRBinOp::Access { .. } => {
             let Some(member) = try_parse_simple_identifier(&mut data.tokens) else {
                 return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a member name".into(), None));
             };
