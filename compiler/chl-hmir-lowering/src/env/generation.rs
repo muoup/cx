@@ -18,6 +18,7 @@ pub enum Generation {
     },
     /// The function constructing a variant of a tagged union from its payload
     Constructor { ty: HMIRTypeID, variant: usize },
+    Reify { ty: HMIRTypeID, code: HMIRImmediate },
 }
 
 ///

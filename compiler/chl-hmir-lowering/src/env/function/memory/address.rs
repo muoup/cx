@@ -109,7 +109,9 @@ pub(super) fn encode(
         HMIRValueKind::Immediate(HMIRImmValue::Int(0)) => return Ok([0; 16]),
         HMIRValueKind::Application(_)
         | HMIRValueKind::Immediate(
-            HMIRImmValue::Application(_) | HMIRImmValue::Constructor { .. },
+            HMIRImmValue::Application(_)
+                | HMIRImmValue::Constructor { .. }
+                | HMIRImmValue::Reify { .. },
         ) => (Base::Fixed(value.clone()), 0),
         _ => return Err(fault(Fault::InvalidAddress)),
     };

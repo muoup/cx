@@ -2,6 +2,7 @@ pub(crate) mod constructor;
 pub(crate) mod declaration;
 pub(crate) mod function;
 pub(crate) mod global;
+pub(crate) mod reify;
 pub(crate) mod types;
 mod interface;
 
@@ -40,6 +41,10 @@ pub fn lower_unit<'hmir>(
                 let lowered = constructor::lower(env, ty, variant, function)?;
                 env.module_mut().define_function(function, lowered);
             }
+            (Generation::Reify { ty, code }, Some(function)) => {
+                let lowered = reify::lower(env, ty, code, function)?;
+                env.module_mut().define_function(function, lowered);
+            }
             (generation, None) => unreachable!("{generation:?} was requested undeclared"),
         }
     }
@@ -69,6 +74,7 @@ pub(crate) fn declare(
             let name = variant::field(env, *ty, *variant).name().expect("a variant is named");
             (format!("{name}.__chl_variant.{count}"), None)
         }
+        Generation::Reify { .. } => (format!("__chl_reify.{count}"), None),
         Generation::Definition(_) => unreachable!("a definition declares its own function"),
     };
     let prototype = MIRFnPrototype::new(

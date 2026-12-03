@@ -191,13 +191,13 @@ fn return_type(
     body: &HMIRBodyContext,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRTypeID>> {
+    if let Some(ty) = context.return_type() {
+        return Ok(Evaluation::Ready(ty));
+    }
     let Some(signature) = context.signature() else {
         return Err(hmir_error(span, &catalogue::mir::COMPTIME_CONTROL_ESCAPE, ()).into());
     };
-    match context.return_type() {
-        Some(ty) => Ok(Evaluation::Ready(ty)),
-        None => eval_type(context, body, *signature.return_type()),
-    }
+    eval_type(context, body, *signature.return_type())
 }
 
 // Always stops evaluation: a runtime return diverges, and a comptime return carries its value to the caller

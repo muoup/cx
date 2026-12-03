@@ -145,6 +145,9 @@ impl Locals<'_> {
                 children.push(*quote);
                 children.extend(args);
             }
+            HMIRExprKind::Reify { signature, value } => {
+                children.extend([*signature, *value]);
+            }
             HMIRExprKind::Let { local, initializer } => {
                 self.bind(*local);
                 children.extend(initializer);

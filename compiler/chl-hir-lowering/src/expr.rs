@@ -29,7 +29,7 @@ use chl_tokens::TokenRange;
 use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
 
 use crate::{
-    body::{BodyLowering, ScopeKind, Symbol, lower_reify, lower_static},
+    body::{BodyLowering, ScopeKind, Symbol, lower_static},
     expr::call::lower_call,
     expr::intrinsic::lower_intrinsic,
     expr::control::{lower_case, lower_for, lower_if, lower_match, lower_switch, lower_while},
@@ -224,7 +224,11 @@ pub(crate) fn lower_expr<'a>(
             context.control(HMIRControlOp::Yield(value), span)
         }
 
-        HIRExprKind::Reify { signature, value } => lower_reify(context, signature, value, span)?,
+        HIRExprKind::Reify { signature, value } => {
+            let signature = context.with_stage(true, |this| lower_expr(this, signature))?;
+            let value = context.with_stage(true, |this| lower_expr(this, value))?;
+            context.push(HMIRExprKind::Reify { signature, value }, span)
+        }
         HIRExprKind::Intrinsic { path, args } => lower_intrinsic(context, path, args, span)?,
         HIRExprKind::NamedArgument { .. } => {
             return log_hir_error(

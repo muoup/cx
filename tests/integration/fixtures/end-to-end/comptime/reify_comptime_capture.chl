@@ -1,0 +1,100 @@
+/* CHL-STDOUT: generic 17 20 */
+/* CHL-STDOUT-NEXT: hole 13 21 30 9 */
+/* CHL-STDOUT-NEXT: ref 15 */
+/* CHL-STDOUT-NEXT: comptime 44 12 */
+/* CHL-STDOUT-NEXT: nodrop 77 */
+
+#include <stdio.h>
+
+comptime ^int scaled(^int value) => emit value * 3;
+
+int invoke_unary(fn* op(int) -> int, int x) {
+    return op(x);
+}
+
+struct ops {
+    fn* apply(int) -> int;
+};
+
+struct token : @nodrop {
+    int value;
+};
+
+int consume_token(token t) {
+    int v = t.value;
+    @leak(t);
+    return v;
+}
+
+int run_erased(
+    comptime type T = _,
+    comptime int bonus,
+    comptime fn callback(^T) -> ^T,
+    T input,
+) {
+    fn* thunk(void*) -> int = @reify(fn(void*) -> int, |auto raw| => .{
+        T value = *(T*) raw;
+        T out = callback(emit value);
+        return (int) out + bonus;
+    });
+    return thunk(&input);
+}
+
+auto make_typed_fn(comptime type T, comptime int factor) -> fn*(T) -> T {
+    return @reify(fn(T) -> T, |auto x| => x * factor);
+}
+
+comptime auto make_adder(comptime int delta) -> fn*(int) -> int
+    => @reify(fn(int) -> int, |auto x| => x + delta);
+
+struct comptime_vtable : @comptime {
+    fn* op(int) -> int;
+};
+
+comptime comptime_vtable make_vtable(comptime int mult) => {
+    .op = @reify(_, |auto x| => x * mult),
+};
+
+comptime comptime_vtable global_vt = make_vtable(4);
+
+void run_hole_tests(comptime int bias) {
+    fn* add_bias(int) -> int = @reify(_, |auto x| => x + bias);
+    ops table = { .apply = @reify(_, |auto x| => x + bias * 2) };
+    int direct = invoke_unary(@reify(_, |auto x| => x * bias), 10);
+    auto synthesized = @reify(_, |^int x| => x + bias * 2);
+    auto nullary = @reify(_, emit bias);
+    printf(
+        "hole %d %d %d %d\n",
+        add_bias(10),
+        table.apply(15),
+        direct,
+        synthesized(bias) + nullary() - bias,
+    );
+}
+
+void run_ref_tests(comptime int step) {
+    fn* bump(int&) -> void = @reify(fn(int&) -> void, |auto x| => .{ x += step; });
+    auto bump_synth = @reify(_, |^int& x| => .{ x += step * 2; });
+    int value = 0;
+    bump(value);
+    bump_synth(value);
+    printf("ref %d\n", value);
+}
+
+int main() {
+    int erased = run_erased(2, |auto x| => x + 10, 5);
+    auto typed = make_typed_fn(int, 4);
+    printf("generic %d %d\n", erased, typed(5));
+
+    run_hole_tests(3);
+    run_ref_tests(5);
+
+    auto add40 = comptime make_adder(40);
+    fn* triple(int) -> int = @reify(fn(int) -> int, scaled);
+    printf("comptime %d %d\n", add40(4), global_vt.op(3) + triple(0));
+
+    fn* take_token(token) -> int = @reify(fn(token) -> int, |auto t| => consume_token(t));
+    token tok = { .value = 77 };
+    printf("nodrop %d\n", take_token(move tok));
+    return 0;
+}

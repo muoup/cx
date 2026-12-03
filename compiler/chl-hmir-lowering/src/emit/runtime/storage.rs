@@ -185,7 +185,10 @@ pub fn lift(
         HMIRValueKind::Register(register) => {
             MIRBindable::Register(context.runtime().register(*register))
         }
-        HMIRValueKind::Immediate(_) | HMIRValueKind::Application(_) | HMIRValueKind::Quote(_) => {
+        HMIRValueKind::Immediate(_)
+        | HMIRValueKind::Application(_)
+        | HMIRValueKind::Quote(_)
+        | HMIRValueKind::Staged(_) => {
             unreachable!("a lift reads out of local storage")
         }
     };

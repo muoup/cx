@@ -30,6 +30,7 @@ pub fn format_value(
             application(call, |value| format_value(env, value, expanded, type_name))
         }
         HMIRValueKind::Quote(code) => quote(code),
+        HMIRValueKind::Staged(inner) => format!("emit {}", format_value(env, inner, expanded, type_name)),
         HMIRValueKind::Reference(address) => offset(address.base().to_string(), address.offset()),
         HMIRValueKind::Register(register) => register.to_string(),
     }
@@ -132,6 +133,13 @@ fn immediate(
                 .and_then(|field| field.name())
                 .map_or_else(|| variant.to_string(), ToString::to_string);
             format!("{}::{name}", type_name(*ty))
+        }
+        HMIRImmValue::Reify { ty, code } => {
+            format!(
+                "@reify({}, {})",
+                type_name(*ty),
+                format_immediate(env, code, expanded, type_name)
+            )
         }
         HMIRImmValue::Type(ty) => type_name(*ty),
         HMIRImmValue::Opaque => format!("<unknown {}>", type_name(ty)),

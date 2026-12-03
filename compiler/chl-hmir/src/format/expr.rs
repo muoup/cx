@@ -46,6 +46,11 @@ impl Emitter<'_> {
                 let args = args.iter().map(|arg| self.atom(*arg)).collect::<Vec<_>>();
                 format!("splice({quote})({})", args.join(", "))
             }
+            HMIRExprKind::Reify { signature, value } => {
+                let signature = self.atom(*signature);
+                let value = self.atom(*value);
+                format!("reify({signature}, {value})")
+            }
             HMIRExprKind::Piped(value) => format!("piped({})", self.atom(*value)),
 
             HMIRExprKind::Intrinsic(intrinsic) => {

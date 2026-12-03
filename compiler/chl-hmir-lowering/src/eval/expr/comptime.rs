@@ -171,7 +171,9 @@ pub(crate) fn converge(
                 .with_escape(allows_escape)
                 .with_origin(origin));
         }
-        kind @ (HMIRValueKind::Immediate(_) | HMIRValueKind::Quote(_)) => {
+        kind @ (HMIRValueKind::Immediate(_)
+        | HMIRValueKind::Quote(_)
+        | HMIRValueKind::Staged(_)) => {
             return Ok(HMIRValue::new(ty, kind)
                 .with_escape(allows_escape)
                 .with_origin(origin));

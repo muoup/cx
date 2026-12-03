@@ -50,6 +50,9 @@ impl BodyPrinter<'_> {
                 let args = args.iter().map(|arg| self.inline(*arg)).collect::<Vec<_>>();
                 format!("splice({})({})", self.inline(*quote), args.join(", "))
             }
+            HMIRExprKind::Reify { signature, value } => {
+                format!("reify({}, {})", self.inline(*signature), self.inline(*value))
+            }
             HMIRExprKind::Call {
                 callee,
                 args,

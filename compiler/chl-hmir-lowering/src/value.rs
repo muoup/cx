@@ -195,6 +195,7 @@ pub enum HMIRValueKind {
 
     Application(HMIRApplication<HMIRValue>),
     Quote(QuoteRef<HMIRValue>),
+    Staged(Box<HMIRValue>),
 
     /// An address into storage local to the function evaluating it, whether runtime or comptime; it is never
     /// well-formed outside of that function, so a comptime value holding one cannot converge

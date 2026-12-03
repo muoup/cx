@@ -2,19 +2,30 @@
 #include <stdlib.h>
 
 import std::{
-    memory, optional,
-    memory::allocation,
+    optional, math,
+    memory, memory::{allocation, allocator, allocator::heap},
 } as std;
 
 import std::platform::posix::error as std::posix;
 import std::platform::posix as std::posix::raw;
 
+comptime usize thread::necessary_alignment(comptime type call_arg, comptime type return_arg)
+    => std::max(@type.align_of(return_arg), @type.align_of(call_arg));
+
+comptime type thread::allocator(comptime type call_arg, comptime type return_arg)
+    => std::allocator(thread::necessary_alignment(call_arg, return_arg));
+
+comptime auto thread::default_allocator(comptime type call_arg, comptime type return_arg)
+    -> @type(thread::allocator(call_arg, return_arg))
+    => std::heap_allocator(thread::necessary_alignment(call_arg, return_arg));
+
 public:
 
 comptime type thread(
-    comptime std::allocator A = std::heap_allocator,
     comptime type call_arg,
     comptime type return_arg,
+    comptime thread::allocator(call_arg, return_arg) A 
+        = thread::default_allocator(call_arg, return_arg),
 ) => struct : @nodrop {
     pthread_t posix_thread;
 };
@@ -23,28 +34,30 @@ comptime type thread_return(comptime A, comptime T)
     => struct : @nodrop { T value; };
 
 auto thread::spawn(
-    comptime std::allocator A = std::heap_allocator,
     comptime type return_arg = _,
+    comptime thread::allocator(void, return_arg) A = thread::default_allocator(return_arg, void),
     comptime fn callback() -> ^return_arg,
 ) -> std::opt(thread(void, return_arg, .A = A)) {
     return thread::spawn_with(
         .A = A,
-        |^void value| => callback,
+        |^void value| => callback(),
         ()
     );
 }
 
 auto thread::spawn_with(
-    comptime std::allocator A = std::heap_allocator,
     comptime type call_arg = _, 
     comptime type return_arg = _, 
+    comptime thread::allocator(call_arg, return_arg) A = thread::default_allocator(call_arg, return_arg),
     comptime fn callback(^call_arg) -> ^return_arg,
     call_arg arg,
 ) -> std::opt(thread(call_arg, return_arg, .A = A))
     where pre: (!@type.is_unsafe_move(return_arg) && !@type.is_unsafe_move(call_arg))
 {
-    void* leaked = std::allocate(A, move arg) |> std::allocation::leak();
-    thread self = { 0 };
+    void* leaked = std::allocate(A, sizeof(arg)) |> std::allocation::leak();
+    std::move_into((call_arg*) leaked, move arg);
+    
+    thread(call_arg, return_arg, .A = A) self = { 0 };
     
     std::posix::raw::posix_status thread_fd = 
         (std::posix::raw::posix_status) pthread_create(&self.posix_thread, NULL, @reify(fn(void*) -> void*, |auto pointer| => .{
@@ -52,10 +65,11 @@ auto thread::spawn_with(
             std::force_initialize(emit var, emit (call_arg*) pointer);
             
             auto produced = callback(emit var);
-
-            std::allocation::from_raw(pointer, sizeof(call_arg)) |> std::deallocate();
-            void* return_leaked = std::allocate(A, produced) |> std::allocation::leak();
-
+            std::allocation::from_raw(A, pointer, sizeof(call_arg)) |> std::deallocate();
+ 
+            void* return_leaked = std::allocate(A, sizeof(return_arg)) |> std::allocation::leak();
+            std::move_into((return_arg*) return_leaked, produced);
+            
             return return_leaked;
         }), leaked);
 
@@ -64,7 +78,7 @@ auto thread::spawn_with(
         return _::none();
     }
 
-    return _::some(self);
+    return _::some(move self);
 }
 
 std::opt(ret_arg) thread::join(thread(_: call_arg, _: ret_arg, .A = _: A) self) {

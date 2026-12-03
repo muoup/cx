@@ -185,6 +185,9 @@ pub(crate) fn eval_expected(
         HMIRExprKind::Splice { quote, args } => {
             staged::eval_splice(context, body, span, *quote, args)
         }
+        HMIRExprKind::Reify { signature, value } => {
+            staged::eval_reify(context, body, span, *signature, *value)
+        }
         HMIRExprKind::Intrinsic(op) => expr::intrinsic::eval_intrinsic(context, body, span, op),
     }?;
 

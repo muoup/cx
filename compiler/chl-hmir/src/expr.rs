@@ -57,6 +57,10 @@ pub enum HMIRExprKind {
         quote: HMIRExprID,
         args: Vec<HMIRExprID>,
     },
+    Reify {
+        signature: HMIRExprID,
+        value: HMIRExprID,
+    },
 
     Intrinsic(HMIRExprIntrinsic),
     Op(HMIROp),

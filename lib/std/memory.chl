@@ -14,8 +14,12 @@ where
     memcpy(&val2, &buffer, sizeof(T));
 }
 
-comptime ^void force_initialize(type T = _, ^T& val, ^T* data)
-    => emit .{ 
-        auto dummy = @adopt(*(T*) data);
-        val = move dummy;
-    };
+comptime ^void force_initialize(type T = _, ^T& val, ^T* data) => emit .{ 
+    auto dummy = @adopt(*(T*) data);
+    val = move dummy;
+};
+
+void move_into(comptime type T = _, T* storage, T data) {
+    memcpy(storage, &data, sizeof(T));
+    @leak(data);
+}

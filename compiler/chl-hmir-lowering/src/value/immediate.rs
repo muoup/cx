@@ -108,6 +108,10 @@ pub enum HMIRImmValue {
         ty: HMIRTypeID,
         variant: usize,
     },
+    Reify {
+        ty: HMIRTypeID,
+        code: Box<HMIRImmediate>,
+    },
 
     Type(HMIRTypeID),
 

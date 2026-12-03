@@ -1,10 +1,12 @@
 mod captures;
 mod escape;
 mod quote;
+mod reify;
 
 pub(crate) use captures::references;
 pub(crate) use escape::{materialize, record as record_escape};
 pub(crate) use quote::{closure, declared, eval_quote, synthesize};
+pub(crate) use reify::{eval_reify, function as reify_function};
 
 use chl_hmir::{
     HMIRBodyContext, HMIRContract, HMIRFnSignature, HMIRFunctionStage,
@@ -13,9 +15,11 @@ use chl_hmir::{
     unit::function::HMIRFnParam,
 };
 use chl_log::catalogue::{mir, typecheck};
+use chl_mir::expr::instruction::MIRInvalidationKind;
 use chl_tokens::TokenRange;
 
 use crate::{
+    emit,
     env::{HMIREnvironment, function::LocalLoweringContext},
     eval::{
         EvalResult, coerce, comptime,
@@ -339,6 +343,24 @@ fn expand(
                     &mir::COMPTIME_UNAVAILABLE,
                     "this staged value".into(),
                 ).into());
+            }
+            HMIRValueKind::Staged(inner) => {
+                let inner = inner.as_ref().clone();
+                let value = if !context.env().is_reference(result)
+                    && (context.env().is_nodrop(result) || context.env().is_nocopy(result))
+                    && let Some(place) = value::as_place(&inner)
+                {
+                    let moved = emit::storage::lift(context, &inner, span)?;
+                    emit::storage::invalidate(context, place, MIRInvalidationKind::Move, span)?;
+                    moved
+                } else {
+                    inner
+                };
+                return Ok(Evaluation::Ready(if context.env().is_void(result) {
+                    value::unit(context.env())
+                } else {
+                    coerce::implicit::standard(context, value, result, span)?
+                }));
             }
             HMIRValueKind::Immediate(_) => return Ok(Evaluation::Ready(code.with_ty(result))),
             _ => {
