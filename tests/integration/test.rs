@@ -66,6 +66,20 @@ fn expect_failure(input: &Path, expected_stage: FailureStage) {
             expected_stage, actual_stage, failure.rendered
         );
     }
+
+    let source = std::fs::read_to_string(input).expect("read failing fixture");
+    for expected in source.lines().filter_map(|line| {
+        line.trim()
+            .strip_prefix("/* CHL-ERROR: ")?
+            .strip_suffix(" */")
+    }) {
+        assert!(
+            failure.rendered.contains(expected),
+            "Expected diagnostic to contain {expected:?} for {}:\n{}",
+            input.display(),
+            failure.rendered,
+        );
+    }
 }
 
 fn classify_failure_stage(failure: &CompilationFailure) -> Option<FailureStage> {

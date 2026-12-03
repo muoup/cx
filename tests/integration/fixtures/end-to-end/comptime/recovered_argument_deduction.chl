@@ -1,0 +1,34 @@
+/* CHL-STDOUT: 12 12 9 */
+#include <stdio.h>
+
+comptime type shape(type T) = struct : @comptime { int marker; };
+comptime type frame(shape(_: T) shape) => struct : @comptime { int extra; };
+comptime type packet(type F, F metadata) => struct { int value; };
+comptime type tagged_shape(type T, int tag) => struct : @comptime { int marker; };
+
+auto unpack(
+    comptime shape(_: T) shape = _,
+    comptime frame(shape) metadata = _,
+    packet(_, metadata)& self,
+) -> @type(T) => (@type(T)) (self.value + shape.marker + metadata.extra);
+
+int tagged_marker(
+    comptime type T = _,
+    T witness,
+    comptime int tag,
+    comptime tagged_shape(T, tag) shape = _,
+    packet(_, shape)& self,
+) => shape.marker;
+
+comptime shape(long) long_shape = { .marker = 3 };
+comptime frame(long_shape) metadata = { .extra = 4 };
+comptime tagged_shape(int, 7) tagged = { .marker = 9 };
+
+int main() {
+    packet(frame(long_shape), metadata) value = { .value = 5 };
+    packet(tagged_shape(int, 7), tagged) other = { .value = 0 };
+
+    printf("%ld %ld %d\n", unpack(value), unpack(value, .metadata = metadata),
+           tagged_marker(0, 7, other));
+    return 0;
+}

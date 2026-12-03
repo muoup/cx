@@ -1,0 +1,11 @@
+/* CHL-ERROR: error[T0023]: cannot deduce comptime argument 'T' */
+/* CHL-ERROR: could not deduce type 'shape(_: T)' from type 'int' (recovered for comptime argument 'metadata') */
+comptime type shape(type T) => struct : @comptime { int marker; };
+comptime type packet(type S, S metadata) => struct { int value; };
+
+int read(comptime shape(_: T) metadata = _, packet(_, metadata)& self) => self.value;
+
+int main() {
+    packet(int, 7) value = { .value = 5 };
+    return read(value);
+}

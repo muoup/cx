@@ -99,6 +99,17 @@ impl<'a> Frame<'a> {
         Ok(ty)
     }
 
+    pub(crate) fn parameter_ready(&self, index: usize) -> bool {
+        if self.types[index].is_some() {
+            return true;
+        }
+        let ty = *self.function.signature().params()[index].ty();
+        let references = staged::references(self.function.body(), ty);
+        references.iter().all(|&local| {
+            !self.function.params().contains(&local) || self.state.scopes().local(local).is_some()
+        })
+    }
+
     // 'value' as the argument of the parameter 'index'
     pub(crate) fn argument(
         &mut self,
@@ -305,11 +316,27 @@ pub(crate) fn call(
 
     let prototype = function.prototype();
     let default = |index: usize| prototype.params()[index].default().filter(|_| !partial);
+    for (index, arg) in args.iter().enumerate().take(params.len()) {
+        if applied.get(index).is_some_and(Option::is_some)
+            || !function.signature().is_comptime_param(index)
+        {
+            continue;
+        }
+        let given = arg
+            .map(|arg| body.expr(arg))
+            .or_else(|| default(index).map(|expr| prototype.defaults().expr(expr)));
+        if given.is_some_and(|expr| matches!(expr.kind(), HMIRExprKind::Hole(_))) {
+            deduction.defer(index, Pending::Value);
+        }
+    }
     let mut values = vec![None; params.len()];
     let mut defaults = defaults.unwrap_or_default();
     let mut deferred = Vec::new();
     let defer_to_expected = !partial && deduce::generates_type(function);
     for index in 0..params.len() {
+        if deduction.has_slot(index) {
+            continue;
+        }
         let arg = args[index];
         let has_applied = applied.get(index).is_some_and(Option::is_some);
         let omitted = default(index).filter(|_| arg.is_none() && !has_applied);
@@ -319,21 +346,8 @@ pub(crate) fn call(
                 if !defer_to_expected {
                     return Err(deduce::undeduced(&deduction, context, hole, span).into());
                 }
-                if has_applied {
+                if has_applied || arg.is_some() || omitted.is_some() {
                     deferred.push(index);
-                } else if arg.is_some() || omitted.is_some() {
-                    let is_hole = match (arg, omitted) {
-                        (Some(arg), _) => matches!(body.expr(arg).kind(), HMIRExprKind::Hole(_)),
-                        (None, Some(omitted)) => {
-                            matches!(prototype.defaults().expr(omitted).kind(), HMIRExprKind::Hole(_))
-                        }
-                        (None, None) => false,
-                    };
-                    if prototype.params()[index].inferred() || is_hole {
-                        deduction.defer(index, Pending::Value);
-                    } else {
-                        deferred.push(index);
-                    }
                 }
                 continue;
             }
@@ -345,10 +359,6 @@ pub(crate) fn call(
         if arg.is_none() && omitted.is_none() {
             continue;
         }
-        if prototype.params()[index].inferred() {
-            deduction.defer(index, Pending::Value);
-            continue;
-        }
         let arg_span = arg.map_or(span, |arg| body.expr(arg).span());
         let ty = frame.parameter(context, index, span)?;
         let given = match arg {
@@ -357,13 +367,6 @@ pub(crate) fn call(
         };
         if omitted.is_some() && !matches!(given.kind(), HMIRExprKind::Hole(_)) {
             defaults.push(index);
-        }
-        if matches!(given.kind(), HMIRExprKind::Hole(_))
-            && function.signature().is_comptime_param(index)
-            && !matches!(context.env().resolve_kind(ty), HMIRTypeKind::Type)
-        {
-            deduction.defer(index, Pending::Value);
-            continue;
         }
         let evaluation = match arg {
             Some(arg) if staged::is_code(context, ty) => staged::argument(context, body, arg, ty),
@@ -403,6 +406,16 @@ pub(crate) fn call(
         values[index] = Some(frame.argument(context, index, value, arg_span)?);
     }
 
+    if deduction.first_open().is_some() {
+        deduce::bind(
+            &mut deduction,
+            context,
+            Some(&mut frame),
+            body,
+            &mut values,
+            span,
+        )?;
+    }
     let Some(index) = deduction.first_open() else {
         return finish(context, frame, values, &defaults, span);
     };

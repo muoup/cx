@@ -3,7 +3,7 @@ mod matching;
 
 pub(crate) use inference::{infer, infer_from_types};
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, mem};
 
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRFunction,
@@ -44,6 +44,12 @@ struct Input {
 struct Slot {
     pending: Option<Pending>,
     evidence: Option<HMIRValue>,
+    candidates: Vec<Candidate>,
+}
+
+struct Candidate {
+    value: HMIRValue,
+    span: TokenRange,
 }
 
 pub(crate) enum Pending {
@@ -68,8 +74,13 @@ impl<'a> Deduction<'a> {
             Slot {
                 pending: Some(pending),
                 evidence: None,
+                candidates: Vec::new(),
             },
         );
+    }
+
+    pub(crate) fn has_slot(&self, index: usize) -> bool {
+        self.slots.contains_key(&index)
     }
 
     fn is_open(&self, index: usize) -> bool {
@@ -110,7 +121,7 @@ pub(crate) fn blocking(
     })
 }
 
-fn bind(
+pub(crate) fn bind(
     deduction: &mut Deduction,
     context: &mut LocalLoweringContext,
     mut frame: Option<&mut Frame>,
@@ -119,6 +130,18 @@ fn bind(
     span: &TokenRange,
 ) -> EvalResult<()> {
     for (&index, slot) in &mut deduction.slots {
+        if let Some(frame) = frame.as_deref_mut()
+            && !slot.candidates.is_empty()
+        {
+            if !frame.parameter_ready(index) {
+                continue;
+            }
+            let function = deduction.function;
+            for candidate in mem::take(&mut slot.candidates) {
+                let value = normalize(context, frame, index, candidate.value, &candidate.span)?;
+                compare(context, function, slot, index, value, &candidate.span)?;
+            }
+        }
         let Some(evidence) = &slot.evidence else {
             continue;
         };
@@ -154,23 +177,56 @@ fn record(
     actual: HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    let Some(slot) = deduction.slots.get_mut(&index) else {
+    if !deduction.has_slot(index) {
         return Ok(());
-    };
+    }
+    let function = deduction.function;
     let actual = match value::as_type(&actual) {
         Some(ty) if context.env().is_unreachable(ty) => {
             return Ok(());
         }
         Some(_) => actual,
-        None if deduction.function.prototype().params()[index].inferred() => actual,
-        None => {
-            let ty = frame.parameter(context, index, span)?;
-            frame.enter(context, span, |child| {
-                let actual = coerce::implicit::standard(child, actual, ty, span)?;
-                comptime::converge(child, actual, span)
-            })?
+        None if function.prototype().params()[index].inferred() => actual,
+        None if !frame.parameter_ready(index) => {
+            if blocking(deduction, &[], index, None).is_some() {
+                let form = Form::new(function.body(), *function.signature().params()[index].ty());
+                matching::unify(deduction, context, frame, form, actual.ty(), span)?;
+            }
+            let slot = deduction.slots.get_mut(&index).unwrap();
+            slot.candidates.push(Candidate {
+                value: actual,
+                span: span.clone(),
+            });
+            return Ok(());
         }
+        None => normalize(context, frame, index, actual, span)?,
     };
+    let slot = deduction.slots.get_mut(&index).unwrap();
+    compare(context, function, slot, index, actual, span)
+}
+
+fn normalize(
+    context: &mut LocalLoweringContext,
+    frame: &mut Frame,
+    index: usize,
+    actual: HMIRValue,
+    span: &TokenRange,
+) -> CHLResult<HMIRValue> {
+    let ty = frame.parameter(context, index, span)?;
+    frame.enter(context, span, |child| {
+        let actual = coerce::implicit::standard(child, actual, ty, span)?;
+        comptime::converge(child, actual, span)
+    })
+}
+
+fn compare(
+    context: &LocalLoweringContext,
+    function: &HMIRFunction,
+    slot: &mut Slot,
+    index: usize,
+    actual: HMIRValue,
+    span: &TokenRange,
+) -> CHLResult<()> {
     let Some(first) = &slot.evidence else {
         slot.evidence = Some(actual);
         return Ok(());
@@ -190,7 +246,7 @@ fn record(
         span,
         &typecheck::CONFLICTING_DEDUCTIONS,
         (
-            parameter(deduction.function, index),
+            parameter(function, index),
             describe(first),
             describe(&actual),
         ),
@@ -209,9 +265,17 @@ fn parameter(function: &HMIRFunction, index: usize) -> String {
 pub(crate) fn undeduced(
     deduction: &Deduction,
     context: &LocalLoweringContext,
-    index: usize,
+    mut index: usize,
     span: &TokenRange,
 ) -> CHLError {
+    while deduction
+        .slots
+        .get(&index)
+        .is_some_and(|slot| !slot.candidates.is_empty())
+        && let Some(blocker) = blocking(deduction, &[], index, None)
+    {
+        index = blocker;
+    }
     let subject = format!(
         "comptime argument '{}' of '{}'",
         parameter(deduction.function, index),
@@ -219,17 +283,28 @@ pub(crate) fn undeduced(
     );
     let mut error = hmir_error(span, &typecheck::TEMPLATE_DEDUCTION, subject);
     let function = deduction.function;
-    for (&argument, input) in &deduction.inputs {
+    let inputs = deduction
+        .inputs
+        .iter()
+        .map(|(&index, input)| (index, input.ty, &input.span, false));
+    let recovered = deduction.slots.iter().flat_map(|(&index, slot)| {
+        slot.candidates
+            .iter()
+            .map(move |candidate| (index, candidate.value.ty(), &candidate.span, true))
+    });
+    for (argument, actual, source, recovered) in inputs.chain(recovered) {
         let form = *function.signature().params()[argument].ty();
         if staged::references(function.body(), form).contains(&function.params()[index]) {
             let pattern = function.body().expr(form).span();
             let fallback = || format!("the type of argument '{}'", parameter(function, argument));
             let pattern = pattern_text(pattern).unwrap_or_else(fallback);
-            let actual = types::name(context.env(), input.ty);
-            error = error.with_note(
-                format!("could not deduce type '{pattern}' from type '{actual}'"),
-                Some(&input.span),
-            );
+            let actual = types::name(context.env(), actual);
+            let mut note = format!("could not deduce type '{pattern}' from type '{actual}'");
+            if recovered {
+                let argument = parameter(function, argument);
+                note.push_str(&format!(" (recovered for comptime argument '{argument}')"));
+            }
+            error = error.with_note(note, Some(source));
         }
     }
     error
@@ -311,6 +386,7 @@ pub(crate) fn generated(
                         && let Some(slot) = deduction.slots.get_mut(&index)
                     {
                         slot.evidence = Some(bound);
+                        slot.candidates.clear();
                     }
                 }
                 None

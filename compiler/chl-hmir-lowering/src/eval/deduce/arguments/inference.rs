@@ -37,12 +37,16 @@ pub(crate) fn infer_from_types(
         let form = Form::new(body, *params[index].ty());
         unify(deduction, context, frame, form, ty, span)?;
     }
-    if deduction.slots.values().any(|slot| slot.evidence.is_none()) {
+    if deduction
+        .slots
+        .values()
+        .any(|slot| slot.evidence.is_none() && slot.candidates.is_empty())
+    {
         return Ok(None);
     }
     let mut values = vec![None; params.len()];
     flow::boundary(bind(deduction, context, Some(frame), body, &mut values, span))?;
-    Ok(Some(values))
+    Ok(deduction.first_open().is_none().then_some(values))
 }
 
 pub(crate) fn infer(
