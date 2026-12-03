@@ -102,6 +102,7 @@ fn eval_copy(
     operand: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let value = (eval(context, body, operand))?.ready()?;
+    let value = coerce::collapse(context, value, span)?;
     let ty = qualify::value(context, value.ty(), span);
     if context.env().is_nocopy(ty) || context.env().is_nodrop(ty) {
         return Err(

@@ -111,7 +111,6 @@ pub(crate) fn bind(
         return Err(hmir_error(span, &typecheck::BINDING_BEHIND_REFERENCE, name));
     }
     let (value, binding_ty) = match reference {
-        Some(_) if context.env().is_reference(ty) => (coerce::implicit::standard(context, source, ty, span)?, ty),
         Some(constant) => {
             let target = match constant {
                 true => types::qualify::specify(context, ty, HMIRTypeSemantics { constant: true, ..Default::default() }, span),

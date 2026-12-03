@@ -327,9 +327,15 @@ fn global_type(
     }
     let inferred = match known {
         Some(_) => eval::eval_comptime(context, global.body(), initializer, known)?.ty(),
-        None => flow::top(flow::boundary(crate::eval::deduce::typed(context, span, true, |child| {
-            eval::eval(child, global.body(), initializer)
-        }))?.description())?,
+        None => {
+            let ty = flow::top(
+                flow::boundary(crate::eval::deduce::typed(context, span, false, |child| {
+                    eval::eval(child, global.body(), initializer)
+                }))?
+                .description(),
+            )?;
+            types::qualify::value(context, ty, span)
+        }
     };
     flow::boundary(declared.complete(context, global.body(), Some(inferred)))
 }

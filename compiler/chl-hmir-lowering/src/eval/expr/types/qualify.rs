@@ -19,8 +19,17 @@ pub fn unqualified(
 }
 
 // The type a value of 'ty' reads as: its referent without qualifiers
-pub fn value(context: &mut LocalLoweringContext, ty: HMIRTypeID, span: &TokenRange) -> HMIRTypeID {
-    let ty = context.env().referent(ty);
+pub fn value(
+    context: &mut LocalLoweringContext,
+    mut ty: HMIRTypeID,
+    span: &TokenRange,
+) -> HMIRTypeID {
+    let env = context.env();
+    while env.strong_identifier(ty).is_none()
+        && let Some(inner) = env.reference_inner(ty)
+    {
+        ty = inner;
+    }
     unqualified(context, ty, span)
 }
 

@@ -172,26 +172,20 @@ pub(crate) fn eval_let(
     let value = eval_expected(context, body, initializer, expected)?;
     let value = deduce::complete(context, body, value, expected, &span)?;
     let span = span.clone();
-    let as_is = matches!(body.expr(local.ty()).kind(), HMIRExprKind::Hole(_));
+    let inferred_whole = matches!(body.expr(local.ty()).kind(), HMIRExprKind::Hole(_));
     value.and_then(context, body, move |context, body, value| {
         let value = match declared.known() {
             Some(ty) => coerce::implicit::standard(context, value, *ty, &span)?,
             None => value,
         };
-        let value = match as_is {
-            true => coerce::collapse(context, value, &span)?,
-            false => value,
-        };
-        let inferred = match as_is {
-            true => value.ty(),
-            false => types::qualify::value(context, value.ty(), &span),
-        };
+        let value = coerce::collapse(context, value, &span)?;
+        let inferred = types::qualify::value(context, value.ty(), &span);
         declared
             .try_complete(context, body, Some(inferred))?
             .and_then(context, body, move |context, body, ty| {
                 let value = coerce::implicit::standard(context, value, ty, &span)?;
                 if context.env().is_function(ty)
-                    && ((as_is && value.is_application())
+                    && ((inferred_whole && value.is_application())
                         || (is_runtime && !types::runtime_function(context.env(), ty)))
                 {
                     emit::storage::bind_local(context, local_id, value);
@@ -215,8 +209,19 @@ fn is_auto_reference(body: &HMIRBodyContext, declared: HMIRExprID) -> bool {
     let HMIRExprKind::Type(ty) = body.expr(declared).kind() else {
         return false;
     };
-    matches!(ty.kind(), HMIRExprTypeKind::ReferenceTo { inner, .. }
-        if matches!(body.expr(*inner).kind(), HMIRExprKind::Hole(_)))
+    let HMIRExprTypeKind::ReferenceTo { mut inner, .. } = *ty.kind() else {
+        return false;
+    };
+    loop {
+        match body.expr(inner).kind() {
+            HMIRExprKind::Hole(_) => return true,
+            HMIRExprKind::Type(ty) => match ty.kind() {
+                HMIRExprTypeKind::Nominal { inner: next, .. } => inner = *next,
+                _ => return false,
+            },
+            _ => return false,
+        }
+    }
 }
 
 fn declare(
@@ -228,12 +233,7 @@ fn declare(
 ) -> CHLResult<HMIRValue> {
     let local = body.local(local_id);
     types::require_nonreference(context.env(), ty, "a local variable declaration", span).map_err(
-        |error| {
-            error.with_note(
-                "use '&' to store a pointer to the referent or '@copy' to copy a copyable value",
-                None,
-            )
-        },
+        |error| error.with_note("use '&' to store a pointer to the referent", None),
     )?;
     if context.is_runtime() && context.env().is_function(ty) {
         let requirement = (
