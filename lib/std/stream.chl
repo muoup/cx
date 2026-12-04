@@ -2,6 +2,13 @@ import std::{optional, collections::span} as std;
 
 public:
 
+comptime type stream::push(type T) = fn(fn(^T) -> ^bool) -> ^bool;
+comptime type stream::pull(type T, type U) = @strong struct : @comptime {
+    ^T initial;
+    fn next(^S&) -> ^std::opt(U);
+    fn close(^S) -> ^void;
+};
+
 comptime type stream(type T) = fn(fn(^T) -> ^void) -> ^void;
 comptime type escaping_stream(type T) => fn(fn(^std::opt(T)) -> ^void) -> ^void;
 comptime type stream_terminator(type T) => ^T;
