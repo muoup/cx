@@ -1,0 +1,11 @@
+/* CHL-ERROR: error[T0017]: a global of type 'Owned' cannot be used in a declaration without an initializer */
+
+struct Owned : @nocopy {
+    int value;
+};
+
+Owned global_owned;
+
+int main() {
+    return global_owned.value;
+}

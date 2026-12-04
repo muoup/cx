@@ -26,10 +26,22 @@ bool opt::is_none(comptime type T = _, opt(T)& this) {
     return this is none();
 }
 
-comptime ^opt(U) opt::map(comptime type T = _, comptime type U = _, ^opt(T) this, fn func(^T) -> ^U)
+comptime ^opt(U) opt::map(comptime type U = _, ^opt(_: T) this, fn func(^T) -> ^U)
     => emit match (this) {
         some(auto value) => _::some(func(emit move value)),
         none() => _::none(),
+    };
+
+void opt::drop_with(opt(_: T) this, comptime fn destructor(^T) -> ^void)
+    => match (move this) {
+        some(auto value) => destructor(emit move value),
+        none() => (),
+    };
+
+auto opt::as_ptr(opt(_: T)& this) -> opt(T ref*)
+    => match (this) {
+        some(auto& val) => _::some(&val),
+        none() => _::none()
     };
 
 //comptime ^opt(U) opt::and_then(comptime type T = _, comptime type U = _, ^opt(T) this, fn func(^T) -> opt(^U))

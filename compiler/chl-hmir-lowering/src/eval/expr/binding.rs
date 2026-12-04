@@ -145,9 +145,9 @@ pub(crate) fn eval_let(
         _ => None,
     };
     let initialized = storage.is_some()
-        && declared.known().is_some_and(|ty| {
-            !context.env().is_nocopy(*ty) && !types::contains_nonnull_pointer(context.env(), *ty, false)
-        });
+        && declared
+            .known()
+            .is_some_and(|ty| live_on_declaration(context.env(), *ty));
     if initialized && let Some(storage) = &storage {
         storage::initialize(context, storage, None, span)?;
     }
@@ -158,10 +158,7 @@ pub(crate) fn eval_let(
             Some(storage) => storage,
             None => declare(context, body, local_id, ty, span)?,
         };
-        if !initialized
-            && !context.env().is_nocopy(ty)
-            && !types::contains_nonnull_pointer(context.env(), ty, false)
-        {
+        if !initialized && live_on_declaration(context.env(), ty) {
             storage::initialize(context, &storage, None, span)?;
         }
         return Ok(Evaluation::Ready(value::unit(context.env())));
@@ -203,6 +200,11 @@ pub(crate) fn eval_let(
                 Ok(Evaluation::Ready(value::unit(context.env())))
             })
     })
+}
+
+fn live_on_declaration(env: &crate::env::HMIREnvironment, ty: HMIRTypeID) -> bool {
+    !types::owned_semantics(env, ty).move_semantics.is_nocopy()
+        && !types::contains_nonnull_pointer(env, ty)
 }
 
 fn is_auto_reference(body: &HMIRBodyContext, declared: HMIRExprID) -> bool {

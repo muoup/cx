@@ -484,7 +484,7 @@ pub(crate) fn require_global_zero(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    if types::contains_nonnull_pointer(env, ty, true) {
+    if !types::is_zero_initializable(env, ty) {
         let kind = (
             format!("a global of type '{}'", types::name(env, ty)),
             "a declaration without an initializer".into(),

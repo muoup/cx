@@ -1,0 +1,12 @@
+/* CHL-ERROR: error[T0011]: field 'count' of 'Owned' requires an explicit initializer */
+/* CHL-ERROR: note: 'Owned' cannot zero-initialize omitted fields */
+
+struct Owned : @nocopy {
+    int id;
+    int count;
+};
+
+int main() {
+    Owned owned = { .id = 1 };
+    return owned.id;
+}

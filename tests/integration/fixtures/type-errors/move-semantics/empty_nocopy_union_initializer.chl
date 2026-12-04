@@ -1,0 +1,12 @@
+/* CHL-ERROR: error[T0011]: union 'Slot' requires an explicit initializer */
+/* CHL-ERROR: note: 'Slot' cannot be zero-initialized */
+
+union Slot : @nocopy {
+    int value;
+    long wide;
+};
+
+int main() {
+    Slot slot = {};
+    return slot.value;
+}

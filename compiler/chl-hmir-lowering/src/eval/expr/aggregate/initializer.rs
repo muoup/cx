@@ -55,27 +55,61 @@ pub(crate) fn initialize(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let env = context.env();
-    let omitted = match env.resolve_kind(ty) {
+    let error = match env.resolve_kind(ty) {
         HMIRTypeKind::Struct { fields: declared } => {
+            let require_all = env.is_nocopy(ty);
             declared.iter().enumerate().find_map(|(index, field)| {
-                let ty = *field.ty();
-                (types::contains_nonnull_pointer(env, ty, true)
-                    && !fields.iter().any(|(i, _)| *i == index))
-                .then_some(ty)
+                let field_ty = *field.ty();
+                if env.is_unbounded_array(field_ty) || fields.iter().any(|(i, _)| *i == index) {
+                    return None;
+                }
+                let zeroable = types::is_zero_initializable(env, field_ty);
+                if !require_all && zeroable {
+                    return None;
+                }
+                let owner = types::name(env, ty);
+                let subject = match field.name() {
+                    Some(name) => format!("field '{name}' of '{owner}'"),
+                    None => format!("field {index} of '{owner}'"),
+                };
+                let note = match zeroable {
+                    true => format!("'{owner}' cannot zero-initialize omitted fields"),
+                    false => format!(
+                        "type '{}' cannot be zero-initialized",
+                        types::name(env, field_ty)
+                    ),
+                };
+                Some((subject, note))
             })
         }
         HMIRTypeKind::Union { fields: declared } if fields.is_empty() => {
-            declared.first().map(|field| *field.ty())
+            let disallowed = declared.first().is_some_and(|field| {
+                env.is_nocopy(ty) || !types::is_zero_initializable(env, *field.ty())
+            });
+            disallowed.then(|| {
+                let owner = types::name(env, ty);
+                (
+                    format!("union '{owner}'"),
+                    format!("'{owner}' cannot be zero-initialized"),
+                )
+            })
         }
-        HMIRTypeKind::Array { element, length } if *length > fields.len() as u64 => Some(*element),
+        HMIRTypeKind::Array { element, length }
+            if *length > fields.len() as u64 && !types::is_zero_initializable(env, *element) =>
+        {
+            let element = types::name(env, *element);
+            Some((
+                format!("omitted element of type '{element}'"),
+                format!("type '{element}' cannot be zero-initialized"),
+            ))
+        }
         _ => None,
     };
-    if let Some(ty) = omitted.filter(|ty| types::contains_nonnull_pointer(env, *ty, true)) {
-        let kind = (
-            format!("an omitted field of type '{}'", types::name(env, ty)),
-            "an initializer list".into(),
+    if let Some((subject, note)) = error {
+        let requirement = (subject, "an explicit initializer".into(), None);
+        return Err(
+            hmir_error(span, &typecheck::TYPE_REQUIREMENT, requirement).with_note(note, None),
         );
-        return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, kind));
     }
     let init = AggregateIntrinsic::Init { ty, fields: fields.to_vec() };
     emit::intrinsics::aggregate(context, &init, ty, span)

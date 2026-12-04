@@ -25,6 +25,15 @@ span(const T) span::as_const(comptime type T = _, span(T) this) {
     return span::new(.T = const T, (const T*) this.data, this.length);
 }
 
+comptime stream(T) span::stream(type T = _, ^std::span(T) this)
+    => |fn sink(^T) -> ^void| => .{
+        auto spliced = this;
+    
+        for (usize i = 0; i < spliced.length; i++) {
+            sink(emit spliced.data[i]);
+        }
+    };
+
 std::opt(T ref*) span::get(comptime type T = _, span(T)& this, usize index) {
     if (index >= this.length) {
         return _::none();

@@ -54,6 +54,14 @@ std::vector(u8, .A = A) string::into_bytes(string(.A = _: A) this) {
     return move bytes;
 }
 
+auto string::const_substring(
+    const string(.A = _: A)& self,
+    usize offset, usize length
+) -> std::opt(std::span(const u8))
+    => self 
+        |> string::as_const_bytes()
+        |> std::span::subspan(offset, length);
+
 const str ref* string::as_str(const string(.A = _)& this) {
     return @unsafe((const str ref*) (const char*) this.alloc.data);
 }

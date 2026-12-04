@@ -168,7 +168,7 @@ pub(crate) fn field(
     if matches!(
         context.env().resolve_kind(owner),
         HMIRTypeKind::Union { .. }
-    ) && types::contains_nonnull_pointer(context.env(), ty, false)
+    ) && types::contains_nonnull_pointer(context.env(), ty)
     {
         expr::require_nonsafe(
             context,

@@ -1,8 +1,10 @@
-import std::collections::span as std;
+import std::{optional, collections::span} as std;
 
 public:
 
 comptime type stream(type T) = fn(fn(^T) -> ^void) -> ^void;
+comptime type escaping_stream(type T) => fn(fn(^std::opt(T)) -> ^void) -> ^void;
+comptime type stream_terminator(type T) => ^T;
 
 comptime stream(int) stream::range(^int start, ^int stop, ^int step)
     => |fn sink(^int) -> ^void| => .{
@@ -16,19 +18,78 @@ comptime stream(int) stream::range(^int start, ^int stop, ^int step)
     };
 
 comptime stream(T) stream::filter(
-    type T = _,
-    stream(T) this,
+    stream(_: T) this,
     fn predicate(^T) -> ^bool
 ) => |fn sink(^T) -> ^void| => .{
     this(|^T value| => .{
-        if (predicate(value)) sink(value);
+        auto val = value;
+        
+        if (predicate(val)) sink(value);
     });
 };
 
-comptime ^void stream::for_each(
+comptime stream(U) stream::filter_map(
+    type U = _,
+    stream(_: T) this,
+    fn predicate(^T) -> ^std::opt(U)
+) => |fn sink(^U) -> ^void| => .{
+    this(|^T value| => .{
+        std::opt(U) val = predicate(value);
+
+        match (move val) {
+            some(auto val) => sink(emit move val),
+            none() => ()
+        };
+    });
+};
+
+comptime escaping_stream(T) escaping_stream::find_first(
+    stream(_: T) this,
+    fn predicate(^T&) -> ^bool,
+    std::opt(fn(^T) -> void) drop = _::none()
+) => |auto escape_predicate| => .{
+    this(|^T value| => .{
+        auto val = value;
+       
+        if (predicate(val))
+            escape_predicate(_::some(move val));
+        else {
+            if (drop is _::some(callback)) {
+                move val |> drop(); 
+            }
+        
+            escape_predicate(_::none());
+        }
+    });
+};
+
+comptime stream_terminator(std::opt(T)) stream::find_first(
+    stream(_: T) this,
+    fn predicate(^T&) -> ^bool,
+    std::opt(fn(^T) -> void) drop = _::none()
+) {
+    std::opt(T) value = _::none();
+
+    
+}
+
+comptime stream_terminator(void) stream::for_each(
     stream(_: T) this, 
     fn callback(^T) -> ^void
 ) => this(|^T value| => callback(value));
+
+comptime ^bool stream::any(
+    stream(_: T) this,
+    fn condition(^T) -> ^bool
+) => emit .{
+    bool found = false;
+
+    this(|^T value| => .{ 
+        if (condition(value)) found = true; 
+    });
+    
+    yield found;
+};
 
 comptime stream(U) stream::map(
     type U = _, 
@@ -42,11 +103,15 @@ comptime stream(U) stream::map(
     });
 };
 
-comptime stream(T) span::stream(type T = _, ^std::span(T) this)
-    => |fn sink(^T) -> ^void| => .{
-        auto spliced = this;
-    
-        for (usize i = 0; i < spliced.length; i++) {
-            sink(emit spliced.data[i]);
+// HELPERS
+
+comptime stream_terminator(U) escaping_stream::terminate_on_first(
+    type U = _,
+    escaping_stream(_: T) stream
+) {
+    stream(|auto opt_value| => .{
+        match (opt_value) {
+            some(auto value) => 
         }
-    };
+    });
+}

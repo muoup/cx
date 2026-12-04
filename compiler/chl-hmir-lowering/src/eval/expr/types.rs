@@ -350,6 +350,9 @@ pub(crate) fn member(env: &HMIREnvironment, ty: HMIRTypeID, index: usize) -> HMI
 }
 
 pub(crate) fn zero(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<HMIRImmValue> {
+    if env.is_nocopy(ty) {
+        return None;
+    }
     Some(match env.resolve_kind(ty) {
         HMIRTypeKind::Int(_)
         | HMIRTypeKind::PointerTo {
@@ -376,14 +379,32 @@ pub(crate) fn zero(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<HMIRImmValue
     })
 }
 
-pub(crate) fn contains_nonnull_pointer(env: &HMIREnvironment, ty: HMIRTypeID, zero: bool) -> bool {
-    let contains = |ty| contains_nonnull_pointer(env, ty, zero);
+pub(crate) fn is_zero_initializable(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
+    if env.is_nocopy(ty) {
+        return false;
+    }
+    match env.resolve_kind(ty) {
+        HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::Void => true,
+        HMIRTypeKind::PointerTo { kind, .. } => *kind == PointerKind::Standard,
+        HMIRTypeKind::Array { element, length } => {
+            *length == 0 || is_zero_initializable(env, *element)
+        }
+        HMIRTypeKind::Undefined(HMIRUndefined::Array { .. }) => true,
+        HMIRTypeKind::Struct { fields } => fields
+            .iter()
+            .all(|field| is_zero_initializable(env, *field.ty())),
+        HMIRTypeKind::Union { fields } | HMIRTypeKind::TaggedUnion { fields } => fields
+            .first()
+            .is_some_and(|field| is_zero_initializable(env, *field.ty())),
+        _ => false,
+    }
+}
+
+pub(crate) fn contains_nonnull_pointer(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
+    let contains = |ty| contains_nonnull_pointer(env, ty);
     match env.resolve_kind(ty) {
         HMIRTypeKind::PointerTo { kind, .. } => *kind != PointerKind::Standard,
         HMIRTypeKind::Array { element, length } => *length != 0 && contains(*element),
-        HMIRTypeKind::Union { fields } | HMIRTypeKind::TaggedUnion { fields } if zero => {
-            fields.first().is_some_and(|field| contains(*field.ty()))
-        }
         HMIRTypeKind::Struct { fields }
         | HMIRTypeKind::Union { fields }
         | HMIRTypeKind::TaggedUnion { fields } => fields

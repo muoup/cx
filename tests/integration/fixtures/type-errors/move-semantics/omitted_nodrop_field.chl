@@ -1,0 +1,17 @@
+/* CHL-ERROR: error[T0011]: field 'second' of 'Holder' requires an explicit initializer */
+/* CHL-ERROR: note: type 'Resource' cannot be zero-initialized */
+
+struct Resource : @nodrop {
+    int id;
+};
+
+struct Holder : @nodrop {
+    Resource first;
+    Resource second;
+};
+
+int main() {
+    Holder holder = { .first = (Resource) { .id = 1 } };
+    @leak(holder);
+    return 0;
+}
