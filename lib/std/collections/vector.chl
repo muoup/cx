@@ -126,8 +126,9 @@ comptime ^void vector::for_each(^vector(_: T, .A = _)& this, fn callback(^T&) ->
     => emit this |> vector::as_stream() |> std::stream::for_each(callback);
 
 vector(@type.unqualify(T), .A = A) vector::from_span(
-    comptime vector::allocator_type(_: T) A = vector::default_allocator(T),
-    std::span(T) this
+    comptime type T = _,
+    std::span(T) this,
+    comptime vector::allocator_type(T) A = vector::default_allocator(T)
 )
 where pre: (!@type.is_unsafe_move(T) && !@type.is_nodrop(T) && !@type.is_nocopy(T))
 {

@@ -276,7 +276,6 @@ pub(crate) fn convert_linkage(linkage: LinkageType) -> Linkage {
     match linkage {
         LinkageType::ODR => Linkage::LinkOnceODR,
         LinkageType::Static => Linkage::Internal,
-        LinkageType::Standard => Linkage::External,
-        LinkageType::External => Linkage::ExternalWeak,
+        LinkageType::Standard | LinkageType::External => Linkage::External,
     }
 }

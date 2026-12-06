@@ -8,7 +8,7 @@ use crate::{CodegenValue, FunctionState};
 use cranelift::codegen::ir;
 use cranelift::codegen::ir::stackslot::StackSize;
 use cranelift::frontend::Switch;
-use cranelift::prelude::{InstBuilder, MemFlags, StackSlotData, StackSlotKind};
+use cranelift::prelude::{InstBuilder, MemFlagsData, StackSlotData, StackSlotKind};
 use cranelift_module::Module;
 use chl_lmir::compiler_functions::ASSERTION;
 use chl_lmir::types::{LMIRFloatType, LMIRType, LMIRTypeKind};
@@ -65,7 +65,7 @@ fn load_return_slots(
     for slot in slots.clone() {
         values.push(context.builder.ins().load(
             get_cranelift_type(&slot.ty)?,
-            MemFlags::new(),
+            MemFlagsData::new(),
             target,
             slot.offset as i32,
         ));
@@ -84,7 +84,7 @@ pub(crate) fn codegen_instruction(
             let slot = context.builder.create_sized_stack_slot(StackSlotData::new(
                 StackSlotKind::ExplicitSlot,
                 StackSize::from(usize::from(ty.size()) as u16),
-                *alignment,
+                alignment.ilog2() as u8,
             ));
 
             CodegenValue::Value(
@@ -192,7 +192,7 @@ pub(crate) fn codegen_instruction(
 
             CodegenValue::Value(context.builder.ins().load(
                 get_cranelift_type(ty)?,
-                MemFlags::new(),
+                MemFlagsData::new(),
                 target,
                 0,
             ))
@@ -267,7 +267,7 @@ pub(crate) fn codegen_instruction(
                         let right_scaled = context
                             .builder
                             .ins()
-                            .imul_imm(right, usize::from(*type_size) as i64);
+                            .imul_imm_s(right, usize::from(*type_size) as i64);
 
                         context.builder.ins().iadd(left, right_scaled)
                     }
@@ -276,7 +276,7 @@ pub(crate) fn codegen_instruction(
                         let right_scaled = context
                             .builder
                             .ins()
-                            .imul_imm(right, usize::from(*type_size) as i64);
+                            .imul_imm_s(right, usize::from(*type_size) as i64);
 
                         context.builder.ins().isub(left, right_scaled)
                     }
@@ -286,7 +286,7 @@ pub(crate) fn codegen_instruction(
                         let type_size = usize::from(*type_size) as i64;
 
                         if type_size > 1 {
-                            context.builder.ins().sdiv_imm(byte_difference, type_size)
+                            context.builder.ins().sdiv_imm_s(byte_difference, type_size)
                         } else {
                             byte_difference
                         }
@@ -357,12 +357,12 @@ pub(crate) fn codegen_instruction(
                         context
                             .builder
                             .ins()
-                            .icmp_imm(ir::condcodes::IntCC::NotEqual, left, 0);
+                            .icmp_imm_s(ir::condcodes::IntCC::NotEqual, left, 0);
                     let right =
                         context
                             .builder
                             .ins()
-                            .icmp_imm(ir::condcodes::IntCC::NotEqual, right, 0);
+                            .icmp_imm_s(ir::condcodes::IntCC::NotEqual, right, 0);
 
                     context.builder.ins().band(left, right)
                 }
@@ -371,12 +371,12 @@ pub(crate) fn codegen_instruction(
                     let left = context
                         .builder
                         .ins()
-                        .icmp_imm(ir::condcodes::IntCC::Equal, left, 0);
+                        .icmp_imm_s(ir::condcodes::IntCC::Equal, left, 0);
                     let right =
                         context
                             .builder
                             .ins()
-                            .icmp_imm(ir::condcodes::IntCC::Equal, right, 0);
+                            .icmp_imm_s(ir::condcodes::IntCC::Equal, right, 0);
 
                     context.builder.ins().bor(left, right)
                 }
@@ -453,7 +453,7 @@ pub(crate) fn codegen_instruction(
                     context
                         .builder
                         .ins()
-                        .icmp_imm(ir::condcodes::IntCC::Equal, val.as_value(), 0)
+                        .icmp_imm_s(ir::condcodes::IntCC::Equal, val.as_value(), 0)
                 }
             };
 
@@ -559,7 +559,7 @@ pub(crate) fn codegen_instruction(
                 context
                     .builder
                     .ins()
-                    .iadd_imm(ptr.as_value(), *field_offset as i64),
+                    .iadd_imm_s(ptr.as_value(), *field_offset as i64),
             )
         }
 
@@ -575,7 +575,7 @@ pub(crate) fn codegen_instruction(
                 CodegenValue::AggregateSlots(values) => {
                     for (slot, value) in values {
                         context.builder.ins().store(
-                            MemFlags::new(),
+                            MemFlagsData::new(),
                             value,
                             target,
                             slot.offset as i32,
@@ -592,7 +592,7 @@ pub(crate) fn codegen_instruction(
                     context
                         .builder
                         .ins()
-                        .store(MemFlags::new(), value.as_value(), target, 0);
+                        .store(MemFlagsData::new(), value.as_value(), target, 0);
                 }
             }
 

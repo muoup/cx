@@ -72,7 +72,8 @@ pub(crate) fn codegen_function(
     let mut binding = FunctionBuilderContext::new();
     let builder = FunctionBuilder::new(&mut func, &mut binding);
 
-    let pointer_type = global_state.object_module.target_config().pointer_type();
+    let target_config = global_state.object_module.target_config();
+    let pointer_type = target_config.pointer_type();
 
     let mut context = FunctionState {
         object_module: &mut global_state.object_module,
@@ -150,7 +151,7 @@ pub(crate) fn codegen_function(
     }
 
     context.builder.seal_all_blocks();
-    context.builder.finalize();
+    context.builder.finalize(target_config);
 
     let GlobalState { object_module, .. } = global_state;
 

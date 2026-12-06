@@ -5,8 +5,8 @@ public:
 comptime type stream::push(type T) = fn(fn(^T) -> ^bool) -> ^bool;
 comptime type stream::pull(type T, type U) = @strong struct : @comptime {
     ^T initial;
-    fn next(^S&) -> ^std::opt(U);
-    fn close(^S) -> ^void;
+    fn next(^T&) -> ^std::opt(U);
+    fn close(^T) -> ^void;
 };
 
 comptime type stream(type T) = fn(fn(^T) -> ^void) -> ^void;
@@ -70,16 +70,6 @@ comptime escaping_stream(T) escaping_stream::find_first(
     });
 };
 
-comptime stream_terminator(std::opt(T)) stream::find_first(
-    stream(_: T) this,
-    fn predicate(^T&) -> ^bool,
-    std::opt(fn(^T) -> void) drop = _::none()
-) {
-    std::opt(T) value = _::none();
-
-    
-}
-
 comptime stream_terminator(void) stream::for_each(
     stream(_: T) this, 
     fn callback(^T) -> ^void
@@ -112,13 +102,13 @@ comptime stream(U) stream::map(
 
 // HELPERS
 
-comptime stream_terminator(U) escaping_stream::terminate_on_first(
-    type U = _,
-    escaping_stream(_: T) stream
-) {
-    stream(|auto opt_value| => .{
-        match (opt_value) {
-            some(auto value) => 
-        }
-    });
-}
+//comptime stream_terminator(U) escaping_stream::terminate_on_first(
+//    type U = _,
+//    escaping_stream(_: T) stream
+//) {
+//    stream(|auto opt_value| => .{
+//        match (opt_value) {
+//            some(auto value) => 
+//        }
+//    });
+//}

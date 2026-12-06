@@ -143,7 +143,7 @@ impl FunctionState<'_> {
                 let gv = self
                     .builder
                     .ins()
-                    .global_value(self.pointer_type, global_ref);
+                    .symbol_value(self.pointer_type, global_ref);
 
                 Ok(CodegenValue::Value(gv))
             }
