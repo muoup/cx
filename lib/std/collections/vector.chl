@@ -113,13 +113,14 @@ T& vector::at(vector(_: T, .A = _)& this, usize index) {
 std::span(T) vector::as_span(vector(_: T, .A = _)& this)
     => std::span::new((T*) this.alloc.data, this.length);
 
-comptime std::stream(T&) vector::as_stream(^vector(_: T, .A = _)& this)
-    => |fn sink(^T&) -> ^void| => .{
-        auto spliced = &this;
-    
-        for (usize i = 0; i < (*spliced).length; i++) {
-            sink(emit *spliced |> vector::at(i));
+comptime std::stream::push(T&) vector::as_stream(^vector(_: T, .A = _)& this)
+    => |fn sink(^T&) -> ^bool| => emit .{
+        auto values = &this;
+        for (usize i = 0; i < (*values).length; i++) {
+            auto item = &vector::at(*values, i);
+            if (!sink(emit *item)!) yield false;
         }
+        yield true;
     };
 
 comptime ^void vector::for_each(^vector(_: T, .A = _)& this, fn callback(^T&) -> ^void)

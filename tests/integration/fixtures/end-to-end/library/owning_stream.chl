@@ -1,0 +1,78 @@
+/* CHL-STDOUT: first 1 3 1 4 */
+/* CHL-STDOUT-NEXT: released 6 */
+/* CHL-STDOUT-NEXT: exhausted 1 5 1 6 */
+/* CHL-STDOUT-NEXT: returned 42 1 2 1 6 */
+
+#include <stdio.h>
+import std::{stream, optional, collections::vector} as std;
+
+struct item : @nodrop { int value; };
+int initialized;
+int steps;
+int epilogues;
+int dropped;
+
+void item::drop(item this) {
+    dropped += this.value;
+    @leak(this);
+}
+
+comptime std::stream::pull(std::vector(item), item) items() => {
+    .initial = emit .{
+        initialized++;
+        auto values = std::vector::new(item);
+        for (int n = 1; n <= 3; n++) {
+            std::vector::push(values, (item) { n });
+        }
+        yield move values;
+    },
+    .next = |^std::vector(item)& values| => emit .{
+        if (++steps == 1) yield _::skip();
+        yield match (std::vector::pop(values)) {
+            some(auto value) => _::_yield(move value),
+            none() => _::stop(),
+        };
+    },
+    .epilogue = |^std::vector(item) values| => emit .{
+        epilogues++;
+        std::vector::drop_with(values, item::drop);
+    },
+};
+
+void reset() {
+    initialized = 0;
+    steps = 0;
+    epilogues = 0;
+    dropped = 0;
+}
+
+int return_from_sink() {
+    items() |> std::stream::to_push() |> std::stream::for_each(|^item value| => .{
+        item::drop(value);
+        return 42;
+    })!;
+    return 0;
+}
+
+int main() {
+    std::opt(item) found = items()
+        |> std::stream::pull_filter(|^item& value| => value.value != 3, .drop = _::some(item::drop))
+        |> std::stream::to_push()
+        |> std::stream::find_first(|^item& value| => value.value == 2, .drop = _::some(item::drop));
+    printf("first %d %d %d %d\n", initialized, steps, epilogues, dropped);
+    item::drop(std::opt::unwrap(move found));
+    printf("released %d\n", dropped);
+
+    reset();
+    items()
+        |> std::stream::pull_map(|^item value| => value)
+        |> std::stream::to_push()
+        |> std::stream::map(|^item value| => value)
+        |> std::stream::for_each(item::drop);
+    printf("exhausted %d %d %d %d\n", initialized, steps, epilogues, dropped);
+
+    reset();
+    int result = return_from_sink();
+    printf("returned %d %d %d %d %d\n", result, initialized, steps, epilogues, dropped);
+    return 0;
+}

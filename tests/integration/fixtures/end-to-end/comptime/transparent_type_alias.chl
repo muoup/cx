@@ -30,8 +30,8 @@ usize shape_size(comptime shape(_: T) value) => sizeof(T);
 void ignore_double(double value) {}
 comptime shape(double) configured = { ignore_double };
 
-comptime fn(fn(^int) -> ^void) -> ^void one()
-    => |fn sink(^int) -> ^void| => .{ sink(7); };
+comptime fn(fn(^int) -> ^bool) -> ^bool one()
+    => |fn sink(^int) -> ^bool| => sink(7);
 
 int main() {
     int** p = 0;

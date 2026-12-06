@@ -1,5 +1,6 @@
 import std::optional as std;
 import std::panic as std;
+import std::stream as std;
 #include <string.h>
 
 public:
@@ -25,13 +26,13 @@ span(const T) span::as_const(comptime type T = _, span(T) this) {
     return span::new(.T = const T, (const T*) this.data, this.length);
 }
 
-comptime stream(T) span::stream(type T = _, ^std::span(T) this)
-    => |fn sink(^T) -> ^void| => .{
-        auto spliced = this;
-    
-        for (usize i = 0; i < spliced.length; i++) {
-            sink(emit spliced.data[i]);
+comptime std::stream::push(T) span::stream(type T = _, ^span(T) this)
+    => |fn sink(^T) -> ^bool| => emit .{
+        span(T) view = this;
+        for (usize i = 0; i < view.length; i++) {
+            if (!sink(emit view.data[i])!) yield false;
         }
+        yield true;
     };
 
 std::opt(T ref*) span::get(comptime type T = _, span(T)& this, usize index) {
