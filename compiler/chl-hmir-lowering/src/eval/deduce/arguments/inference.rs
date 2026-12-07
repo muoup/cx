@@ -103,9 +103,9 @@ pub(crate) fn infer(
         infer_template(deduction, context, frame, form, callback, &location)?;
         bind(deduction, context, Some(frame), body, values, span)?;
     }
-    for (index, (arrow, params, root)) in closures {
+    for (index, (params, root)) in closures {
         infer_closure(
-            deduction, context, frame, body, values, index, arrow, params, root, span,
+            deduction, context, frame, body, values, index, params, root, span,
         )?;
         bind(deduction, context, Some(frame), body, values, span)?;
     }
@@ -150,7 +150,6 @@ fn infer_closure(
     body: &HMIRBodyContext,
     values: &mut [Option<HMIRValue>],
     index: usize,
-    arrow: bool,
     params: &[HMIRLocalID],
     root: HMIRExprID,
     span: &TokenRange,
@@ -167,7 +166,7 @@ fn infer_closure(
         return Ok(());
     }
 
-    let (quote, arrow) = staged::parsed_closure(context, body, params, root, arrow)?;
+    let quote = staged::closure(context, body, params, root)?;
     let declared = staged::declared(context, &quote, None)?;
     for (declared, param) in declared.iter().zip(signature.params()) {
         if let Some(ty) = *declared {
@@ -187,7 +186,7 @@ fn infer_closure(
         return Ok(());
     }
 
-    let mut types = Vec::with_capacity(params.len());
+    let mut expected = Vec::with_capacity(params.len());
     for (declared, param) in declared.into_iter().zip(signature.params()) {
         let form = Form::new(function.body(), *param.ty());
         let ty = match declared {
@@ -199,42 +198,27 @@ fn infer_closure(
                 ty
             }
         };
-        types.push(ty);
+        expected.push(ty);
     }
 
-    let ordinary = staged::ordinary(context, &quote, arrow, &types);
-    let types = if ordinary {
-        staged::ordinary_parameters(context, &quote, &types, span)?
-    } else {
-        staged::declared(context, &quote, Some(&types))?
-            .into_iter()
-            .zip(types)
-            .map(|(declared, expected)| declared.unwrap_or(expected))
-            .collect()
-    };
-    let Some(result) = staged::synthesize(context, &quote, &types, ordinary, span)?
+    let types: Vec<_> = staged::declared(context, &quote, Some(&expected))?
+        .into_iter()
+        .zip(expected)
+        .map(|(declared, expected)| declared.unwrap_or(expected))
+        .collect();
+    let Some(mut result) = staged::synthesize(context, &quote, &types, None, span)?
         .standing()
         .copied()
     else {
         return Ok(());
     };
-    if ordinary {
-        let result = types::qualify::value(context, result, span);
-        let signature = staged::runtime_signature(&types, result);
-        let actual = types::callable(context.env_mut(), signature, span);
-        let form = Form {
-            eta: true,
-            ..Form::new(function.body(), form)
-        };
-        unify(deduction, context, frame, form, actual, span)?;
-    } else {
-        let result = if signature.stage() == HMIRFunctionStage::Comptime {
-            staged::lift(context.env_mut(), result, span)
-        } else {
-            result
-        };
-        unify(deduction, context, frame, result_form, result, span)?;
+    if staged::ordinary(context, &quote, &types) {
+        result = types::qualify::value(context, result, span);
+        if signature.stage() == HMIRFunctionStage::Comptime {
+            result = staged::lift(context.env_mut(), result, span);
+        }
     }
+    unify(deduction, context, frame, result_form, result, span)?;
     Ok(())
 }
 
@@ -274,19 +258,12 @@ pub(super) fn try_probe<T: Clone>(
     })
 }
 
-fn closure(
-    body: &HMIRBodyContext,
-    mut arg: HMIRExprID,
-) -> Option<(bool, &[HMIRLocalID], HMIRExprID)> {
+fn closure(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<(&[HMIRLocalID], HMIRExprID)> {
     while let HMIRExprKind::Piped(inner) = body.expr(arg).kind() {
         arg = *inner;
     }
     match body.expr(arg).kind() {
-        HMIRExprKind::Quote {
-            arrow,
-            params,
-            body,
-        } if !params.is_empty() => Some((*arrow, params, *body)),
+        HMIRExprKind::Quote { params, body } if !params.is_empty() => Some((params, *body)),
         _ => None,
     }
 }
@@ -306,7 +283,6 @@ fn try_actual_type(
             HMIRExprKind::Quote {
                 params,
                 body: inner,
-                ..
             } if params.is_empty() => {
                 quoted = true;
                 arg = *inner;

@@ -43,7 +43,6 @@ pub(crate) enum Symbol {
 
 pub(crate) enum ScopeKind<'a> {
     Plain,
-    Arguments,
     Staged,
     Block {
         statements: &'a [HIRExpression],

@@ -21,7 +21,7 @@ comptime ^int finish(fn callback(^int) -> ^int) => callback(2);
 
 int main() {
     drop_with(7, drop_int);
-    drop_with(4, |auto value| => drop_int(value + 1));
+    drop_with(4, |^auto value| => emit drop_int(value + 1));
 
     int result = run(emit .{ return 5; });
 

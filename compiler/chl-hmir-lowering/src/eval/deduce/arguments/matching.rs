@@ -41,15 +41,7 @@ pub(super) fn unify(
     match form.body.expr(form.expr).kind() {
         HMIRExprKind::Local(_) => {
             if let Some(index) = parameter(deduction.function, form) {
-                let actual = if form.argument {
-                    let mut ty = actual;
-                    while let Some(inner) = context.env().reference_inner(ty) {
-                        ty = inner;
-                    }
-                    types::qualify::unqualified(context, ty, span)
-                } else {
-                    actual
-                };
+                let actual = argument_type(context, form, actual, span);
                 let actual = deduce::type_constant(context, actual, span);
                 record(deduction, context, frame, index, actual, span)?;
             }
@@ -278,7 +270,10 @@ fn structure(
             };
             let mut inner = form.at(*inner);
             let actual = match env.resolve_kind(shape) {
-                HMIRTypeKind::Staged(inner) => *inner,
+                HMIRTypeKind::Staged(inner_ty) => {
+                    inner.argument = form.argument;
+                    *inner_ty
+                }
                 HMIRTypeKind::Function { signature, .. } if form.eta => {
                     staged::eta_result(env, signature, 0).unwrap_or(actual)
                 }

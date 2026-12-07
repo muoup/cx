@@ -5,7 +5,7 @@
 /* CHL-STDOUT-NEXT: transform 4.5 */
 /* CHL-STDOUT-NEXT: forwarded 5 */
 /* CHL-STDOUT-NEXT: conditional 7 */
-/* CHL-STDOUT-NEXT: ordinary 8 10 12 */
+/* CHL-STDOUT-NEXT: ordinary 8 10 12 14 */
 #include <stdio.h>
 
 comptime ^void call(type T = _, fn f(^T) -> ^void) => f(emit 1);
@@ -17,6 +17,7 @@ comptime type identity(type T) => T;
 comptime ^T conditional(type T = _, fn f(^identity(true ? int : T)) -> ^T) => f(emit 7);
 
 comptime int eval_now(comptime fn callback(int) -> int, int x) => callback(x);
+int apply_specialized(comptime fn callback(int) -> int, int x) => callback(x);
 auto twice(comptime type T = _, T x) -> T => x + x;
 
 int main() {
@@ -28,7 +29,8 @@ int main() {
     printf("forwarded %d\n", transform(emit 5, |^auto x| => forward(x)));
     printf("conditional %d\n", conditional(|auto x| => x));
     auto double_value = |int x| => x * 2;
-    printf("ordinary %d %d %d\n", comptime eval_now(double_value, 4),
-           double_value(5), transform(emit 6, twice));
+    printf("ordinary %d %d %d %d\n", comptime eval_now(double_value, 4),
+           double_value(5), transform(emit 6, twice),
+           apply_specialized(|int x| => x + 7, 7));
     return 0;
 }

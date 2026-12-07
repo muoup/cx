@@ -41,8 +41,8 @@ pub fn lower_unit<'hmir>(
                 let lowered = constructor::lower(env, ty, variant, function)?;
                 env.module_mut().define_function(function, lowered);
             }
-            (Generation::Reify { ty, code }, Some(function)) => {
-                let lowered = reify::lower(env, ty, code, function)?;
+            (Generation::Reify { ty, body }, Some(function)) => {
+                let lowered = reify::lower(env, ty, body, function)?;
                 env.module_mut().define_function(function, lowered);
             }
             (generation, None) => unreachable!("{generation:?} was requested undeclared"),

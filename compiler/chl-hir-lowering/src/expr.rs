@@ -50,7 +50,14 @@ pub(crate) fn lower_expr<'a>(
         }
         HIRExprKind::Then => {
             let statements = context.lower_block_statements()?;
-            context.block(statements, false, false, span)
+            let body = context.block(statements, false, false, span);
+            context.push(
+                HMIRExprKind::Quote {
+                    params: Vec::new(),
+                    body,
+                },
+                span,
+            )
         }
         HIRExprKind::Void => context.push(HMIRExprKind::Literal(HMIRLiteral::Unit), span),
 
@@ -169,9 +176,7 @@ pub(crate) fn lower_expr<'a>(
         | HIRExprKind::BinOp {
             op: HIRBinOp::Pipe(_) | HIRBinOp::BackwardPipe,
             ..
-        } => context.scoped_as(ScopeKind::Arguments, |this| {
-            lower_call(this, expr, Vec::new(), Vec::new())
-        })?,
+        } => context.scoped(|this| lower_call(this, expr, Vec::new(), Vec::new()))?,
         HIRExprKind::BinOp { lhs, rhs, op } => lower_binop(context, op, lhs, rhs, span)?,
         HIRExprKind::UnOp { operand, operator } => lower_unop(context, operator, operand, span)?,
 
@@ -185,14 +190,8 @@ pub(crate) fn lower_expr<'a>(
             let inner = lower_expr(context, inner)?;
             context.control(HMIRControlOp::Unsafe(inner), span)
         }
-        HIRExprKind::Closure { params, body } => lower_quote(
-            context,
-            params,
-            body,
-            !matches!(body.kind, HIRExprKind::Then),
-            span,
-        )?,
-        HIRExprKind::Emit { expr: inner } => lower_quote(context, &[], inner, false, span)?,
+        HIRExprKind::Closure { params, body } => lower_quote(context, params, body, span)?,
+        HIRExprKind::Emit { expr: inner } => lower_quote(context, &[], inner, span)?,
         HIRExprKind::Comptime { expr: inner } => {
             let inner = context.with_stage(true, |context| lower_expr(context, inner))?;
             context.push(HMIRExprKind::Comptime(inner), span)
@@ -401,7 +400,6 @@ pub(crate) fn lower_quote<'a>(
     context: &mut BodyLowering<'a>,
     params: &'a [HIRClosureParam],
     body: &'a HIRExpression,
-    arrow: bool,
     span: &TokenRange,
 ) -> CHLResult<HMIRExprID> {
     let types = params
@@ -418,14 +416,7 @@ pub(crate) fn lower_quote<'a>(
                 .collect();
             let body = lower_expr(this, body)?;
 
-            Ok(this.push(
-                HMIRExprKind::Quote {
-                    arrow,
-                    params,
-                    body,
-                },
-                span,
-            ))
+            Ok(this.push(HMIRExprKind::Quote { params, body }, span))
         })
     })
 }

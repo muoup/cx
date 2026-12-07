@@ -27,7 +27,7 @@ impl Emitter<'_> {
                 let inner = self.comptime_scope(true, |emitter| emitter.atom(*inner));
                 format!("comptime({inner})")
             }
-            HMIRExprKind::Quote { params, body, .. } => {
+            HMIRExprKind::Quote { params, body } => {
                 let decls = params
                     .iter()
                     .map(|param| printer.local_decl(*param))
@@ -40,11 +40,6 @@ impl Emitter<'_> {
                     emitter.nested(|emitter| emitter.region(*body, !emitter.is_block(*body)))
                 });
                 format!("quote{params} {{\n{lines}{}}}", self.closing_indent())
-            }
-            HMIRExprKind::Splice { quote, args } => {
-                let quote = self.atom(*quote);
-                let args = args.iter().map(|arg| self.atom(*arg)).collect::<Vec<_>>();
-                format!("splice({quote})({})", args.join(", "))
             }
             HMIRExprKind::Reify { signature, value } => {
                 let signature = self.atom(*signature);

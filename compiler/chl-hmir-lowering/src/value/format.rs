@@ -8,7 +8,7 @@ use crate::{
     value::{
         HMIRApplication, HMIRValue, HMIRValueKind, ValueOrigin,
         address::{Addressable, HMIRAddress},
-        immediate::{HMIRImmValue, HMIRImmediate},
+        immediate::{HMIRImmValue, HMIRImmediate, ReifyBody},
         staged::QuoteRef,
     },
 };
@@ -134,13 +134,14 @@ fn immediate(
                 .map_or_else(|| variant.to_string(), ToString::to_string);
             format!("{}::{name}", type_name(*ty))
         }
-        HMIRImmValue::Reify { ty, code, .. } => {
-            format!(
+        HMIRImmValue::Reify { ty, body } => match body {
+            ReifyBody::Code(code) => format!(
                 "@reify({}, {})",
                 type_name(*ty),
                 format_immediate(env, code, expanded, type_name)
-            )
-        }
+            ),
+            ReifyBody::Closure(body) => format!("{}: {}", type_name(*ty), quote(body)),
+        },
         HMIRImmValue::Type(ty) => type_name(*ty),
         HMIRImmValue::Opaque => format!("<unknown {}>", type_name(ty)),
     }

@@ -30,21 +30,12 @@ impl EscapeEffect {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QuoteBody {
-    Emitted,
-    Continuation,
-    Comptime,
-    Function,
-}
-
 #[derive(Debug)]
 pub(crate) struct Quote<V = HMIRValue> {
     source: HMIRUnitID,
     root: HMIRExprID,
     params: Vec<HMIRLocalID>,
     captures: FxHashMap<HMIRLocalID, V>,
-    body: QuoteBody,
 }
 
 impl<V> Quote<V> {
@@ -59,17 +50,7 @@ impl<V> Quote<V> {
             root,
             params,
             captures,
-            body: QuoteBody::Emitted,
         }
-    }
-
-    pub(crate) fn with_body(mut self, body: QuoteBody) -> Self {
-        self.body = body;
-        self
-    }
-
-    pub(crate) fn body(&self) -> QuoteBody {
-        self.body
     }
 
     pub(crate) fn source(&self) -> HMIRUnitID {
@@ -97,7 +78,7 @@ impl<V> Quote<V> {
             .iter()
             .map(|(&local, value)| Ok((local, map(value)?)))
             .collect::<Result<_, E>>()?;
-        Ok(Quote::new(self.source, self.root, self.params.clone(), captures).with_body(self.body))
+        Ok(Quote::new(self.source, self.root, self.params.clone(), captures))
     }
 }
 

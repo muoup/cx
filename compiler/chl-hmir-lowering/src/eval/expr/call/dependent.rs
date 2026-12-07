@@ -554,10 +554,7 @@ fn finish(
         });
     }
     if !staged && !function.prototype().is_constexpr() {
-        let subject = format!("runtime function '{}'", symbol::name(context.env(), def));
-        return Err(hmir_error(span, &mir::COMPTIME_UNAVAILABLE, subject)
-            .with_note("declare the function 'constexpr' to allow comptime calls", None)
-            .into());
+        return Err(require_constexpr_error(context, def, span).into());
     }
     // A type generator yields one type for the same arguments, however often it is called
     let generator =
@@ -592,6 +589,16 @@ fn finish(
         true => staged::splice(context, value, span),
         false => Ok(Evaluation::Ready(value)),
     }
+}
+
+pub(super) fn require_constexpr_error(
+    context: &LocalLoweringContext,
+    def: HMIRDefID,
+    span: &TokenRange,
+) -> CHLError {
+    let subject = format!("runtime function '{}'", symbol::name(context.env(), def));
+    hmir_error(span, &mir::COMPTIME_UNAVAILABLE, subject)
+        .with_note("declare the function 'constexpr' to allow comptime calls", None)
 }
 
 // The function 'def' curried with 'values'. With an argument for each of its comptime parameters, it is the

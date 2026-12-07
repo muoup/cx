@@ -39,12 +39,16 @@ pub(super) fn eval_return(
     }
     check_jump(context, 0, span, "return")?;
     if context.is_unevaluated() {
-        if context.runtime().checking_splices()
-            && let (Some(value), Some(ty)) = (value, context.return_type())
-        {
-            let value =
-                eval_return_operand(context, body, value)?.complete(context, body, Some(ty))?;
-            coerce::implicit::standard(context, value, ty, span)?;
+        if let Some(value) = value {
+            if context.runtime().checking_splices()
+                && let Some(ty) = context.return_type()
+            {
+                let value =
+                    eval_return_operand(context, body, value)?.complete(context, body, Some(ty))?;
+                coerce::implicit::standard(context, value, ty, span)?;
+            } else if context.expectations().requires_constexpr() {
+                eval_return_operand(context, body, value)?;
+            }
         }
         return flow::diverged();
     }

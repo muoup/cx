@@ -84,7 +84,7 @@ comptime stream::push(U) stream::map(
     stream::push(_: T) this,
     fn callback(^T) -> ^U
 ) => |fn sink(^U) -> ^bool| => this(|^T value| =>
-    with_item(U, callback(value), |^auto& unused, ^auto mapped| => sink(mapped)));
+    with_item(U, callback(value), |^auto& unused, ^U mapped| => sink(mapped)));
 
 // Give drop the rejected items when T requires explicit cleanup.
 comptime stream::push(T) stream::filter(
@@ -92,7 +92,7 @@ comptime stream::push(T) stream::filter(
     fn predicate(^borrowed(T)) -> ^bool,
     std::opt(fn(^T) -> ^void) drop = _::none()
 ) => |fn sink(^T) -> ^bool| => this(|^T value| =>
-    with_item(T, value, |^auto& item, ^auto forwarded| => emit .{
+    with_item(T, value, |^auto& item, ^T forwarded| => emit .{
         if (predicate(item)) yield sink(forwarded)!;
 
         discard(T, forwarded, drop)!;
@@ -127,7 +127,7 @@ comptime ^bool stream::any(
     fn condition(^borrowed(T)) -> ^bool,
     std::opt(fn(^T) -> ^void) drop = _::none()
 ) => emit !this(|^T value| =>
-    with_item(T, value, |^auto& item, ^auto forwarded| => emit .{
+    with_item(T, value, |^auto& item, ^T forwarded| => emit .{
         bool matched = condition(item);
         discard(T, forwarded, drop)!;
         yield !matched;

@@ -218,8 +218,8 @@ pub fn immediate(
         (HMIRImmValue::Constructor { ty, variant }, _) => {
             function(variant::function(context.env_mut(), *ty, *variant, span)?)
         }
-        (HMIRImmValue::Reify { ty, code, .. }, _) => {
-            function(staged::reify_function(context.env_mut(), *ty, code, span)?)
+        (HMIRImmValue::Reify { ty, body }, _) => {
+            function(staged::reify_function(context.env_mut(), *ty, body, span)?)
         }
         (HMIRImmValue::Application(application), _) => {
             let callee = (*application.callee).clone().into();

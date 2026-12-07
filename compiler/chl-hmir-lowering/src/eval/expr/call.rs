@@ -2,7 +2,7 @@ pub(crate) mod contract;
 pub(crate) mod dependent;
 
 use chl_hmir::{
-    HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunction,
+    HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunction, HMIRFunctionStage,
     expr::HMIRExprID,
     ty::{HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext},
 };
@@ -27,7 +27,7 @@ use crate::{
     log::hmir_error,
     value::{
         self, HMIRApplication, HMIRValue, HMIRValueKind, address::Addressable,
-        immediate::HMIRImmValue,
+        immediate::{HMIRImmValue, ReifyBody},
     },
 };
 
@@ -403,10 +403,9 @@ pub(crate) fn hmir_call(
 
     let closure = match callee.kind() {
         HMIRValueKind::Immediate(HMIRImmValue::Reify {
-            code,
-            closure: true,
+            body: ReifyBody::Closure(quote),
             ..
-        }) if context.is_comptime() => Some(code),
+        }) if context.is_comptime() => Some(quote),
         _ => None,
     };
     let constructor = match *callee.kind() {
@@ -434,8 +433,8 @@ pub(crate) fn hmir_call(
         });
     }
     let return_type = *signature.return_type();
-    if let Some(code) = closure {
-        return staged::call_closure(context, code, &values, return_type);
+    if let Some(quote) = closure {
+        return staged::call_closure(context, quote.get(), &values, return_type, span);
     }
     match (constructor, value::as_function(&callee)) {
         (Some((ty, variant)), _) if !context.is_runtime() => {
@@ -548,6 +547,9 @@ pub fn finish(
     return_type: HMIRTypeID,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
+    if context.expectations().requires_constexpr() {
+        require_constexpr_callee(context, callee, span)?;
+    }
     let result = match context.is_unevaluated() {
         true => HMIRValue::new(
             return_type,
@@ -567,4 +569,38 @@ pub fn finish(
 
         _ => Ok(Evaluation::Ready(result)),
     }
+}
+
+fn require_constexpr_callee(
+    context: &mut LocalLoweringContext,
+    callee: &HMIRValue,
+    span: &TokenRange,
+) -> CHLResult<()> {
+    let base = match value::into_application(callee.clone()) {
+        Ok(application) => *application.callee,
+        Err(callee) => callee,
+    };
+    if matches!(
+        base.kind(),
+        HMIRValueKind::Immediate(
+            HMIRImmValue::Constructor { .. }
+                | HMIRImmValue::Reify {
+                    body: ReifyBody::Closure(_),
+                    ..
+                },
+        )
+    ) {
+        return Ok(());
+    }
+    if let Some(def) = value::as_function(&base) {
+        let function = symbol::function(context.env_mut(), def)?;
+        if function.signature().stage() == HMIRFunctionStage::Comptime
+            || function.prototype().is_constexpr()
+        {
+            return Ok(());
+        }
+        return Err(dependent::require_constexpr_error(context, def, span));
+    }
+    Err(hmir_error(span, &mir::COMPTIME_UNAVAILABLE, "this function".into())
+        .with_note("closures must be 'constexpr'; use 'emit' for runtime-only code", None))
 }

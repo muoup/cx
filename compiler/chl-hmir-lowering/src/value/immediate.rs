@@ -51,6 +51,10 @@ impl HMIRImmediate {
         &self.value
     }
 
+    pub fn into_value(self) -> HMIRImmValue {
+        self.value
+    }
+
     pub fn origin(&self) -> Option<&Rc<ValueOrigin>> {
         self.origin.as_ref()
     }
@@ -110,8 +114,7 @@ pub enum HMIRImmValue {
     },
     Reify {
         ty: HMIRTypeID,
-        code: Box<HMIRImmediate>,
-        closure: bool,
+        body: ReifyBody,
     },
 
     Type(HMIRTypeID),
@@ -119,4 +122,10 @@ pub enum HMIRImmValue {
     // REVIEW: Do we need this?
     /// A value of a comptime-only type whose contents are unknown, standing in where nothing is evaluated
     Opaque,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ReifyBody {
+    Code(Box<HMIRImmediate>),
+    Closure(QuoteRef<HMIRImmediate>),
 }

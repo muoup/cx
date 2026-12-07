@@ -26,7 +26,7 @@ use crate::{
         staged, storage, types,
     },
     log::hmir_error,
-    value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
+    value::{self, HMIRValue, HMIRValueKind, immediate::{HMIRImmValue, ReifyBody}},
 };
 
 pub(crate) fn eval_local(
@@ -176,27 +176,30 @@ pub(crate) fn eval_let(
             None => value,
         };
         let value = coerce::collapse(context, value, &span)?;
-        if inferred_whole
-            && matches!(
-                value.kind(),
-                HMIRValueKind::Immediate(HMIRImmValue::Reify { closure: true, .. })
-            )
-        {
-            emit::storage::bind_local(context, local_id, value);
-            return Ok(Evaluation::Ready(value::unit(context.env())));
-        }
+        let closure = matches!(
+            value.kind(),
+            HMIRValueKind::Immediate(HMIRImmValue::Reify {
+                body: ReifyBody::Closure(_),
+                ..
+            })
+        );
         let inferred = types::qualify::value(context, value.ty(), &span);
         declared
             .try_complete(context, body, Some(inferred))?
             .and_then(context, body, move |context, body, ty| {
-                let value = coerce::implicit::standard(context, value, ty, &span)?;
-                if context.env().is_function(ty)
-                    && ((inferred_whole && value.is_application())
-                        || (is_runtime && !types::runtime_function(context.env(), ty)))
-                {
+                let direct_fn = context.env().is_function(ty)
+                    && ((inferred_whole && (value.is_application() || closure))
+                        || (is_runtime && !types::runtime_function(context.env(), ty)));
+                if direct_fn {
+                    let value = if closure {
+                        value
+                    } else {
+                        coerce::implicit::standard(context, value, ty, &span)?
+                    };
                     emit::storage::bind_local(context, local_id, value);
                     return Ok(Evaluation::Ready(value::unit(context.env())));
                 }
+                let value = coerce::implicit::standard(context, value, ty, &span)?;
                 let storage = match storage {
                     Some(storage) => storage,
                     None => declare(context, body, local_id, ty, &span)?,

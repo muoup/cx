@@ -46,10 +46,6 @@ impl BodyPrinter<'_> {
             }
             HMIRExprKind::Comptime(inner) => format!("comptime({})", self.inline(*inner)),
             HMIRExprKind::Piped(value) => format!("piped({})", self.inline(*value)),
-            HMIRExprKind::Splice { quote, args } => {
-                let args = args.iter().map(|arg| self.inline(*arg)).collect::<Vec<_>>();
-                format!("splice({})({})", self.inline(*quote), args.join(", "))
-            }
             HMIRExprKind::Reify { signature, value } => {
                 format!("reify({}, {})", self.inline(*signature), self.inline(*value))
             }

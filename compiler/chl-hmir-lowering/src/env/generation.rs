@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use chl_hmir::{HMIRDefID, ty::HMIRTypeID};
 use chl_mir::MIRFunctionID;
 
-use crate::value::immediate::HMIRImmediate;
+use crate::value::immediate::{HMIRImmediate, ReifyBody};
 
 /// Something the unit has to generate, as whatever refers to it asks for it
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -18,7 +18,7 @@ pub enum Generation {
     },
     /// The function constructing a variant of a tagged union from its payload
     Constructor { ty: HMIRTypeID, variant: usize },
-    Reify { ty: HMIRTypeID, code: HMIRImmediate },
+    Reify { ty: HMIRTypeID, body: ReifyBody },
 }
 
 ///

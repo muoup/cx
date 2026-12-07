@@ -10,6 +10,7 @@ pub struct Expectations {
     permission: Permission,
     pure: bool,
     escaping: bool,
+    constexpr_only: bool,
 }
 
 impl Expectations {
@@ -18,6 +19,7 @@ impl Expectations {
             permission,
             pure: false,
             escaping: false,
+            constexpr_only: false,
         }
     }
 
@@ -33,6 +35,15 @@ impl Expectations {
 
     pub fn allows_escape(self) -> bool {
         self.escaping
+    }
+
+    pub(crate) fn expecting_constexpr(mut self) -> Self {
+        self.constexpr_only = true;
+        self
+    }
+
+    pub(crate) fn requires_constexpr(self) -> bool {
+        self.constexpr_only
     }
 
     pub fn permission(self) -> Permission {

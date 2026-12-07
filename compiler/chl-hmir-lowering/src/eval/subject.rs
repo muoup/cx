@@ -188,6 +188,7 @@ pub(crate) fn shadow(
             let inner = shadow(context, inner.as_ref().clone(), span)?;
             Ok(HMIRValue::new(value.ty(), HMIRValueKind::Staged(Box::new(inner))))
         }
+        HMIRValueKind::Immediate(HMIRImmValue::Opaque) => placeholder(context, value.ty(), span),
         HMIRValueKind::Immediate(_) => Ok(value),
         _ => placeholder(context, value.ty(), span),
     }

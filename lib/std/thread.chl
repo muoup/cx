@@ -60,7 +60,7 @@ auto thread::spawn_with(
     thread(call_arg, return_arg, .A = A) self = { 0 };
     
     std::posix::raw::posix_status thread_fd = 
-        (std::posix::raw::posix_status) pthread_create(&self.posix_thread, NULL, @reify(fn(void*) -> void*, |auto pointer| => .{
+        (std::posix::raw::posix_status) pthread_create(&self.posix_thread, NULL, @reify(fn(void*) -> void*, |^void* pointer| => emit .{
             call_arg var;
             std::force_initialize(emit var, emit (call_arg*) pointer);
             

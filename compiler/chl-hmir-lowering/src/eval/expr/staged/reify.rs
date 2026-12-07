@@ -4,25 +4,24 @@ use chl_hmir::{
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
     unit::function::HMIRFnParam,
 };
-use chl_log::{CHLResult, catalogue::typecheck};
+use chl_log::{CHLResult, catalogue::typecheck, error::CHLError};
 use chl_mir::MIRFunctionID;
 use chl_tokens::TokenRange;
 
 use super::{Shape, lift, shape, signature as staged_signature};
 use crate::{
-    env::{HMIREnvironment, function::{ComptimeContext, FnContext, LocalLoweringContext}, generation::Generation},
-    eval::{
-        EvalResult, comptime,
-        deduce::Incomplete,
-        eval_type,
-        flow::Evaluation,
-        types,
+    env::{
+        HMIREnvironment,
+        function::{ComptimeContext, FnContext, LocalLoweringContext},
+        generation::Generation,
     },
+    eval::{EvalResult, coerce, comptime, deduce::Incomplete, eval_type, flow::Evaluation, types},
     log::hmir_error,
     lower,
     value::{
         HMIRValue,
-        immediate::{HMIRImmValue, HMIRImmediate},
+        immediate::{HMIRImmValue, HMIRImmediate, ReifyBody},
+        staged::Quote,
     },
 };
 
@@ -45,10 +44,10 @@ pub(crate) fn eval_reify(
                         build(context, body, signature, value_expr, &span)
                     }
                     None => {
-                        let code = freeze_code(context, body, value_expr, None)?
+                        let code = comptime::freeze(context, body, value_expr, None)?
                             .complete(context, body, None)?;
                         let signature = synthesize(context, &code, &sig_span)?;
-                        finish(context, signature, code, false, &span)
+                        finish(context, signature, code, &span)
                     }
                 }
             });
@@ -63,7 +62,7 @@ pub(crate) fn eval_reify(
 pub(crate) fn function(
     env: &mut HMIREnvironment,
     ty: HMIRTypeID,
-    code: &HMIRImmediate,
+    body: &ReifyBody,
     span: &TokenRange,
 ) -> CHLResult<MIRFunctionID> {
     let HMIRTypeKind::Function { signature, .. } = env.resolve_kind(ty) else {
@@ -74,7 +73,7 @@ pub(crate) fn function(
         env,
         Generation::Reify {
             ty,
-            code: code.clone(),
+            body: body.clone(),
         },
         &signature,
         span,
@@ -97,58 +96,86 @@ fn build(
         })
         .collect();
     let target = staged_signature(context, params, *signature.return_type(), span);
-    let code = freeze_code(context, body, value_expr, Some(target))?.complete(
+    let code = comptime::freeze(context, body, value_expr, Some(target))?.complete(
         context,
         body,
         Some(target),
     )?;
-    finish(context, signature, code, false, span)
+    finish(context, signature, code, span)
 }
 
-fn freeze_code(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    expr: HMIRExprID,
-    target: Option<HMIRTypeID>,
-) -> EvalResult<Evaluation<HMIRValue>> {
-    let node = body.expr(expr);
-    if let HMIRExprKind::Quote {
-        params,
-        body: root,
-        arrow: true,
-    } = node.kind()
-    {
-        return comptime::frozen(context, node.span(), |child| {
-            super::quote::emitted(child, body, params, *root, node.span())?
-                .try_complete(child, body, target)
-        });
-    }
-    comptime::freeze(context, body, expr, target)
-}
-
-pub(super) fn finish(
+fn finish(
     context: &mut LocalLoweringContext,
     signature: HMIRFnSignature<HMIRTypeID>,
     code: HMIRValue,
-    closure: bool,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let destination = if closure {
-        "an ordinary closure"
-    } else {
-        "'@reify'"
+    let code = comptime::independent(context, code, "'@reify'", span)?;
+    Ok(Evaluation::Ready(make(
+        context,
+        signature,
+        ReifyBody::Code(Box::new(code)),
+        span,
+    )))
+}
+
+pub(super) fn closure(
+    context: &mut LocalLoweringContext,
+    params: Vec<HMIRTypeID>,
+    result: HMIRTypeID,
+    quote: Quote,
+    span: &TokenRange,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    let signature = HMIRFnSignature::new(
+        HMIRFunctionStage::Runtime,
+        params
+            .into_iter()
+            .map(|ty| HMIRFnParam::new(false, ty))
+            .collect(),
+        result,
+        false,
+        HMIRContract::default(),
+    );
+    let ty = types::callable(context.env_mut(), signature.clone(), span);
+    let code = comptime::independent(
+        context,
+        HMIRValue::new(ty, quote.into_kind()),
+        "an ordinary closure",
+        span,
+    )?;
+    let HMIRImmValue::Quote(quote) = code.into_value() else {
+        unreachable!("a closure immediate holds a quote");
     };
-    let code = comptime::independent(context, code, destination, span)?;
+    Ok(Evaluation::Ready(make(
+        context,
+        signature,
+        ReifyBody::Closure(quote),
+        span,
+    )))
+}
+
+fn make(
+    context: &mut LocalLoweringContext,
+    signature: HMIRFnSignature<HMIRTypeID>,
+    body: ReifyBody,
+    span: &TokenRange,
+) -> HMIRValue {
     let callable = types::callable(context.env_mut(), signature, span);
     let ty = context.env().referent(callable);
-    Ok(Evaluation::Ready(HMIRValue::new(
-        callable,
-        HMIRImmValue::Reify {
-            ty,
-            code: Box::new(code),
-            closure,
-        },
-    )))
+    HMIRValue::new(callable, HMIRImmValue::Reify { ty, body })
+}
+
+fn requirement(
+    env: &HMIREnvironment,
+    expected: &str,
+    ty: HMIRTypeID,
+    span: &TokenRange,
+) -> CHLError {
+    hmir_error(
+        span,
+        &typecheck::TYPE_REQUIREMENT,
+        ("@reify".into(), expected.into(), Some(types::name(env, ty))),
+    )
 }
 
 fn runtime_signature(
@@ -159,40 +186,22 @@ fn runtime_signature(
 ) -> CHLResult<HMIRFnSignature<HMIRTypeID>> {
     let candidate = if unwrap_indirection {
         let referent = env.referent(ty);
-        match env.resolve_kind(referent) {
-            HMIRTypeKind::PointerTo { inner, .. } => *inner,
-            _ => referent,
-        }
+        env.pointer_inner(referent).unwrap_or(referent)
     } else {
         ty
     };
     let HMIRTypeKind::Function { signature, .. } = env.resolve_kind(candidate) else {
-        return Err(hmir_error(
-            span,
-            &typecheck::TYPE_REQUIREMENT,
-            ("@reify".into(), "a function type".into(), Some(types::name(env, ty))),
-        ));
+        return Err(requirement(env, "a function type", ty, span));
     };
     if !types::runtime_function(env, candidate) {
-        return Err(hmir_error(
-            span,
-            &typecheck::TYPE_REQUIREMENT,
-            (
-                "@reify".into(),
-                "a runtime function type".into(),
-                Some(types::name(env, candidate)),
-            ),
-        ));
+        return Err(requirement(env, "a runtime function type", candidate, span));
     }
     if signature.is_variadic() {
-        return Err(hmir_error(
+        return Err(requirement(
+            env,
+            "a non-variadic function type",
+            candidate,
             span,
-            &typecheck::TYPE_REQUIREMENT,
-            (
-                "@reify".into(),
-                "a non-variadic function type".into(),
-                Some(types::name(env, candidate)),
-            ),
         ));
     }
     Ok(signature.clone())
@@ -205,28 +214,12 @@ fn synthesize(
 ) -> CHLResult<HMIRFnSignature<HMIRTypeID>> {
     let env = context.env();
     let Some(Shape { params, result }) = shape(env, code.ty()) else {
-        return Err(hmir_error(
-            span,
-            &typecheck::TYPE_REQUIREMENT,
-            (
-                "@reify".into(),
-                "a staged expression".into(),
-                Some(types::name(env, code.ty())),
-            ),
-        ));
+        return Err(requirement(env, "a staged expression", code.ty(), span));
     };
     let mut runtime_params = Vec::with_capacity(params.len());
     for param in params {
         let HMIRTypeKind::Staged(inner) = env.resolve_kind(param) else {
-            return Err(hmir_error(
-                span,
-                &typecheck::TYPE_REQUIREMENT,
-                (
-                    "@reify".into(),
-                    "a staged parameter type".into(),
-                    Some(types::name(env, param)),
-                ),
-            ));
+            return Err(requirement(env, "a staged parameter type", param, span));
         };
         types::require_runtime(env, *inner, span)?;
         runtime_params.push(HMIRFnParam::new(false, *inner));
@@ -243,15 +236,26 @@ fn synthesize(
 
 pub(crate) fn call_closure(
     context: &mut LocalLoweringContext,
-    code: &HMIRImmediate,
+    quote: &Quote<HMIRImmediate>,
     args: &[HMIRValue],
     result: HMIRTypeID,
+    span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let HMIRImmValue::Quote(quote) = code.value() else {
-        unreachable!("an ordinary closure is represented by its body")
-    };
-    let frame = FnContext::Comptime(ComptimeContext::new());
     let evaluation = context.evaluation();
-    let mut child = context.child(None, frame, Some(evaluation)).with_return_type(result);
-    super::quote::expand(&mut child, quote.get(), args, Some(result))
+    let mut child = context
+        .child(
+            None,
+            FnContext::Comptime(ComptimeContext::new()),
+            Some(evaluation),
+        )
+        .with_return_type(result);
+    let mut bound = Vec::with_capacity(args.len());
+    for arg in args {
+        bound.push(if child.env().is_reference(arg.ty()) {
+            arg.clone()
+        } else {
+            coerce::temporary(&mut child, arg, span)?
+        });
+    }
+    super::quote::expand(&mut child, quote, &bound, Some(result), true)
 }

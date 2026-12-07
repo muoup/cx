@@ -1,11 +1,14 @@
 use std::rc::Rc;
 
 use chl_hmir::{
-    HMIRBodyContext, HMIRContract, HMIRFnSignature, HMIRFunctionStage,
+    HMIRBodyContext, HMIRFunctionStage,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
-    unit::function::HMIRFnParam,
+    ty::{
+        HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind,
+        aggregate::{HMIRDeclaredMove, HMIRTypeSemantics},
+        context::HMIRTypeContext,
+    },
 };
 use chl_log::{
     CHLResult,
@@ -13,7 +16,7 @@ use chl_log::{
 };
 use chl_tokens::TokenRange;
 
-use super::{Shape, captures, comptime_signature, lift, reify, shape, signature};
+use super::{Shape, captures, function_signature, lift, reify, shape, unlift};
 use crate::{
     emit,
     env::function::{
@@ -28,11 +31,7 @@ use crate::{
         types,
     },
     log::hmir_error,
-    value::{
-        HMIRValue, HMIRValueKind,
-        immediate::HMIRImmValue,
-        staged::{Quote, QuoteBody},
-    },
+    value::{HMIRValue, HMIRValueKind, immediate::HMIRImmValue, staged::Quote},
 };
 
 // Emitting code that is already being emitted changes nothing, so it stands as the code itself
@@ -41,13 +40,12 @@ pub(crate) fn eval_quote(
     body: &HMIRBodyContext,
     params: &[HMIRLocalID],
     root: HMIRExprID,
-    arrow: bool,
     span: &TokenRange,
     expected: Option<HMIRTypeID>,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     match context.is_runtime() && params.is_empty() {
         true => eval_expected(context, body, root, expected),
-        false => capture(context, body, params, root, arrow, span),
+        false => capture(context, body, params, root, span),
     }
 }
 
@@ -56,67 +54,24 @@ pub(super) fn capture(
     body: &HMIRBodyContext,
     params: &[HMIRLocalID],
     root: HMIRExprID,
-    arrow: bool,
-    span: &TokenRange,
-) -> EvalResult<Evaluation<HMIRValue>> {
-    let (code, arrow) = parsed_closure(context, body, params, root, arrow)?;
-    complete(context, code, arrow, span)
-}
-
-pub(crate) fn parsed_closure(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    params: &[HMIRLocalID],
-    root: HMIRExprID,
-    arrow: bool,
-) -> CHLResult<(Quote, bool)> {
-    let (root, arrow) = match body.expr(root).kind() {
-        HMIRExprKind::Quote { arrow: false, params, body } if arrow && params.is_empty() => {
-            (*body, false)
-        }
-        _ => (root, arrow),
-    };
-    let code = closure(context, body, params, root)?;
-    let code = if !arrow && !params.is_empty() {
-        code.with_body(QuoteBody::Continuation)
-    } else {
-        code
-    };
-    Ok((code, arrow))
-}
-
-pub(super) fn emitted(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    params: &[HMIRLocalID],
-    root: HMIRExprID,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let code = closure(context, body, params, root)?;
-    complete(context, code, false, span)
-}
-
-fn complete(
-    context: &mut LocalLoweringContext,
-    code: Quote,
-    arrow: bool,
-    span: &TokenRange,
-) -> EvalResult<Evaluation<HMIRValue>> {
     let span = span.clone();
     let pending =
         Incomplete::synthesizing(
             context,
             &span.clone(),
             move |context, _, expected| match expected {
-                Some(expected) => resolve(context, code, arrow, expected, &span),
-                None => synthesized(context, code, arrow, &span),
+                Some(expected) => resolve(context, code, expected, &span),
+                None => synthesized(context, code, &span),
             },
         );
     Ok(Evaluation::Incomplete(pending))
 }
 
 // The quote a closure makes where it is evaluated, before it is typed
-fn closure(
+pub(crate) fn closure(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     params: &[HMIRLocalID],
@@ -135,44 +90,55 @@ fn closure(
 fn synthesized(
     context: &mut LocalLoweringContext,
     code: Quote,
-    arrow: bool,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let declared = declared(context, &code, None)?;
-    let Some(types) = declared.into_iter().collect::<Option<Vec<_>>>() else {
+    let Some(types) = declared(context, &code, None)?
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+    else {
         return Err(hmir_error(span, &typecheck::CANNOT_INFER, "this type".into()).into());
     };
-    let ordinary = ordinary(context, &code, arrow, &types);
-    let result = if arrow && !ordinary {
-        synthesize_comptime(context, &code, &types, span)?.ready()?
-    } else {
-        synthesize(context, &code, &types, ordinary, span)?.ready()?
-    };
-    if ordinary {
-        let result = types::qualify::value(context, result, span);
-        return runtime(context, code, types, result, span);
+    let result = synthesize(context, &code, &types, None, span)?.ready()?;
+    if code.params().is_empty() {
+        let ty = lift(context.env_mut(), result, span);
+        return Ok(Evaluation::Ready(HMIRValue::new(ty, code.into_kind())));
     }
-    let (ty, code) = if arrow {
-        (
-            comptime_signature(context, types, result, span),
-            code.with_body(QuoteBody::Comptime),
-        )
-    } else {
-        (signature(context, types, result, span), code)
-    };
+    if ordinary(context, &code, &types)
+        && !types::comptime_only(context.env(), context.env().referent(result))
+    {
+        let result = types::qualify::value(context, result, span);
+        return reify::closure(context, types, result, code, span);
+    }
+    let ty = function_signature(context, HMIRFunctionStage::Comptime, types, result, span);
     Ok(Evaluation::Ready(HMIRValue::new(ty, code.into_kind())))
 }
 
 pub(crate) fn synthesize(
     context: &mut LocalLoweringContext,
     quote: &Quote,
-    types: &[HMIRTypeID],
-    ordinary: bool,
+    params: &[HMIRTypeID],
+    expected: Option<HMIRTypeID>,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRTypeID>> {
+    let emitted = quote.params().is_empty();
+    let ordinary = ordinary(context, quote, params);
+    let unit = context.unit(quote.source());
+    let body = unit
+        .body(quote.root().body())
+        .expect("a quoted body exists");
     deduce::typed(context, span, true, |context| {
-        let mut args = Vec::with_capacity(types.len());
-        for &param in types {
+        let quote = deduce::shadowed(context, quote, span)?;
+        if !emitted && !ordinary {
+            let args = params
+                .iter()
+                .map(|&ty| HMIRValue::new(ty, HMIRImmValue::Opaque))
+                .collect::<Vec<_>>();
+            return comptime::frozen(context, span, |child| {
+                expand(child, &quote, &args, None, false)?.try_complete(child, body, None)
+            });
+        }
+        let mut args = Vec::with_capacity(params.len());
+        for &param in params {
             let arg = if ordinary && !context.env().is_reference(param) {
                 emit::storage::scratch(context, param, span)?
             } else {
@@ -180,61 +146,48 @@ pub(crate) fn synthesize(
             };
             args.push(arg);
         }
-        let quote = deduce::shadowed(context, quote, span)?;
-        expand(context, &quote, &args, None)
-    })
-}
-
-pub(crate) fn synthesize_comptime(
-    context: &mut LocalLoweringContext,
-    quote: &Quote,
-    params: &[HMIRTypeID],
-    span: &TokenRange,
-) -> EvalResult<Evaluation<HMIRTypeID>> {
-    deduce::typed(context, span, true, |context| {
-        let args = params
-            .iter()
-            .map(|&ty| HMIRValue::new(ty, HMIRImmValue::Opaque))
-            .collect::<Vec<_>>();
-        let quote = deduce::shadowed(context, quote, span)?.with_body(QuoteBody::Comptime);
-        comptime::frozen(context, span, |child| {
-            expand(child, &quote, &args, None)?.try_complete(child, &HMIRBodyContext::new(), None)
-        })
+        if ordinary {
+            let expectations = context.expectations().expecting_constexpr();
+            flow::scoped(context, expectations, |context| {
+                expand(context, &quote, &args, expected, false)
+            })
+        } else {
+            expand(context, &quote, &args, expected, false)
+        }
     })
 }
 
 fn resolve(
     context: &mut LocalLoweringContext,
     code: Quote,
-    arrow: bool,
     expected: HMIRTypeID,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let env = context.env();
+    if code.params().is_empty() {
+        let result = match shape(env, expected) {
+            Some(Shape { params, .. }) if !params.is_empty() => {
+                let count = ("staged expression".into(), params.len(), 0, false);
+                return Err(hmir_error(span, &typecheck::ARGUMENT_COUNT, count).into());
+            }
+            Some(Shape { result, .. }) => result,
+            None => expected,
+        };
+        let ty = lift(context.env_mut(), result, span);
+        return Ok(Evaluation::Ready(HMIRValue::new(ty, code.into_kind())));
+    }
+
     let function = env
         .pointer_inner(expected)
         .unwrap_or_else(|| env.referent(expected));
     let runtime_target = types::runtime_function(env, function);
-    let Shape { params, result } = match env.resolve_kind(function) {
-        HMIRTypeKind::Function { signature, .. } if arrow => Shape {
-            params: signature.params().iter().map(|param| *param.ty()).collect(),
-            result: *signature.return_type(),
-        },
-        _ => match shape(env, expected) {
-            Some(shape) => shape,
-            None if !code.params().is_empty() => {
-                let conversion = (
-                    "a staged closure".into(),
-                    types::name(context.env(), expected),
-                );
-                return Err(hmir_error(span, &typecheck::INVALID_CONVERSION, conversion).into());
-            }
-            None => Shape {
-                params: Vec::new(),
-                result: expected,
-            },
-        },
+    let HMIRTypeKind::Function { signature, .. } = env.resolve_kind(function) else {
+        let conversion = ("a staged closure".into(), types::name(env, expected));
+        return Err(hmir_error(span, &typecheck::INVALID_CONVERSION, conversion).into());
     };
+    let stage = signature.stage();
+    let params: Vec<_> = signature.params().iter().map(|param| *param.ty()).collect();
+    let result = *signature.return_type();
     if params.len() != code.params().len() {
         let count = (
             "staged expression".into(),
@@ -244,16 +197,19 @@ fn resolve(
         );
         return Err(hmir_error(span, &typecheck::ARGUMENT_COUNT, count).into());
     }
-    if ordinary(context, &code, arrow, &params)
-        && (runtime_target || super::is_code(context, result))
-    {
-        let result = super::unlift(context.env(), result);
-        let params = ordinary_parameters(context, &code, &params, span)?;
-        let inferred = synthesize(context, &code, &params, true, span)?
-            .try_complete(context, &HMIRBodyContext::new(), Some(result))?
-            .ready()?;
-        let result = if runtime_target
-            || context.env().is_reference(result)
+
+    let declared = declared(context, &code, Some(&params))?;
+    let actual: Vec<_> = declared
+        .iter()
+        .zip(&params)
+        .map(|(declared, expected)| declared.unwrap_or(*expected))
+        .collect();
+    if ordinary(context, &code, &actual) && (runtime_target || super::is_code(context, result)) {
+        let result = unlift(context.env(), result);
+        let expected_result = (!context.env().is_void(result)).then_some(result);
+        let inferred = synthesize(context, &code, &actual, expected_result, span)?.ready()?;
+        let result = if !context.env().is_void(result)
+            || runtime_target
             || matches!(
                 context.env().resolve_kind(inferred),
                 HMIRTypeKind::Unreachable
@@ -262,14 +218,13 @@ fn resolve(
         } else {
             types::qualify::value(context, inferred, span)
         };
-        return runtime(context, code, params, result, span);
+        return reify::closure(context, actual, result, code, span);
     }
-    let declared = declared(context, &code, Some(&params))?;
+
     for (actual, expected) in declared.into_iter().zip(&params) {
-        let Some(actual) = actual else {
-            continue;
-        };
-        if !context.env().same_type(actual, *expected) {
+        if let Some(actual) = actual
+            && !context.env().same_type(actual, *expected)
+        {
             let names = (
                 "staged parameter".into(),
                 types::name(context.env(), *expected),
@@ -278,14 +233,7 @@ fn resolve(
             return Err(hmir_error(span, &typecheck::TYPE_MISMATCH, names).into());
         }
     }
-    let (ty, code) = if arrow {
-        (
-            comptime_signature(context, params, result, span),
-            code.with_body(QuoteBody::Comptime),
-        )
-    } else {
-        (signature(context, params, result, span), code)
-    };
+    let ty = function_signature(context, stage, params, result, span);
     Ok(Evaluation::Ready(HMIRValue::new(ty, code.into_kind())))
 }
 
@@ -298,149 +246,47 @@ pub(crate) fn declared(
     let body = unit
         .body(quote.root().body())
         .expect("a quoted body exists");
-    let captures = quote
+    let captures: Vec<_> = quote
         .captures()
         .iter()
         .filter_map(|(local, value)| Some((*local, comptime::known(context, value)?)))
-        .collect::<Vec<_>>();
+        .collect();
     let evaluation = context.evaluation();
-    let comptime = FnContext::Comptime(ComptimeContext::new());
     let mut child = context
-        .child(None, comptime, Some(evaluation))
+        .child(
+            None,
+            FnContext::Comptime(ComptimeContext::new()),
+            Some(evaluation),
+        )
         .sourced(quote.source());
     for (local, value) in captures {
         emit::storage::bind_local(&mut child, local, value);
     }
-    let mut types = Vec::with_capacity(quote.params().len());
-    for (index, local) in quote.params().iter().enumerate() {
-        let declared = body.local(*local).ty();
-        let expected = expected.map(|expected| expected[index]);
-        if quote.body() == QuoteBody::Continuation
-            && inferred_reference(body, declared)
-            && let Some(expected) = expected
-            && let HMIRTypeKind::Staged(inner) = *child.env().resolve_kind(expected)
-        {
-            let reference = if child.env().is_reference(inner) {
-                inner
-            } else {
-                types::reference(child.env_mut(), inner, None, body.expr(declared).span())
-            };
-            let reference = parameter_type(&mut child, body, declared, Some(reference))?
-                .expect("a contextual reference type completes auto&");
-            types.push(Some(lift(child.env_mut(), reference, body.expr(declared).span())));
-        } else {
-            types.push(parameter_type(&mut child, body, declared, expected)?);
-        }
-    }
-    Ok(types)
+    quote
+        .params()
+        .iter()
+        .enumerate()
+        .map(|(index, local)| {
+            let expected = expected.map(|expected| expected[index]);
+            parameter_type(&mut child, body, body.local(*local).ty(), expected, false)
+        })
+        .collect()
 }
 
 pub(crate) fn ordinary(
     context: &mut LocalLoweringContext,
     quote: &Quote,
-    arrow: bool,
     params: &[HMIRTypeID],
 ) -> bool {
     let unit = context.unit(quote.source());
     let body = unit
         .body(quote.root().body())
         .expect("a quoted body exists");
-    arrow
-        && !quote.params().iter().any(|local| {
-            matches!(body.expr(body.local(*local).ty()).kind(),
-                HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Staged(_)))
-        })
-        && params.iter().all(|&ty| {
-            let env = context.env();
-            let inner = match env.resolve_kind(ty) {
-                HMIRTypeKind::Staged(inner) => *inner,
-                _ => ty,
-            };
-            !types::comptime_only(env, env.referent(inner))
-        })
-}
-
-pub(crate) fn ordinary_parameters(
-    context: &mut LocalLoweringContext,
-    quote: &Quote,
-    params: &[HMIRTypeID],
-    span: &TokenRange,
-) -> CHLResult<Vec<HMIRTypeID>> {
-    let unit = context.unit(quote.source());
-    let body = unit
-        .body(quote.root().body())
-        .expect("a quoted body exists");
-    let params = quote
-        .params()
-        .iter()
-        .zip(params)
-        .map(|(local, ty)| {
-            let ty = match context.env().resolve_kind(*ty) {
-                HMIRTypeKind::Staged(inner) => *inner,
-                _ => *ty,
-            };
-            let declared = body.local(*local).ty();
-            if matches!(body.expr(declared).kind(), HMIRExprKind::Hole(_)) {
-                types::qualify::value(context, ty, span)
-            } else if inferred_reference(body, declared) && !context.env().is_reference(ty) {
-                types::reference(context.env_mut(), ty, None, span)
-            } else {
-                ty
-            }
-        })
-        .collect::<Vec<_>>();
-    let declared = declared(context, quote, Some(&params))?;
-    Ok(params
-        .into_iter()
-        .zip(declared)
-        .map(|(expected, declared)| declared.unwrap_or(expected))
-        .collect())
-}
-
-pub(crate) fn runtime_signature(
-    params: &[HMIRTypeID],
-    result: HMIRTypeID,
-) -> HMIRFnSignature<HMIRTypeID> {
-    HMIRFnSignature::new(
-        HMIRFunctionStage::Runtime,
-        params
+    !quote.params().is_empty()
+        && !matches!(body.expr(quote.root()).kind(), HMIRExprKind::Quote { params, .. } if params.is_empty())
+        && params
             .iter()
-            .map(|&ty| HMIRFnParam::new(false, ty))
-            .collect(),
-        result,
-        false,
-        HMIRContract::default(),
-    )
-}
-
-fn runtime(
-    context: &mut LocalLoweringContext,
-    code: Quote,
-    params: Vec<HMIRTypeID>,
-    result: HMIRTypeID,
-    span: &TokenRange,
-) -> EvalResult<Evaluation<HMIRValue>> {
-    let signature = runtime_signature(&params, result);
-    let staged_params = params
-        .into_iter()
-        .map(|ty| lift(context.env_mut(), ty, span))
-        .collect();
-    let ty = super::signature(context, staged_params, result, span);
-    let code = code.with_body(QuoteBody::Function);
-    reify::finish(
-        context,
-        signature,
-        HMIRValue::new(ty, code.into_kind()),
-        true,
-        span,
-    )
-}
-
-fn inferred_reference(body: &HMIRBodyContext, id: HMIRExprID) -> bool {
-    matches!(body.expr(id).kind(),
-        HMIRExprKind::Type(ty) if matches!(ty.kind(),
-            HMIRExprTypeKind::ReferenceTo { inner, .. }
-                if matches!(body.expr(*inner).kind(), HMIRExprKind::Hole(_))))
+            .all(|&ty| !types::comptime_only(context.env(), context.env().referent(ty)))
 }
 
 fn parameter_type(
@@ -448,23 +294,50 @@ fn parameter_type(
     body: &HMIRBodyContext,
     expr: HMIRExprID,
     expected: Option<HMIRTypeID>,
+    preserve_qualifiers: bool,
 ) -> CHLResult<Option<HMIRTypeID>> {
     let node = body.expr(expr);
+    let span = node.span();
     match node.kind() {
-        HMIRExprKind::Hole(_) => return Ok(expected),
+        HMIRExprKind::Hole(_) => {
+            return Ok(expected.map(|ty| {
+                let inner = unlift(context.env(), ty);
+                if preserve_qualifiers {
+                    context.env().referent(inner)
+                } else {
+                    types::qualify::value(context, inner, span)
+                }
+            }));
+        }
         HMIRExprKind::Type(ty) => match ty.kind() {
             HMIRExprTypeKind::Staged(inner) => {
                 let expected = expected.and_then(|ty| match context.env().resolve_kind(ty) {
                     HMIRTypeKind::Staged(inner) => Some(*inner),
                     _ => None,
                 });
-                return Ok(parameter_type(context, body, *inner, expected)?
-                    .map(|inner| lift(context.env_mut(), inner, node.span())));
+                return Ok(parameter_type(context, body, *inner, expected, false)?
+                    .map(|inner| lift(context.env_mut(), inner, span)));
             }
             HMIRExprTypeKind::ReferenceTo { inner, .. } => {
-                let expected = expected.and_then(|ty| context.env().reference_inner(ty));
-                return Ok(parameter_type(context, body, *inner, expected)?
-                    .map(|inner| types::reference(context.env_mut(), inner, None, node.span())));
+                let expected = expected.map(|ty| context.env().referent(unlift(context.env(), ty)));
+                return Ok(parameter_type(context, body, *inner, expected, true)?
+                    .map(|inner| types::reference(context.env_mut(), inner, None, span)));
+            }
+            HMIRExprTypeKind::Nominal { inner, .. }
+                if !ty.semantics().unsafe_move
+                    && ty.semantics().move_semantics == HMIRDeclaredMove::default() =>
+            {
+                let qualifiers = HMIRTypeSemantics {
+                    constant: ty.semantics().constant,
+                    volatile: ty.semantics().volatile,
+                    ..Default::default()
+                };
+                let expected =
+                    expected.map(|ty| types::qualify::remove(context, ty, qualifiers, span));
+                return Ok(
+                    parameter_type(context, body, *inner, expected, preserve_qualifiers)?
+                        .map(|inner| types::qualify::specify(context, inner, qualifiers, span)),
+                );
             }
             _ => {}
         },
@@ -478,18 +351,19 @@ fn parameter_type(
     .map(Some)
 }
 
-pub(super) fn expand<V: Clone + Into<HMIRValue>>(
+pub(crate) fn expand<V: Clone + Into<HMIRValue>>(
     context: &mut LocalLoweringContext,
     quote: &Quote<V>,
     args: &[HMIRValue],
     expected: Option<HMIRTypeID>,
+    allow_return: bool,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let unit = context.unit(quote.source());
     let body = unit
         .body(quote.root().body())
         .expect("a quoted body exists");
     let span = body.expr(quote.root()).span();
-    let mut bindings: Bindings = quote
+    let bindings: Bindings = quote
         .captures()
         .iter()
         .map(|(&local, value)| (local, value.clone().into()))
@@ -500,52 +374,30 @@ pub(super) fn expand<V: Clone + Into<HMIRValue>>(
             runtime.scopes_mut().push(scope, None, bindings);
         }
         FnContext::Comptime(comptime) => {
-            if quote.body() == QuoteBody::Comptime {
-                let mut runtime_captures = (*comptime.runtime_captures).clone();
-                bindings.retain(|local, value| {
-                    if matches!(
+            let (known, runtime): (Bindings, Bindings) =
+                bindings.into_iter().partition(|(_, value)| {
+                    matches!(
                         value.kind(),
                         HMIRValueKind::Immediate(_)
                             | HMIRValueKind::Quote(_)
                             | HMIRValueKind::Staged(_)
                             | HMIRValueKind::Application(_)
-                    ) {
-                        return true;
-                    }
-                    runtime_captures.insert(*local, value.clone());
-                    false
+                    )
                 });
-                comptime.runtime_captures = Rc::new(runtime_captures);
+            if !runtime.is_empty() {
+                let mut captures = (*comptime.runtime_captures).clone();
+                captures.extend(runtime);
+                comptime.runtime_captures = Rc::new(captures);
             }
-            comptime.scopes_mut().push(ComptimeScope::quoted(), None, bindings);
+            comptime
+                .scopes_mut()
+                .push(ComptimeScope::quoted(), None, known);
         }
     }
 
     let source = quote.source();
     let completion = context.relocated(source, |context| {
         for (local, value) in quote.params().iter().zip(args.iter().cloned()) {
-            let declared = body.local(*local).ty();
-            let value = if quote.body() == QuoteBody::Continuation
-                && matches!(body.expr(declared).kind(), HMIRExprKind::Hole(_))
-                && let HMIRTypeKind::Staged(inner) = *context.env().resolve_kind(value.ty())
-            {
-                let ty = types::qualify::value(context, inner, span);
-                let value = super::materialize(context, value, span)?.ready()?;
-                bind_value(context, value, ty, span)?
-            } else if quote.body() == QuoteBody::Continuation
-                && inferred_reference(body, declared)
-                && matches!(context.env().resolve_kind(value.ty()), HMIRTypeKind::Staged(_))
-            {
-                super::materialize(context, value, span)?.ready()?
-            } else if context.is_comptime()
-                && quote.body() == QuoteBody::Function
-                && !context.env().is_reference(value.ty())
-            {
-                let ty = value.ty();
-                bind_value(context, value, ty, span)?
-            } else {
-                value
-            };
             emit::storage::bind_local(context, *local, value);
         }
         let span = span.clone();
@@ -558,9 +410,8 @@ pub(super) fn expand<V: Clone + Into<HMIRValue>>(
     });
     let completion = if context.is_comptime() {
         let span = span.clone();
-        let ordinary = quote.body() == QuoteBody::Function;
         flow::catch(completion, move |stop| match stop {
-            StopReason::Comptime(ComptimeStop::Return(value)) if ordinary => {
+            StopReason::Comptime(ComptimeStop::Return(value)) if allow_return => {
                 Ok(Evaluation::Ready(value))
             }
             _ => Err(hmir_error(&span, &mir::COMPTIME_CONTROL_ESCAPE, ()).into()),
@@ -576,41 +427,25 @@ pub(super) fn expand<V: Clone + Into<HMIRValue>>(
     })
 }
 
-fn bind_value(
-    context: &mut LocalLoweringContext,
-    value: HMIRValue,
-    ty: HMIRTypeID,
-    span: &TokenRange,
-) -> CHLResult<HMIRValue> {
-    let value = coerce::implicit::standard(context, value, ty, span)?;
-    let destination = emit::storage::scratch(context, ty, span)?;
-    crate::eval::storage::initialize(context, &destination, Some(&value), span)?;
-    Ok(destination)
-}
-
-pub(super) fn has_comptime_body(callee: &HMIRValue) -> bool {
+pub(super) fn is_closure(callee: &HMIRValue) -> bool {
     match callee.kind() {
-        HMIRValueKind::Immediate(HMIRImmValue::Quote(quote)) => {
-            quote.get().body() == QuoteBody::Comptime
-        }
-        HMIRValueKind::Quote(quote) => quote.get().body() == QuoteBody::Comptime,
+        HMIRValueKind::Immediate(HMIRImmValue::Quote(quote)) => !quote.get().params().is_empty(),
+        HMIRValueKind::Quote(quote) => !quote.get().params().is_empty(),
         _ => false,
     }
 }
 
-pub(super) fn apply_comptime(
+pub(super) fn expand_value(
     context: &mut LocalLoweringContext,
     callee: &HMIRValue,
     args: &[HMIRValue],
-    result: HMIRTypeID,
-    span: &TokenRange,
-) -> EvalResult<Evaluation<HMIRValue>> {
-    let evaluate = |context: &mut LocalLoweringContext| match callee.kind() {
+    expected: Option<HMIRTypeID>,
+) -> Option<EvalResult<Evaluation<HMIRValue>>> {
+    match callee.kind() {
         HMIRValueKind::Immediate(HMIRImmValue::Quote(quote)) => {
-            expand(context, quote.get(), args, Some(result))
+            Some(expand(context, quote.get(), args, expected, false))
         }
-        HMIRValueKind::Quote(quote) => expand(context, quote.get(), args, Some(result)),
-        _ => unreachable!("a comptime closure has a body"),
-    };
-    comptime::frozen(context, span, evaluate)
+        HMIRValueKind::Quote(quote) => Some(expand(context, quote.get(), args, expected, false)),
+        _ => None,
+    }
 }

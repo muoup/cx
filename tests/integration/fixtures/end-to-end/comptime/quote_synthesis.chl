@@ -18,7 +18,7 @@ comptime ^void synthesized() {
         int y = 5;
         bump(emit y);
         printf("%d %d %d\n", q, twice(q), y);
-        feed(|auto v| => printf("fed %d\n", v));
+        feed(|^auto v| => emit printf("fed %d\n", v));
     };
 }
 
