@@ -225,8 +225,8 @@ impl Display for LMIRInstruction {
             LMIRInstructionKind::Load { memory, ty, .. } => {
                 write!(f, "load {ty}, {memory}")
             }
-            LMIRInstructionKind::ZeroMemory { memory, ty: _ } => {
-                write!(f, "*{memory} := 0")
+            LMIRInstructionKind::ZeroMemory { memory, ty } => {
+                write!(f, "zero {ty}, {memory}")
             }
             LMIRInstructionKind::StructAccess {
                 struct_,

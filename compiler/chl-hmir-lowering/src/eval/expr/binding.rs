@@ -14,7 +14,7 @@ use chl_tokens::TokenRange;
 use crate::{
     emit,
     env::{
-        function::{EvaluationID, FnContext, LocalLoweringContext},
+        function::{EvaluationID, FnContext, LocalLoweringContext, runtime::Emission},
         resolver::demand,
     },
     eval::{
@@ -341,7 +341,8 @@ fn eval_statements(
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let mut dead = false;
     for (index, statement) in statements.iter().enumerate() {
-        let last = keep_last && index + 1 == statements.len();
+        let final_statement = index + 1 == statements.len();
+        let last = keep_last && final_statement;
         let result = eval_expected(
             context,
             body,
@@ -352,6 +353,13 @@ fn eval_statements(
             &result,
             Err(EvalExit::Stop(StopReason::Runtime(RuntimeStop::Diverged)))
         ) {
+            if final_statement {
+                // A yield can leave its block open until the enclosing expression merges its result.
+                if !context.is_unevaluated() {
+                    context.runtime_mut().set_emission(Emission::Suppressed);
+                }
+                return result;
+            }
             dead = true;
             unreachable(context);
             continue;
