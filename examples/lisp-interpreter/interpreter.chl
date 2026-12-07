@@ -23,7 +23,7 @@ void interpret(lisp_node& node) {
 
 void run(const str ref* source) {
     parser::parse(source)
-        |> std::tap(|auto t| => interpret(t))
+        |> std::tap(interpret)
         |> lisp_node::drop();
 }
 
