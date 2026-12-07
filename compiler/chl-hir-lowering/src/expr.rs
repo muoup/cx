@@ -48,16 +48,6 @@ pub(crate) fn lower_expr<'a>(
         HIRExprKind::Taken => {
             return log_hir_error(span, &mir::MALFORMED_HIR, "expression was taken".into());
         }
-        HIRExprKind::Then if !context.in_block() => {
-            return log_hir_error(
-                span,
-                &typecheck::INVALID_CONTEXT,
-                (
-                    "then expression".into(),
-                    "a scope that is not a block".into(),
-                ),
-            );
-        }
         HIRExprKind::Then => {
             let statements = context.lower_block_statements()?;
             context.block(statements, false, false, span)
@@ -195,8 +185,14 @@ pub(crate) fn lower_expr<'a>(
             let inner = lower_expr(context, inner)?;
             context.control(HMIRControlOp::Unsafe(inner), span)
         }
-        HIRExprKind::Closure { params, body } => lower_quote(context, params, body, span)?,
-        HIRExprKind::Emit { expr: inner } => lower_quote(context, &[], inner, span)?,
+        HIRExprKind::Closure { params, body } => lower_quote(
+            context,
+            params,
+            body,
+            !matches!(body.kind, HIRExprKind::Then),
+            span,
+        )?,
+        HIRExprKind::Emit { expr: inner } => lower_quote(context, &[], inner, false, span)?,
         HIRExprKind::Comptime { expr: inner } => {
             let inner = context.with_stage(true, |context| lower_expr(context, inner))?;
             context.push(HMIRExprKind::Comptime(inner), span)
@@ -405,6 +401,7 @@ pub(crate) fn lower_quote<'a>(
     context: &mut BodyLowering<'a>,
     params: &'a [HIRClosureParam],
     body: &'a HIRExpression,
+    arrow: bool,
     span: &TokenRange,
 ) -> CHLResult<HMIRExprID> {
     let types = params
@@ -421,7 +418,14 @@ pub(crate) fn lower_quote<'a>(
                 .collect();
             let body = lower_expr(this, body)?;
 
-            Ok(this.push(HMIRExprKind::Quote { params, body }, span))
+            Ok(this.push(
+                HMIRExprKind::Quote {
+                    arrow,
+                    params,
+                    body,
+                },
+                span,
+            ))
         })
     })
 }

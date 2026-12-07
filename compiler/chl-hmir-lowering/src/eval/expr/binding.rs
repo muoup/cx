@@ -26,7 +26,7 @@ use crate::{
         staged, storage, types,
     },
     log::hmir_error,
-    value::{self, HMIRValue},
+    value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
 };
 
 pub(crate) fn eval_local(
@@ -176,6 +176,15 @@ pub(crate) fn eval_let(
             None => value,
         };
         let value = coerce::collapse(context, value, &span)?;
+        if inferred_whole
+            && matches!(
+                value.kind(),
+                HMIRValueKind::Immediate(HMIRImmValue::Reify { closure: true, .. })
+            )
+        {
+            emit::storage::bind_local(context, local_id, value);
+            return Ok(Evaluation::Ready(value::unit(context.env())));
+        }
         let inferred = types::qualify::value(context, value.ty(), &span);
         declared
             .try_complete(context, body, Some(inferred))?

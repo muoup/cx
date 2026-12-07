@@ -39,7 +39,7 @@ auto try_allocate(comptime allocator(_) A, usize size) -> std::opt(std::allocati
     if (size == 0) return _::some({ NULL, 0 });
 
     return A.allocate(emit size)
-        |> std::opt::map(|auto val| => (std::allocation(A)) val);
+        |> std::opt::map(|^auto val| => emit (std::allocation(A)) val);
 }
 
 bool try_resize(std::allocation(_: A)& block, usize size) {

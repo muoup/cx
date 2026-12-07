@@ -1,8 +1,8 @@
 use chl_hmir::{
-    HMIRBodyContext,
+    HMIRBodyContext, HMIRFunctionStage,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRExprTypeKind, HMIRTypeID, context::HMIRTypeContext},
+    ty::{HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
 };
 use chl_log::{CHLResult, catalogue::{mir, typecheck}};
 use chl_tokens::TokenRange;
@@ -12,7 +12,7 @@ use crate::{
     eval::{
         EvalResult,
         binding::UnavailableLocal,
-        call::dependent::Frame,
+        call::dependent::{Frame, specialize_callback},
         comptime, eval, eval_type,
         flow::{self, EvalExit, Evaluation},
         staged, subject, types,
@@ -61,16 +61,17 @@ pub(crate) fn infer(
 ) -> EvalResult<()> {
     let function = deduction.function;
     let mut closures = Vec::new();
+    let mut templates = Vec::new();
     for (index, arg) in args.iter().enumerate().skip(from) {
         let Some(arg) = arg.filter(|_| !deduction.is_open(index)) else {
             continue;
         };
         if let Some(closure) = closure(body, arg) {
             closures.push((index, closure));
-        } else if let Some((actual, eta)) = try_actual_type(context, body, arg)? {
+        } else if let Some((actual, callback)) = try_actual_type(context, body, arg)? {
             let form = Form {
                 argument: true,
-                eta,
+                eta: callback.is_some(),
                 ..Form::new(function.body(), *function.signature().params()[index].ty())
             };
             let span = body.expr(arg).span();
@@ -78,6 +79,13 @@ pub(crate) fn infer(
                 index,
                 Input { ty: actual, span: span.clone() },
             );
+            if let Some(callback) = callback
+                && let HMIRTypeKind::Function { signature, .. } =
+                    context.env().resolve_kind(context.env().referent(actual))
+                && signature.params().iter().any(|param| param.comptime())
+            {
+                templates.push((form, callback, span.clone()));
+            }
             unify(deduction, context, frame, form, actual, span).map_err(|error| {
                 if error.code() == typecheck::CONFLICTING_DEDUCTIONS.code
                     && let Some(pattern) = pattern_text(form.body.expr(form.expr).span())
@@ -91,11 +99,46 @@ pub(crate) fn infer(
         }
     }
     bind(deduction, context, Some(frame), body, values, span)?;
-    for (index, (params, root)) in closures {
+    for (form, callback, location) in templates {
+        infer_template(deduction, context, frame, form, callback, &location)?;
+        bind(deduction, context, Some(frame), body, values, span)?;
+    }
+    for (index, (arrow, params, root)) in closures {
         infer_closure(
-            deduction, context, frame, body, values, index, params, root, span,
+            deduction, context, frame, body, values, index, arrow, params, root, span,
         )?;
         bind(deduction, context, Some(frame), body, values, span)?;
+    }
+    Ok(())
+}
+
+fn infer_template(
+    deduction: &mut Deduction,
+    context: &mut LocalLoweringContext,
+    frame: &mut Frame,
+    form: Form<'_>,
+    callback: HMIRValue,
+    span: &TokenRange,
+) -> CHLResult<()> {
+    let HMIRExprKind::Type(ty) = form.body.expr(form.expr).kind() else {
+        return Ok(());
+    };
+    let HMIRExprTypeKind::Function { signature, .. } = ty.kind() else {
+        return Ok(());
+    };
+    if signature.stage() != HMIRFunctionStage::Comptime {
+        return Ok(());
+    }
+    let mut params = Vec::with_capacity(signature.params().len());
+    for param in signature.params() {
+        let Some(ty) = try_probe(context, frame, form.at(*param.ty()), span, eval_type)? else {
+            return Ok(());
+        };
+        params.push(staged::unlift(context.env(), ty));
+    }
+    if let Some((signature, _)) = specialize_callback(context, callback, &params, span)? {
+        let ty = types::callable(context.env_mut(), signature, span);
+        unify(deduction, context, frame, form, ty, span)?;
     }
     Ok(())
 }
@@ -107,6 +150,7 @@ fn infer_closure(
     body: &HMIRBodyContext,
     values: &mut [Option<HMIRValue>],
     index: usize,
+    arrow: bool,
     params: &[HMIRLocalID],
     root: HMIRExprID,
     span: &TokenRange,
@@ -123,7 +167,7 @@ fn infer_closure(
         return Ok(());
     }
 
-    let quote = staged::closure(context, body, params, root)?;
+    let (quote, arrow) = staged::parsed_closure(context, body, params, root, arrow)?;
     let declared = staged::declared(context, &quote, None)?;
     for (declared, param) in declared.iter().zip(signature.params()) {
         if let Some(ty) = *declared {
@@ -158,14 +202,40 @@ fn infer_closure(
         types.push(ty);
     }
 
-    let Some(result) = staged::synthesize(context, &quote, &types, span)?
+    let ordinary = staged::ordinary(context, &quote, arrow, &types);
+    let types = if ordinary {
+        staged::ordinary_parameters(context, &quote, &types, span)?
+    } else {
+        staged::declared(context, &quote, Some(&types))?
+            .into_iter()
+            .zip(types)
+            .map(|(declared, expected)| declared.unwrap_or(expected))
+            .collect()
+    };
+    let Some(result) = staged::synthesize(context, &quote, &types, ordinary, span)?
         .standing()
         .copied()
     else {
         return Ok(());
     };
-    let result = staged::lift(context.env_mut(), result, span);
-    Ok(unify(deduction, context, frame, result_form, result, span)?)
+    if ordinary {
+        let result = types::qualify::value(context, result, span);
+        let signature = staged::runtime_signature(&types, result);
+        let actual = types::callable(context.env_mut(), signature, span);
+        let form = Form {
+            eta: true,
+            ..Form::new(function.body(), form)
+        };
+        unify(deduction, context, frame, form, actual, span)?;
+    } else {
+        let result = if signature.stage() == HMIRFunctionStage::Comptime {
+            staged::lift(context.env_mut(), result, span)
+        } else {
+            result
+        };
+        unify(deduction, context, frame, result_form, result, span)?;
+    }
+    Ok(())
 }
 
 pub(super) fn try_probe<T: Clone>(
@@ -204,12 +274,19 @@ pub(super) fn try_probe<T: Clone>(
     })
 }
 
-fn closure(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<(&[HMIRLocalID], HMIRExprID)> {
+fn closure(
+    body: &HMIRBodyContext,
+    mut arg: HMIRExprID,
+) -> Option<(bool, &[HMIRLocalID], HMIRExprID)> {
     while let HMIRExprKind::Piped(inner) = body.expr(arg).kind() {
         arg = *inner;
     }
     match body.expr(arg).kind() {
-        HMIRExprKind::Quote { params, body } if !params.is_empty() => Some((params, *body)),
+        HMIRExprKind::Quote {
+            arrow,
+            params,
+            body,
+        } if !params.is_empty() => Some((*arrow, params, *body)),
         _ => None,
     }
 }
@@ -218,7 +295,7 @@ fn try_actual_type(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     mut arg: HMIRExprID,
-) -> EvalResult<Option<(HMIRTypeID, bool)>> {
+) -> EvalResult<Option<(HMIRTypeID, Option<HMIRValue>)>> {
     let mut quoted = false;
     loop {
         match body.expr(arg).kind() {
@@ -229,6 +306,7 @@ fn try_actual_type(
             HMIRExprKind::Quote {
                 params,
                 body: inner,
+                ..
             } if params.is_empty() => {
                 quoted = true;
                 arg = *inner;
@@ -237,15 +315,19 @@ fn try_actual_type(
             _ => break,
         }
     }
-    let mut eta = false;
+    let mut callback = None;
     let span = body.expr(arg).span();
     let ty = subject::typed(context, span, true, |child| {
         let evaluation = eval(child, body, arg)?;
-        eta = !quoted && evaluation.standing().is_some_and(|value| {
-            let ty = child.env().referent(value.ty());
-            types::runtime_function(child.env(), ty) && comptime::known(child, value).is_some()
-        });
+        if !quoted
+            && let Some(value) = evaluation.standing()
+            && let HMIRTypeKind::Function { signature, .. } =
+                child.env().resolve_kind(child.env().referent(value.ty()))
+            && signature.stage() == HMIRFunctionStage::Runtime
+        {
+            callback = comptime::known(child, value);
+        }
         Ok(evaluation)
     })?;
-    Ok(ty.standing().map(|ty| (*ty, eta)))
+    Ok(ty.standing().map(|ty| (*ty, callback)))
 }

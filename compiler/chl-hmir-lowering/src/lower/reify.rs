@@ -16,6 +16,7 @@ use crate::{
         self, HMIRApplication, HMIRValue, HMIRValueKind,
         immediate::{HMIRImmValue, HMIRImmediate},
         place::HMIRPlaceBrand,
+        staged::QuoteBody,
     },
 };
 
@@ -30,6 +31,7 @@ pub(crate) fn lower(
     };
     let signature = signature.clone();
     let return_type = *signature.return_type();
+    let ordinary = matches!(code.value(), HMIRImmValue::Quote(quote) if quote.get().body() == QuoteBody::Function);
     let span = match code.value() {
         HMIRImmValue::Quote(quote) => {
             let quote = quote.get();
@@ -57,6 +59,10 @@ pub(crate) fn lower(
             let param_ty = *param.ty();
             let storage = runtime::storage::parameter(&mut context, param_ty, None, &span)?;
             let value = coerce::collapse(&mut context, storage, &span)?;
+            if ordinary {
+                args.push(value);
+                continue;
+            }
             let unqualified = types::qualify::unqualified(&mut context, param_ty, &span);
             let staged_ty = staged::lift(context.env_mut(), unqualified, &span);
             args.push(HMIRValue::new(

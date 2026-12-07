@@ -111,6 +111,7 @@ pub enum HMIRImmValue {
     Reify {
         ty: HMIRTypeID,
         code: Box<HMIRImmediate>,
+        closure: bool,
     },
 
     Type(HMIRTypeID),

@@ -18,7 +18,7 @@ comptime ^void around(fn proc(^int) -> ^void) {
 
 int returning() {
     defer trace("caller cleanup");
-    around()! <| |auto unused| => .{
+    around()! <| |^auto unused| => emit .{
         defer trace("callback cleanup");
         return 7;
     };
@@ -36,15 +36,15 @@ int main() {
     while (count < 2) {
         count += 1;
         defer trace_count(count);
-        around()! <| |auto unused| => .{ continue; };
+        around()! <| |^auto unused| => emit .{ continue; };
         printf("loop suffix\n");
     }
-    ignore() <| |auto unused| => .{ return 1; };
+    ignore() <| |^auto unused| => emit .{ return 1; };
     printf("dropped return\n");
     int yielded = match (1) {
         0 => 0,
         _ => .{
-            around()! <| |auto unused| => yield 9;
+            around()! <| |^auto unused| => emit yield 9;
             yield 0;
         }
     };

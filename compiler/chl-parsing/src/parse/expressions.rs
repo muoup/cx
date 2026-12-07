@@ -656,8 +656,17 @@ fn parse_expr_val(
                 for parameter in &params {
                     data.note_local_name(parameter.name.clone(), LocalName::Value);
                 }
-                if try_next!(data.tokens, keyword!(Then)) {
-                    Ok(data.expr_from(data.tokens.index - 1, HIRExprKind::Then))
+                if peek_kind!(data.tokens, keyword!(Then)) {
+                    let index = data.tokens.index;
+                    if !data.then_in_block(index) {
+                        return parse_point_error(
+                            &data.tokens,
+                            &EXPECTED_SYNTAX,
+                            ("a continuation in an enclosing block".into(), Some("at 'then'".into())),
+                        );
+                    }
+                    data.tokens.next();
+                    Ok(data.expr_from(index, HIRExprKind::Then))
                 } else if try_next!(data.tokens, punctuator!(ThickArrow)) {
                     data.change_comma_mode(false);
                     let body = parse_expr(data);

@@ -51,7 +51,7 @@ int main() {
     std::opt(fixed(double)) optional = _::some(second);
 
     int observed = 0;
-    one() |> std::stream::for_each(|auto value| => .{ observed = value; });
+    one() |> std::stream::for_each(|^auto value| => emit .{ observed = value; });
 
     bool payloads_match =
         payload_size(record) == sizeof(double)

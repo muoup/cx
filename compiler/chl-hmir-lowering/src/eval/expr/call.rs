@@ -401,6 +401,14 @@ pub(crate) fn hmir_call(
         return Err(hmir_error(span, &typecheck::ARGUMENT_COUNT, counts).into());
     }
 
+    let closure = match callee.kind() {
+        HMIRValueKind::Immediate(HMIRImmValue::Reify {
+            code,
+            closure: true,
+            ..
+        }) if context.is_comptime() => Some(code),
+        _ => None,
+    };
     let constructor = match *callee.kind() {
         HMIRValueKind::Immediate(HMIRImmValue::Constructor { ty, variant }) => Some((ty, variant)),
         _ => None,
@@ -409,7 +417,7 @@ pub(crate) fn hmir_call(
         context_require(context, span, signature.contract().is_safe(), false)?;
 
         let referent = context.env().referent(callee.ty());
-        if dependent::applies(context, referent) {
+        if closure.is_none() && dependent::applies(context, referent) {
             let Some(def) = value::as_function(&callee) else {
                 let unavailable = "this function".into();
                 return Err(hmir_error(span, &mir::COMPTIME_UNAVAILABLE, unavailable).into());
@@ -426,6 +434,9 @@ pub(crate) fn hmir_call(
         });
     }
     let return_type = *signature.return_type();
+    if let Some(code) = closure {
+        return staged::call_closure(context, code, &values, return_type);
+    }
     match (constructor, value::as_function(&callee)) {
         (Some((ty, variant)), _) if !context.is_runtime() => {
             let payload = values.into_iter().next();

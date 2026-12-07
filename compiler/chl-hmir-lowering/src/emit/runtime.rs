@@ -218,7 +218,7 @@ pub fn immediate(
         (HMIRImmValue::Constructor { ty, variant }, _) => {
             function(variant::function(context.env_mut(), *ty, *variant, span)?)
         }
-        (HMIRImmValue::Reify { ty, code }, _) => {
+        (HMIRImmValue::Reify { ty, code, .. }, _) => {
             function(staged::reify_function(context.env_mut(), *ty, code, span)?)
         }
         (HMIRImmValue::Application(application), _) => {

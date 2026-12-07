@@ -50,6 +50,7 @@ pub enum HMIRExprKind {
 
     // REVIEW: These should be under HMIROp
     Quote {
+        arrow: bool,
         params: Vec<HMIRLocalID>,
         body: HMIRExprID,
     },

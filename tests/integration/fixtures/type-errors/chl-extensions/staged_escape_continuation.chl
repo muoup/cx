@@ -3,6 +3,6 @@ comptime ^void around(fn proc(^int) -> ^void) => emit .{
 };
 
 int main() {
-    around() <| |auto unused| then
+    around() <| |^auto unused| then
     return unused;
 }

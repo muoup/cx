@@ -9,6 +9,7 @@ use chl_tokens::TokenRange;
 use std::cmp::Ordering;
 
 use super::Coercion;
+use crate::value::immediate::HMIRImmValue;
 use crate::{
     emit,
     env::function::LocalLoweringContext,
@@ -119,7 +120,13 @@ pub(super) fn function(
     subject: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    if value::as_function(&value).is_some() || value.is_application() {
+    if value::as_function(&value).is_some()
+        || value.is_application()
+        || matches!(
+            value.kind(),
+            HMIRValueKind::Immediate(HMIRImmValue::Reify { .. })
+        )
+    {
         Ok(value.with_ty(subject))
     } else {
         reference_load(context, value, subject, span)

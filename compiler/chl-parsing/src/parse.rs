@@ -436,6 +436,7 @@ fn parse_block_kind(data: &mut ParserData, kind: HIRBlockKind) -> CHLResult<HIRE
 }
 
 fn parse_block_statements(data: &mut ParserData) -> CHLResult<Box<[HIRExpression]>> {
+    let previous_block = data.block_start.replace(data.tokens.index);
     data.change_comma_mode(true);
     let result = data.with_name_scope(|data| {
         let mut body = Vec::new();
@@ -445,6 +446,7 @@ fn parse_block_statements(data: &mut ParserData) -> CHLResult<Box<[HIRExpression
         Ok(body.into())
     });
     data.pop_comma_mode();
+    data.block_start = previous_block;
     result
 }
 

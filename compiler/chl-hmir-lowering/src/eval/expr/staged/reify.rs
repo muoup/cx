@@ -10,7 +10,7 @@ use chl_tokens::TokenRange;
 
 use super::{Shape, lift, shape, signature as staged_signature};
 use crate::{
-    env::{HMIREnvironment, function::LocalLoweringContext, generation::Generation},
+    env::{HMIREnvironment, function::{ComptimeContext, FnContext, LocalLoweringContext}, generation::Generation},
     eval::{
         EvalResult, comptime,
         deduce::Incomplete,
@@ -45,10 +45,10 @@ pub(crate) fn eval_reify(
                         build(context, body, signature, value_expr, &span)
                     }
                     None => {
-                        let code = comptime::freeze(context, body, value_expr, None)?
+                        let code = freeze_code(context, body, value_expr, None)?
                             .complete(context, body, None)?;
                         let signature = synthesize(context, &code, &sig_span)?;
-                        finish(context, signature, code, &span)
+                        finish(context, signature, code, false, &span)
                     }
                 }
             });
@@ -97,18 +97,48 @@ fn build(
         })
         .collect();
     let target = staged_signature(context, params, *signature.return_type(), span);
-    let code = comptime::freeze(context, body, value_expr, Some(target))?
-        .complete(context, body, Some(target))?;
-    finish(context, signature, code, span)
+    let code = freeze_code(context, body, value_expr, Some(target))?.complete(
+        context,
+        body,
+        Some(target),
+    )?;
+    finish(context, signature, code, false, span)
 }
 
-fn finish(
+fn freeze_code(
+    context: &mut LocalLoweringContext,
+    body: &HMIRBodyContext,
+    expr: HMIRExprID,
+    target: Option<HMIRTypeID>,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    let node = body.expr(expr);
+    if let HMIRExprKind::Quote {
+        params,
+        body: root,
+        arrow: true,
+    } = node.kind()
+    {
+        return comptime::frozen(context, node.span(), |child| {
+            super::quote::emitted(child, body, params, *root, node.span())?
+                .try_complete(child, body, target)
+        });
+    }
+    comptime::freeze(context, body, expr, target)
+}
+
+pub(super) fn finish(
     context: &mut LocalLoweringContext,
     signature: HMIRFnSignature<HMIRTypeID>,
     code: HMIRValue,
+    closure: bool,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let code = comptime::independent(context, code, "'@reify'", span)?;
+    let destination = if closure {
+        "an ordinary closure"
+    } else {
+        "'@reify'"
+    };
+    let code = comptime::independent(context, code, destination, span)?;
     let callable = types::callable(context.env_mut(), signature, span);
     let ty = context.env().referent(callable);
     Ok(Evaluation::Ready(HMIRValue::new(
@@ -116,6 +146,7 @@ fn finish(
         HMIRImmValue::Reify {
             ty,
             code: Box::new(code),
+            closure,
         },
     )))
 }
@@ -208,4 +239,19 @@ fn synthesize(
         false,
         HMIRContract::default(),
     ))
+}
+
+pub(crate) fn call_closure(
+    context: &mut LocalLoweringContext,
+    code: &HMIRImmediate,
+    args: &[HMIRValue],
+    result: HMIRTypeID,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    let HMIRImmValue::Quote(quote) = code.value() else {
+        unreachable!("an ordinary closure is represented by its body")
+    };
+    let frame = FnContext::Comptime(ComptimeContext::new());
+    let evaluation = context.evaluation();
+    let mut child = context.child(None, frame, Some(evaluation)).with_return_type(result);
+    super::quote::expand(&mut child, quote.get(), args, Some(result))
 }

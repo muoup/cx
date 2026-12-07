@@ -43,7 +43,6 @@ pub(crate) enum Symbol {
 
 pub(crate) enum ScopeKind<'a> {
     Plain,
-    // Names bound by the arguments of a call stay in it; a 'then' among them sees past it
     Arguments,
     Staged,
     Block {
@@ -256,18 +255,11 @@ impl<'a> BodyLowering<'a> {
         result
     }
 
-    // The scope of the block a 'then' continues: the innermost one, looking through the staged
-    // code and the call arguments the 'then' sits behind
     fn block_scope(&mut self) -> Option<&mut Scope<'a>> {
         self.scopes
             .iter_mut()
             .rev()
-            .find(|scope| !matches!(scope.kind, ScopeKind::Staged | ScopeKind::Arguments))
-            .filter(|scope| matches!(scope.kind, ScopeKind::Block { .. }))
-    }
-
-    pub(crate) fn in_block(&mut self) -> bool {
-        self.block_scope().is_some()
+            .find(|scope| matches!(scope.kind, ScopeKind::Block { .. }))
     }
 
     // Lowers what remains of the current block. A 'then' calls this from within a statement of

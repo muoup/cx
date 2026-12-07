@@ -134,7 +134,7 @@ fn immediate(
                 .map_or_else(|| variant.to_string(), ToString::to_string);
             format!("{}::{name}", type_name(*ty))
         }
-        HMIRImmValue::Reify { ty, code } => {
+        HMIRImmValue::Reify { ty, code, .. } => {
             format!(
                 "@reify({}, {})",
                 type_name(*ty),

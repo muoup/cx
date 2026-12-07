@@ -41,8 +41,8 @@ int main() {
 
     emit entries
         |> std::vector::as_stream()
-        |> std::stream::map(|^entry& user| => user.name)
-        |> std::stream::for_each(|^std::string& name| => std::string::append_str(name, "!"));
+        |> std::stream::map(|^entry& user| => emit user.name)
+        |> std::stream::for_each(|^std::string& name| => emit std::string::append_str(name, "!"));
 
     printf("%s\n", std::string::as_str(std::vector::at(entries, 0).name));
     return 0;

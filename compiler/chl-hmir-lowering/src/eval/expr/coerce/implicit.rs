@@ -393,10 +393,7 @@ fn eta(
         let expected = to
             .params()
             .iter()
-            .map(|param| match context.env().resolve_kind(*param.ty()) {
-                HMIRTypeKind::Staged(inner) => *inner,
-                _ => *param.ty(),
-            })
+            .map(|param| staged::unlift(context.env(), *param.ty()))
             .collect::<Vec<_>>();
         let Some(specialization) =
             dependent::specialize_callback(context, callee, &expected, span)?
@@ -417,7 +414,18 @@ fn eta(
     let discarding = discards(env, returned, result);
     let mut params = Vec::with_capacity(from.params().len());
     for (param, expected) in from.params().iter().zip(to.params()) {
-        let ty = match context.env().resolve_kind(*expected.ty()) {
+        let env = context.env();
+        let ty = match env.resolve_kind(*expected.ty()) {
+            HMIRTypeKind::Staged(inner)
+                if !env.is_reference(*param.ty())
+                    && env
+                        .reference_inner(*inner)
+                        .is_some_and(|referent| types::alike(env, referent, *param.ty(), false))
+                    && !env.is_nocopy(*param.ty())
+                    && !env.is_nodrop(*param.ty()) =>
+            {
+                *expected.ty()
+            }
             HMIRTypeKind::Staged(_) => staged::lift(context.env_mut(), *param.ty(), span),
             _ => *param.ty(),
         };

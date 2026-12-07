@@ -14,7 +14,7 @@ use chl_namespace::module::{ModulePath, NamespacePath, QualifiedName};
 use chl_preparse_data::registry::GlobalPreparseRegistry;
 use chl_preparse_data::symbol_data::PreparseSymbolKind;
 use chl_preparse_data::{NamespaceAliases, PreparseContents, VisibilityMode};
-use chl_tokens::{TokenIter, TokenRange};
+use chl_tokens::{TokenIter, TokenRange, punctuator};
 use chl_util::identifier::CHLIdent;
 
 use crate::log::parse_point_error;
@@ -30,6 +30,7 @@ pub struct ParserData<'a> {
     pub visibility: VisibilityMode,
     pub symbol_naming: HIRSymbolNameScheme,
     pub expr_commas: Vec<bool>,
+    pub(super) block_start: Option<usize>,
     name_scopes: Vec<FxHashMap<CHLIdent, LocalName>>,
     namespace_aliases: NamespaceAliases,
     pub(super) c_function_linkages: FxHashMap<QualifiedName, LinkageMode>,
@@ -66,6 +67,7 @@ impl<'a> ParserData<'a> {
             symbol_naming: HIRSymbolNameScheme::Namespaced,
             include_states: Vec::new(),
             expr_commas: vec![true],
+            block_start: None,
             pp_contents,
             registry,
             name_scopes: vec![FxHashMap::default()],
@@ -82,6 +84,26 @@ impl<'a> ParserData<'a> {
     pub fn back(&mut self) -> &mut Self {
         self.tokens.back();
         self
+    }
+
+    pub(super) fn then_in_block(&self, index: usize) -> bool {
+        self.block_start.is_some_and(|start| {
+            let mut depth = 0;
+            for token in &self.tokens.slice[start..index] {
+                match token.kind {
+                    punctuator!(OpenParen) | punctuator!(OpenBracket) | punctuator!(OpenBrace) => {
+                        depth += 1;
+                    }
+                    punctuator!(CloseParen)
+                    | punctuator!(CloseBracket)
+                    | punctuator!(CloseBrace) => {
+                        depth -= 1;
+                    }
+                    _ => {}
+                }
+            }
+            depth == 0
+        })
     }
 
     pub fn change_comma_mode(&mut self, expr_comma: bool) {

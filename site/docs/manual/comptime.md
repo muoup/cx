@@ -7,7 +7,7 @@ description: "Compile-time functions and staged expressions that emit typed runt
 
 Chloro provides compile-time functions that can compute values and produce typed runtime code. The latter mechanism uses staged expressions: runtime expressions retained in a typed form so a comptime function can compose them and emit the result at its call site.
 
-Functions that can be evaluated at compile time as well as runtime, similar to C++ `constexpr`, are not yet implemented but are planned for the future. A `comptime` function is different: it must be evaluated during compilation and is not emitted as a runtime function.
+A `constexpr` function can run at compile time or at runtime. A `comptime` function runs during compilation and can produce code to emit at its call site.
 
 ## Comptime Functions
 
@@ -85,35 +85,26 @@ comptime expr T if_then(bool condition, expr void proc) {
 if_then(cond, .{ printf("Condition was true!"); });
 ```
 
-## Parameterized Staged Expressions
+## Closures and staged callbacks
 
-A staged expression can accept parameters at its materialization point, useful for when a comptime function wants to do internal evaluation and ensure that its results can be exposed as context to the provided staged expression, for instance:
-
-```chl
-comptime expr void opt::map<T, U>(opt(T) this, expr U(T) proc) {
-    match (move this) {
-        opt::some(val) => opt::some(proc(this)),
-        opt::none => opt::none(),
-    }
-}
-```
-
-At the call site, `|parameters| statement` constructs the staged expression. The parameter types come from the comptime function prototype, so the call site supplies only their names:
+An ordinary closure such as `|int value| => value * 2` has a runtime function signature. It can also be evaluated at compile time when its body and arguments satisfy the `constexpr` rules. A staged callback can accept that function through eta expansion, which emits a runtime call.
 
 ```chl
-std::opt<str ref*> str_val = ...;
-std::opt<usize> size_val = move i_val
-    |> std::opt::map(|val| std::str_length(val));
+stream |> std::pull_stream::map(|auto value| => value * 2);
 ```
 
-It should be noted that this syntax, while similar, is not equivalent to other language's concept of anonymous functions or closures. These blocks must be resolved at comptime-time, acting as a way to parameterize a set of staged functionality. One can think of them as a meta-closure, in which its execution logic is used to construct the final code state rather than any runtime execution value.
+The parameter type is inferred from the callback context. Bare `auto` binds a value, and `auto&` binds a reference. Use a lifted annotation when the closure should receive code and control where it is spliced. The arrow returns the result of its body, and `emit` explicitly constructs code.
+
+```chl
+stream |> std::pull_stream::map(|^auto value| => emit value * 2);
+```
 
 ## Continuations with `then`
 
-When a parameterized staged expression should contain the remainder of the current lexical block, its direct body can be the `then` keyword:
+The `then` body quotes the remaining statements of the nearest enclosing block. An intervening parenthesized expression, argument list, subscript, or initializer stops the search for that block.
 
 ```chl
-resource_handle |> with_resource() <| |resource| then
+resource_handle |> with_resource() <| |^auto resource| then
 
 action1(resource);
 action2(resource);
@@ -122,7 +113,7 @@ action2(resource);
 The above code snippet would be equivalent to:
 
 ```chl
-resource_handle |> with_resource() <| |resource| {
+resource_handle |> with_resource() <| |^auto resource| => emit .{
     action1(resource);
     action2(resource);
 };
@@ -131,9 +122,9 @@ resource_handle |> with_resource() <| |resource| {
 The main use-case for the 'then' keyword is to avoid excess indentation. If the example say was:
 
 ```chl
-resource_handle1 |> with_resource() <| |resource1| then
-resource_handle2 |> with_resource() <| |resource2| then
-resource_handle3 |> with_resource() <| |resource3| then
+resource_handle1 |> with_resource() <| |^auto resource1| then
+resource_handle2 |> with_resource() <| |^auto resource2| then
+resource_handle3 |> with_resource() <| |^auto resource3| then
 
 action1(resource1, resource2);
 action2(resource3, resource1);

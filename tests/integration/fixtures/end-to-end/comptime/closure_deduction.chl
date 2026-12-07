@@ -5,6 +5,7 @@
 /* CHL-STDOUT-NEXT: transform 4.5 */
 /* CHL-STDOUT-NEXT: forwarded 5 */
 /* CHL-STDOUT-NEXT: conditional 7 */
+/* CHL-STDOUT-NEXT: ordinary 8 10 12 */
 #include <stdio.h>
 
 comptime ^void call(type T = _, fn f(^T) -> ^void) => f(emit 1);
@@ -15,13 +16,19 @@ comptime ^int forward(^int value) => value;
 comptime type identity(type T) => T;
 comptime ^T conditional(type T = _, fn f(^identity(true ? int : T)) -> ^T) => f(emit 7);
 
+comptime int eval_now(comptime fn callback(int) -> int, int x) => callback(x);
+auto twice(comptime type T = _, T x) -> T => x + x;
+
 int main() {
-    call(|^int x| => printf("call %d\n", x));
-    call4(emit 4, |^int x| => printf("call4 %d\n", x));
-    call6(emit 6, |^int x| => printf("call6 %d\n", x));
+    call(|^int x| => emit printf("call %d\n", x));
+    call4(emit 4, |^int x| => emit printf("call4 %d\n", x));
+    call6(emit 6, |^int x| => emit printf("call6 %d\n", x));
     double d = transform(emit 3, |auto x| => x * 1.5);
     printf("transform %.1f\n", d);
-    printf("forwarded %d\n", transform(emit 5, |auto x| => forward(x)));
+    printf("forwarded %d\n", transform(emit 5, |^auto x| => forward(x)));
     printf("conditional %d\n", conditional(|auto x| => x));
+    auto double_value = |int x| => x * 2;
+    printf("ordinary %d %d %d\n", comptime eval_now(double_value, 4),
+           double_value(5), transform(emit 6, twice));
     return 0;
 }

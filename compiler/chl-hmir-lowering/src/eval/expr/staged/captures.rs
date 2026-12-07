@@ -135,7 +135,7 @@ impl Locals<'_> {
             HMIRExprKind::ScopeAccess { base, .. }
             | HMIRExprKind::Comptime(base)
             | HMIRExprKind::Piped(base) => children.push(*base),
-            HMIRExprKind::Quote { params, body } => {
+            HMIRExprKind::Quote { params, body, .. } => {
                 for local in params {
                     self.bind(*local);
                 }

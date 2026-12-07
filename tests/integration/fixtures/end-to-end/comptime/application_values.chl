@@ -62,7 +62,7 @@ int main() {
     printf("curried %d\n", curried(add(4)));
     nullary(ping);
     int captured = 20;
-    printf("quote %d\n", partial(|^int a, ^int b| => captured + a - b + 2));
+    printf("quote %d\n", partial(|^int a, ^int b| => emit captured + a - b + 2));
     step(1);
     step(2);
     printf("order %d\n", order);
