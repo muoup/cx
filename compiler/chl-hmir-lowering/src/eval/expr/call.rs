@@ -1,5 +1,6 @@
 pub(crate) mod contract;
 pub(crate) mod dependent;
+pub(crate) mod lifted;
 
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunction, HMIRFunctionStage,
@@ -162,7 +163,10 @@ fn apply(
     )?;
 
     let referent = context.env().referent(callee.ty());
-    if let Some((def, function)) = declared.filter(|_| dependent::applies(context, referent)) {
+    if let Some((def, function)) = declared.filter(|(_, function)| {
+        dependent::applies(context, referent)
+            || function.prototype().is_constexpr() && args.iter().flatten().any(|&arg| lifted::quotation(body, arg).is_some())
+    }) {
         if !partial {
             context_require(context, span, signature.contract().is_safe(), false)?;
         }

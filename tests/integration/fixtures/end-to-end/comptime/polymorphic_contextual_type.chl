@@ -1,0 +1,24 @@
+/* CHL-STDOUT: 1 1 1 */
+
+#include <stdio.h>
+
+comptime ?type identity(?type T) => T;
+comptime ?type first(?type T, ?type U) => T;
+comptime ?type output(type T) => T;
+comptime ?type Pair(?type T, ?type U) = struct : @comptime {
+    T first;
+    U second;
+};
+
+comptime type Plain = identity(int);
+comptime type Independent = identity(^^int);
+comptime type Output = output(int);
+comptime !type Contextual = identity(^int);
+comptime !type Mixed = first(int, ^int);
+comptime !type MixedPair = Pair(int, ^int);
+
+int main() {
+    printf("%d %d %d\n", @type.equal(Plain, int),
+        @type.equal(Independent, ^^int) && @type.equal(Output, int), @type.equal(Contextual, ^int));
+    return 0;
+}

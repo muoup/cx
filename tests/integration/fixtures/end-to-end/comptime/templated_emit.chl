@@ -5,11 +5,11 @@
 #include <stdio.h>
 
 comptime ^T pass(comptime type T, ^T value) {
-    return emit value;
+    return !emit value;
 }
 
 comptime ^T choose_first(comptime type T, ^T lhs, ^T rhs) {
-    return emit lhs;
+    return !emit lhs;
 }
 
 int main() {

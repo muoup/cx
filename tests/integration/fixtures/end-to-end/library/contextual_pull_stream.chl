@@ -8,7 +8,7 @@ int main() {
     values |> std::vector::push(20);
     values |> std::vector::push(22);
     int total = 0;
-    std::vector::for_each(emit values) <| |^int& item| => emit .{
+    std::vector::for_each(!emit values) <| |^int& item| => !emit .{
         total += item;
         item += 2;
     };

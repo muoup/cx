@@ -1,0 +1,6 @@
+comptime ^type invalid() => !emit int;
+
+int main() {
+    invalid();
+    return 0;
+}

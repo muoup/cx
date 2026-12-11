@@ -6,12 +6,12 @@
 import std::optional as std;
 
 comptime ^T pass(comptime type T, ^T value) {
-    return emit value;
+    return !emit value;
 }
 
 comptime ^int folded() => 1 + 2;
 
-comptime ^void show(^const str ref* message) => emit printf("%s\n", message);
+comptime ^void show(^const str ref* message) => !emit printf("%s\n", message);
 
 int main() {
     int a = pass(int, 37);

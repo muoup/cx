@@ -1,0 +1,16 @@
+/* CHL-STDOUT: 42 */
+
+import std::optional as std;
+
+#include <stdio.h>
+
+comptime int force() {
+    ^^std::opt(int) code = emit std::opt(int)::some(20);
+    std::opt(int) value = std::opt::map(code, |^^int x| => emit (x + 22));
+    return match (move value) { some(auto n) => n, none() => 0 };
+}
+
+int main() {
+    printf("%d\n", force());
+    return 0;
+}

@@ -4,5 +4,5 @@ comptime int force(^int code) {
 
 int main() {
     int local = 3;
-    return force(emit local);
+    return force(!emit local);
 }

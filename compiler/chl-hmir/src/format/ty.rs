@@ -54,6 +54,7 @@ pub(super) fn write_generic_type<T, L, M>(
     match ty.kind() {
         HMIRGenericTypeKind::Void => f.write_str("void"),
         HMIRGenericTypeKind::Unreachable => f.write_str("never"),
+        HMIRGenericTypeKind::PolymorphicType => f.write_str("?type"),
         HMIRGenericTypeKind::ContextualType => f.write_str("!type"),
         HMIRGenericTypeKind::Type => f.write_str("type"),
         HMIRGenericTypeKind::Dependent => f.write_str("_"),

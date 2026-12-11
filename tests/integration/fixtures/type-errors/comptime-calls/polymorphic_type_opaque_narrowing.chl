@@ -1,0 +1,5 @@
+comptime ?type always_int(?type T) => int;
+comptime !type Contextual = always_int(^int);
+comptime type Invalid = Contextual;
+
+int main() => 0;

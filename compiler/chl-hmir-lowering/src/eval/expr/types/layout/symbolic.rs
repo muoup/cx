@@ -563,7 +563,7 @@ fn resolve_form(
                     MIRTypeLayout::new(arch.pointer_size(), arch.pointer_alignment()),
                 )),
                 HMIRExprTypeKind::Type
-                | HMIRExprTypeKind::ContextualType
+                | HMIRExprTypeKind::ContextualType | HMIRExprTypeKind::PolymorphicType
                 | HMIRExprTypeKind::Staged(..)
                 | HMIRExprTypeKind::Dependent
                 | HMIRExprTypeKind::Function { .. } => Ok(Some(MIRTypeLayout::new(1, 1))),

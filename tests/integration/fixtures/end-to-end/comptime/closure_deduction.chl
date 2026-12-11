@@ -10,7 +10,7 @@
 
 comptime ^void call(type T = _, fn f(^T) -> ^void) => f(emit 1);
 comptime ^void call4(type T = _, ^T v, fn f(^T) -> ^void) => f(v);
-comptime ^void call6(type T = _, ^T v, fn f(^T) -> ^void) => emit .{ printf("call6 pre\n"); f(v); };
+comptime ^void call6(type T = _, ^T v, fn f(^T) -> ^void) => !emit .{ printf("call6 pre\n"); f(v); };
 comptime ^U transform(type T = _, type U = _, ^T v, fn f(^T) -> ^U) => f(v);
 comptime ^int forward(^int value) => value;
 comptime type identity(type T) => T;
@@ -21,9 +21,9 @@ int apply_specialized(comptime fn callback(int) -> int, int x) => callback(x);
 auto twice(comptime type T = _, T x) -> T => x + x;
 
 int main() {
-    call(|^int x| => emit printf("call %d\n", x));
-    call4(emit 4, |^int x| => emit printf("call4 %d\n", x));
-    call6(emit 6, |^int x| => emit printf("call6 %d\n", x));
+    call(|^int x| => !emit printf("call %d\n", x));
+    call4(emit 4, |^int x| => !emit printf("call4 %d\n", x));
+    call6(emit 6, |^int x| => !emit printf("call6 %d\n", x));
     double d = transform(emit 3, |auto x| => x * 1.5);
     printf("transform %.1f\n", d);
     printf("forwarded %d\n", transform(emit 5, |^auto x| => forward(x)));

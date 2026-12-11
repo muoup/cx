@@ -9,12 +9,12 @@ comptime auto pack(type S = _, ^S value) -> Carrier(S) {
 
 comptime auto wrap(^int value) -> Carrier(int) => pack(value);
 
-comptime ^void visit(^int value) => emit .{
+comptime ^void visit(^int value) => !emit .{
     comptime wrap(value);
 };
 
 int read(int n) {
-    visit(emit n);
+    visit(!emit n);
     return 0;
 }
 

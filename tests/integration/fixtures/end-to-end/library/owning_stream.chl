@@ -4,7 +4,7 @@
 /* CHL-STDOUT-NEXT: returned 42 1 2 1 6 */
 
 #include <stdio.h>
-import std::{stream, optional, collections::vector} as std;
+import std::{stream, stream::pull, optional, collections::vector} as std;
 
 struct item : @nodrop { int value; };
 int initialized;
@@ -17,7 +17,7 @@ void item::drop(item this) {
     @leak(this);
 }
 
-comptime std::stream::pull(std::vector(item), item) items() => {
+comptime std::pull_stream(std::vector(item), item) items() => {
     .initial = emit .{
         initialized++;
         auto values = std::vector::new(item);
@@ -26,17 +26,18 @@ comptime std::stream::pull(std::vector(item), item) items() => {
         }
         yield move values;
     },
-    .next = |^std::vector(item)& values| => emit .{
+    .next = |^std::vector(item)& values| => !emit .{
         if (++steps == 1) yield _::skip();
         yield match (std::vector::pop(values)) {
-            some(auto value) => _::_yield(move value),
+            some(auto value) => _::value(move value),
             none() => _::stop(),
         };
     },
-    .epilogue = |^std::vector(item) values| => emit .{
+    .elem_epilogue = _::none(),
+    .state_epilogue = _::some(|^std::vector(item) values| => !emit .{
         epilogues++;
         std::vector::drop_with(values, item::drop);
-    },
+    }),
 };
 
 void reset() {
@@ -47,7 +48,7 @@ void reset() {
 }
 
 int return_from_sink() {
-    items() |> std::stream::to_push() |> std::stream::for_each(|^item value| => .{
+    items() |> std::stream::to_push() |> std::stream::for_each(|^item value| => !emit .{
         item::drop(value);
         return 42;
     })!;
@@ -56,9 +57,9 @@ int return_from_sink() {
 
 int main() {
     std::opt(item) found = items()
-        |> std::stream::pull_filter(|^item& value| => value.value != 3, .drop = _::some(item::drop))
+        |> std::stream::pull_filter(|^item& value| => !emit (value.value != 3), .drop = _::some(item::drop))
         |> std::stream::to_push()
-        |> std::stream::find_first(|^item& value| => value.value == 2, .drop = _::some(item::drop));
+        |> std::stream::find_first(|^item& value| => !emit (value.value == 2), .drop = _::some(item::drop));
     printf("first %d %d %d %d\n", initialized, steps, epilogues, dropped);
     item::drop(std::opt::unwrap(move found));
     printf("released %d\n", dropped);

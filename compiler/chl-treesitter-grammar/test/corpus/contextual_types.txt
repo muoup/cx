@@ -28,3 +28,72 @@ comptime !type wrap(^^int value) => int;
       (type
         (builtin_type_sequence
           (builtin_type))))))
+
+==================
+polymorphic types and contextual quotes
+==================
+comptime ?type identity(?type T) => T;
+comptime ^int add(^int x) => !emit (x + 1);
+---
+
+(source_file
+  (comptime_function_definition
+    (keyword)
+    (type
+      (operator)
+      (keyword))
+    (callable_name
+      (qualified_name
+        (identifier)))
+    (parameter_list
+      (parameter
+        (type
+          (operator)
+          (keyword))
+        (declarator
+          (identifier))))
+    (function_body
+      (operator)
+      (type
+        (qualified_name
+          (identifier)))))
+  (comptime_function_definition
+    (keyword)
+    (type
+      (staged_type
+        (operator)
+        (type
+          (builtin_type_sequence
+            (builtin_type)))))
+    (callable_name
+      (qualified_name
+        (identifier)))
+    (parameter_list
+      (parameter
+        (type
+          (staged_type
+            (operator)
+            (type
+              (builtin_type_sequence
+                (builtin_type)))))
+        (declarator
+          (identifier))))
+    (function_body
+      (operator)
+      (expression
+        (emit_expression
+          (keyword)
+          (expression
+            (primary_expression
+              (parenthesized_expression
+                (expression
+                  (binary_expression
+                    (expression
+                      (primary_expression
+                        (qualified_name
+                          (identifier))))
+                    (operator)
+                    (expression
+                      (primary_expression
+                        (literal
+                          (number_literal))))))))))))))

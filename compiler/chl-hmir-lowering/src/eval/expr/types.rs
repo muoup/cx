@@ -50,6 +50,9 @@ pub(crate) fn eval_signature(
 ) -> EvalResult<Evaluation<HMIRFnSignature<HMIRTypeID>>> {
     let (body, signature) = (function.body(), function.signature());
     let slot = |context: &mut LocalLoweringContext, expr: HMIRExprID| {
+        if body.is_polymorphic_type(expr) {
+            return Ok(realize(context.env_mut(), HMIRTypeKind::ContextualType, body.expr(expr).span()));
+        }
         let references = staged::references(body, expr);
         match function
             .params()
@@ -152,9 +155,15 @@ pub(crate) fn check_signature(
     result: HMIRTypeID,
 ) -> CHLResult<()> {
     let runtime = source.stage() == HMIRFunctionStage::Runtime;
-    let generator = matches!(env.resolve_kind(result), HMIRTypeKind::Type);
+    let generator = matches!(env.resolve_kind(result), HMIRTypeKind::Type)
+        || body.is_polymorphic_type(*source.return_type());
     for (param, declared) in params.iter().zip(source.params()) {
         if !generator && !(runtime && param.comptime()) {
+            continue;
+        }
+        if body.is_polymorphic_type(*declared.ty())
+            && (body.is_polymorphic_type(*source.return_type()) || !generator)
+        {
             continue;
         }
         let expr = body.expr(*declared.ty());
@@ -173,7 +182,9 @@ pub(crate) fn check_signature(
         } else {
             "a function returning 'type'"
         };
-        let parameter = if dependent {
+        let parameter = if body.is_polymorphic_type(*declared.ty()) {
+            "a '?type' parameter".into()
+        } else if dependent {
             "a contextual staged parameter".into()
         } else {
             format!("contextual parameter of type '{}'", name(env, ty))

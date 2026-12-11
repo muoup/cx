@@ -158,11 +158,19 @@ impl HMIRBodyContext {
         &self.exprs[id.index()]
     }
 
+    pub fn is_staged_type(&self, id: HMIRExprID) -> bool {
+        matches!(self.expr(id).kind(), HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Staged(..)))
+    }
+
+    pub fn is_polymorphic_type(&self, id: HMIRExprID) -> bool {
+        matches!(self.expr(id).kind(), HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::PolymorphicType))
+    }
+
     // Whether the expression is the type 'type' itself
     pub fn is_type_kind(&self, id: HMIRExprID) -> bool {
         matches!(
             self.expr(id).kind(),
-            HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type | HMIRExprTypeKind::ContextualType)
+            HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type | HMIRExprTypeKind::ContextualType | HMIRExprTypeKind::PolymorphicType)
         )
     }
 

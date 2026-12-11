@@ -1,0 +1,16 @@
+/* CHL-ERROR: error[T0082]: comptime-only type */
+/* CHL-ERROR: contextual_staged_pipe_argument.chl:10:12 */
+
+import std::optional as std;
+
+comptime ^void use(^std::opt(_: T) value) => !emit ();
+
+comptime ^void demo() {
+    std::opt(fn(^int) -> ^void) x = _::none();
+    return x |> use();
+}
+
+int main() {
+    demo();
+    return 0;
+}

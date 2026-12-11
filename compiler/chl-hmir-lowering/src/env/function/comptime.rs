@@ -1,7 +1,7 @@
 use rustc_hash::FxHashMap;
 use std::{cell::RefCell, rc::Rc};
 
-use chl_hmir::{HMIRDefID, expr::HMIRExprID, ty::HMIRTypeID};
+use chl_hmir::{HMIRDefID, body::HMIRBodyID, expr::HMIRExprID, ty::HMIRTypeID};
 use chl_util::identifier::CHLIdent;
 
 use crate::{
@@ -82,6 +82,13 @@ impl ComptimeContext {
             .find_map(|(_, scope)| scope.yields.then_some(scope.yield_type))
     }
 
+    pub(crate) fn inline_result(&self, body: HMIRBodyID) -> Option<HMIRTypeID> {
+        self.scopes.controls().rev().find_map(|(_, scope)| {
+            let (origin, ty) = scope.inline?;
+            (origin == body).then_some(ty)
+        })
+    }
+
     pub(crate) fn quoting(&self) -> bool {
         self.scopes.controls().any(|(_, scope)| scope.quoted)
     }
@@ -153,15 +160,17 @@ pub(crate) enum Switch {
 #[derive(Debug, Default)]
 pub(crate) struct ComptimeScope {
     quoted: bool,
+    inline: Option<(HMIRBodyID, HMIRTypeID)>,
     yields: bool,
     yield_type: Option<HMIRTypeID>,
     switch: Option<Switch>,
 }
 
 impl ComptimeScope {
-    pub(crate) fn quoted() -> Self {
+    pub(crate) fn quoted(inline: Option<(HMIRBodyID, HMIRTypeID)>) -> Self {
         Self {
             quoted: true,
+            inline,
             ..Self::default()
         }
     }

@@ -5,7 +5,7 @@ T value(comptime type T, T input) {
 }
 
 comptime ^T staged(comptime type T, ^T input) {
-    return emit input;
+    return !emit input;
 }
 
 comptime type Box(comptime type T) =>

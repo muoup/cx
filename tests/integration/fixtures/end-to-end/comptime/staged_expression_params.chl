@@ -7,7 +7,7 @@ comptime ^void invoke_pair(
     ^int& rhs,
     fn proc(^int&, ^int&) -> ^void
 ) {
-    return emit .{
+    return !emit .{
         proc(lhs, rhs);
     };
 }
@@ -21,7 +21,7 @@ int main() {
     int rhs = 22;
     int result = 0;
 
-    invoke_pair(emit lhs, emit rhs) <| |^auto& left, ^auto& right| => emit store_sum(&result, left, right);
+    invoke_pair(!emit lhs, !emit rhs) <| |^auto& left, ^auto& right| => !emit store_sum(&result, left, right);
 
     printf("staged pair %d\n", result);
     return 0;

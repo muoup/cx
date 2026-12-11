@@ -203,6 +203,12 @@ impl RuntimeContext {
             .any(|(_, scope)| !scope.defers().is_empty())
     }
 
+    pub(crate) fn inline_target(&self, body: HMIRBodyID) -> Option<usize> {
+        self.scopes.controls().rev().find_map(|(index, scope)| {
+            (scope.quote() == Some(body) && scope.yields()).then_some(index)
+        })
+    }
+
     // A yield written in 'body' targets only the scopes of quotes materialized from that body, so a quote spliced
     // into another quote's code passes over that quote's yielding blocks
     pub(crate) fn yield_target(&self, body: HMIRBodyID) -> Option<usize> {

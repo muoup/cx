@@ -164,7 +164,7 @@ const typeRule = ($, allowFunction, allowModifiers = true) =>
         repeat($.type_qualifier),
         choice(
             $.builtin_type_sequence,
-            seq(optional(op($, "!")), keyword($, "type")),
+            seq(optional(choice(op($, "!"), op($, "?"))), keyword($, "type")),
             ...(allowFunction ? [$.function_type] : []),
             $.staged_type,
             $.strong_type,
@@ -1152,7 +1152,7 @@ module.exports = grammar({
         indexed_pipe: (_) => token(prec(1, seq("|>(", /\s*\d+\s*/, ")"))),
 
         emit_pipe: ($) =>
-            prec(PREC.call, seq(choice(op($, "|>"), $.indexed_pipe), keyword($, "emit"))),
+            prec(PREC.call, seq(choice(op($, "|>"), $.indexed_pipe), choice(keyword($, "emit"), keyword($, "!emit")))),
 
         postfix_expression: ($) =>
             prec.left(
@@ -1279,10 +1279,10 @@ module.exports = grammar({
 
         emit_expression: ($) =>
             choice(
-                prec(PREC.unary, seq(keyword($, "emit"), $.expression)),
-                prec.right(seq(keyword($, "emit"), op($, "$"), $.expression)),
+                prec(PREC.unary, seq(choice(keyword($, "emit"), keyword($, "!emit")), $.expression)),
+                prec.right(seq(choice(keyword($, "emit"), keyword($, "!emit")), op($, "$"), $.expression)),
                 seq(
-                    keyword($, "emit"),
+                    choice(keyword($, "emit"), keyword($, "!emit")),
                     optional(op($, "$")),
                     choice(alias($._arm_return, $.return_statement), alias($._arm_yield, $.yield_statement)),
                 ),

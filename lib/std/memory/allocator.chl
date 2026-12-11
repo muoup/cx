@@ -26,7 +26,7 @@ auto allocate(comptime allocator(_) A, usize size) -> std::allocation(A)
 
 void deallocate(std::allocation(_: A) block) {
     if (block.size != 0)
-        A.deallocate(emit (std::raw_allocation(_alignment(A))) move block);
+        A.deallocate(!emit (std::raw_allocation(_alignment(A))) move block);
     else
         @leak(block);
 }
@@ -35,11 +35,11 @@ void resize(std::allocation(_: A)& block, usize size) {
     if (!try_resize(block, size)) std::panic("allocation resize failed");
 }
 
-auto try_allocate(comptime allocator(_) A, usize size) -> std::opt(std::allocation(A)) {
+auto try_allocate(comptime allocator(_: align) A, usize size) -> std::opt(std::allocation(A)) {
     if (size == 0) return _::some({ NULL, 0 });
 
-    return A.allocate(emit size)
-        |> std::opt::map(|^auto val| => emit (std::allocation(A)) val);
+    return A.allocate(!emit size)
+        |> std::opt::map(|std::raw_allocation(align) val| => (std::allocation(A)) move val);
 }
 
 bool try_resize(std::allocation(_: A)& block, usize size) {
@@ -53,9 +53,9 @@ bool try_resize(std::allocation(_: A)& block, usize size) {
     }
 
     return comptime match (A.realloc) {
-        some(auto& realloc) => emit .{
+        some(auto& realloc) => !emit .{
             auto raw = @adopt((std::raw_allocation(_alignment(A))&) block);
-            std::raw_allocation(_alignment(A)) new_alloc = realloc(emit move raw, emit size);
+            std::raw_allocation(_alignment(A)) new_alloc = realloc(!emit move raw, !emit size);
             
             if (new_alloc.size == block.size) {
                 @leak(new_alloc);
@@ -66,9 +66,9 @@ bool try_resize(std::allocation(_: A)& block, usize size) {
             @leak(new_alloc);
             yield true;
         },
-        none() => emit .{
+        none() => !emit .{
             auto new_buffer = try_allocate(A, size)
-                |> std::opt::unwrap_or(emit .{ return false; })!;
+                |> std::opt::unwrap_or(!emit .{ return false; })!;
 
             usize copy_size = std::min(block.size, size);
             if (copy_size != 0) memcpy(new_buffer.data, block.data, copy_size);

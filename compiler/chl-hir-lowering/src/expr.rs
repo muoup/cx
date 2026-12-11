@@ -55,7 +55,7 @@ pub(crate) fn lower_expr<'a>(
                 HMIRExprKind::Quote {
                     params: Vec::new(),
                     body,
-                    explicit: false,
+                    independent: None,
                 },
                 span,
             )
@@ -192,10 +192,10 @@ pub(crate) fn lower_expr<'a>(
             context.control(HMIRControlOp::Unsafe(inner), span)
         }
         HIRExprKind::Closure { params, body } => {
-            lower_quote(context, params, false, span, |this| lower_expr(this, body))?
+            lower_quote(context, params, None, span, |this| lower_expr(this, body))?
         }
-        HIRExprKind::Emit { expr: inner } => {
-            lower_quote(context, &[], true, span, |this| lower_expr(this, inner))?
+        HIRExprKind::Emit { expr: inner, independent } => {
+            lower_quote(context, &[], Some(*independent), span, |this| lower_expr(this, inner))?
         }
         HIRExprKind::Comptime { expr: inner } => {
             let inner = context.with_stage(true, |context| lower_expr(context, inner))?;
@@ -404,7 +404,7 @@ fn lower_unpack<'a>(
 pub(crate) fn lower_quote<'a>(
     context: &mut BodyLowering<'a>,
     params: &'a [HIRClosureParam],
-    explicit: bool,
+    independent: Option<bool>,
     span: &TokenRange,
     lower_body: impl FnOnce(&mut BodyLowering<'a>) -> CHLResult<HMIRExprID>,
 ) -> CHLResult<HMIRExprID> {
@@ -422,7 +422,7 @@ pub(crate) fn lower_quote<'a>(
                 .collect();
             let body = lower_body(this)?;
 
-            Ok(this.push(HMIRExprKind::Quote { params, body, explicit }, span))
+            Ok(this.push(HMIRExprKind::Quote { params, body, independent }, span))
         })
     })
 }

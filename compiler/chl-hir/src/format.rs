@@ -261,8 +261,8 @@ impl<'a> Display for HIRExprFormatter<'a> {
                 }
                 Ok(())
             }
-            HIRExprKind::Emit { expr } => {
-                writeln!(f, "Emit")?;
+            HIRExprKind::Emit { expr, independent } => {
+                writeln!(f, "{}Emit", if *independent { "" } else { "!" })?;
                 HIRExprFormatter::new(expr, self.depth + 1).fmt(f)
             }
             HIRExprKind::Comptime { expr } => {
@@ -482,8 +482,8 @@ impl Display for HIRBinOp {
             HIRBinOp::RShift => write!(f, ">>"),
             HIRBinOp::Pipe { index, emit } => {
                 write!(f, "|>({index})")?;
-                if *emit {
-                    f.write_str(" emit")?;
+                if let Some(independent) = emit {
+                    f.write_str(if *independent { " emit" } else { " !emit" })?;
                 }
                 Ok(())
             }
@@ -540,6 +540,7 @@ impl Display for HIRTypeKind {
                 Ok(())
             }
             HIRTypeKind::ContextualUniverse => write!(f, "!type"),
+            HIRTypeKind::PolymorphicUniverse => write!(f, "?type"),
             HIRTypeKind::Universe => write!(f, "type"),
             HIRTypeKind::Auto => write!(f, "auto"),
             HIRTypeKind::Computed(expr) => write!(f, "@type({expr})"),

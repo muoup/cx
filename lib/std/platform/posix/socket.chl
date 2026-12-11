@@ -16,7 +16,7 @@ std::result(socket, std::socket_error) socket::open(socket_kind kind) {
     auto native_kind = kind == stream_socket ? std::posix::raw::socket_type::STREAM : std::posix::raw::socket_type::DGRAM;
     auto fd = std::posix::raw::socket(std::posix::raw::addr_family::INET, native_kind, 0);
     return std::result::if_then_else(
-        emit std::posix::fd_result::is_ok(fd), emit socket::new((int) fd), emit current_socket_error()
+        !emit std::posix::fd_result::is_ok(fd), !emit socket::new((int) fd), emit current_socket_error()
     );
 }
 
@@ -35,7 +35,7 @@ std::result(std::span(u8), std::socket_error) socket::read(socket& this, std::sp
     } while (size < 0 && std::posix::errno_code::current() == interrupted);
 
     return std::result::if_then_else(
-        emit (size >= 0), emit std::span::new(buffer.data, (usize) size), emit current_socket_error()
+        !emit (size >= 0), !emit std::span::new(buffer.data, (usize) size), emit current_socket_error()
     );
 }
 
@@ -47,7 +47,7 @@ std::result(usize, std::socket_error) socket::write(socket& this, std::span(cons
         size = std::posix::raw::send(this.fd, buffer.data, buffer.length, std::posix::raw::send_flags::NO_SIGNAL);
     } while (size < 0 && std::posix::errno_code::current() == interrupted);
 
-    return std::result::if_then_else(emit (size >= 0), emit (usize) size, emit current_socket_error());
+    return std::result::if_then_else(!emit (size >= 0), !emit (usize) size, emit current_socket_error());
 }
 
 std::result(void, std::socket_error) socket::bind(socket& this, std::endpoint address) {
@@ -77,8 +77,8 @@ std::result(accept_details, std::socket_error) socket::accept(socket& this) {
     } while (!std::posix::fd_result::is_ok(fd) && std::posix::errno_code::current() == interrupted);
 
     return std::result::if_then_else(
-        emit std::posix::fd_result::is_ok(fd),
-        emit (accept_details) { .connection = socket::new((int) fd), .remote = decode(native) },
+        !emit std::posix::fd_result::is_ok(fd),
+        !emit (accept_details) { .connection = socket::new((int) fd), .remote = decode(native) },
         emit current_socket_error()
     );
 }
@@ -88,7 +88,7 @@ std::result(std::endpoint, std::socket_error) socket::local_address(socket& this
     std::posix::raw::socklen_t length = sizeof(native);
     auto status = std::posix::raw::getsockname(this.fd, (std::posix::raw::sockaddr*) &native, &length);
     return std::result::if_then_else(
-        emit std::posix::posix_status::is_ok(status), emit decode(native), emit current_socket_error()
+        !emit std::posix::posix_status::is_ok(status), !emit decode(native), emit current_socket_error()
     );
 }
 
@@ -121,7 +121,7 @@ std::result(usize, std::socket_error) socket::send_to(socket& this, std::span(co
         );
     } while (size < 0 && std::posix::errno_code::current() == interrupted);
 
-    return std::result::if_then_else(emit (size >= 0), emit (usize) size, emit current_socket_error());
+    return std::result::if_then_else(!emit (size >= 0), !emit (usize) size, emit current_socket_error());
 }
 
 struct datagram {
@@ -141,8 +141,8 @@ std::result(datagram, std::socket_error) socket::recv_from(socket& this, std::sp
     } while (size < 0 && std::posix::errno_code::current() == interrupted);
 
     return std::result::if_then_else(
-        emit (size >= 0),
-        emit (datagram) { .length = (usize) size, .source = decode(native) },
+        !emit (size >= 0),
+        !emit (datagram) { .length = (usize) size, .source = decode(native) },
         emit current_socket_error()
     );
 }
@@ -155,7 +155,7 @@ std::socket_error current_socket_error()
     => std::posix::errno_code::into_socket_error(std::posix::errno_code::current());
 
 std::result(void, std::socket_error) status_result(std::posix::raw::posix_status status)
-    => std::result::if_then_else(emit std::posix::posix_status::is_ok(status), emit (void) 0, emit current_socket_error());
+    => std::result::if_then_else(!emit std::posix::posix_status::is_ok(status), !emit (void) 0, emit current_socket_error());
 
 std::posix::raw::sockaddr_in encode(std::endpoint address) {
     std::posix::raw::sockaddr_in native = { 0 };

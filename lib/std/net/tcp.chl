@@ -17,7 +17,7 @@ std::result(tcp_server, std::socket_error) tcp_server::new() {
         |> std::result::try()!;
 
     std::posix::socket::set_reuse_address(backend, true)
-        |> std::result::try_or(emit .{ std::posix::socket::close(move backend); })!;
+        |> std::result::try_or(!emit .{ std::posix::socket::close(move backend); })!;
 
     return _::ok((tcp_server) { .backend = move backend });
 }
@@ -26,7 +26,7 @@ std::result(tcp_connection, std::socket_error) tcp_connection::connect_to(std::e
     auto backend = std::posix::socket::open(std::posix::stream_socket)
         |> std::result::try()!;
     std::posix::socket::connect(backend, address)
-        |> std::result::try_or(emit .{ std::posix::socket::close(move backend); })!;
+        |> std::result::try_or(!emit .{ std::posix::socket::close(move backend); })!;
     return _::ok((tcp_connection) { .backend = move backend, .peer = address });
 }
 

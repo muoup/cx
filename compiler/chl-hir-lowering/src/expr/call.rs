@@ -80,8 +80,8 @@ pub(crate) fn lower_call<'a>(
             rhs,
         } => {
             piped.push((*index as usize, lhs.as_ref()));
-            if *emit {
-                lower_quote(context, &[], true, &call.range, |this| {
+            if emit.is_some() {
+                lower_quote(context, &[], *emit, &call.range, |this| {
                     lower_call(this, rhs, piped, append)
                 })
             } else {

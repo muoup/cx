@@ -1,0 +1,17 @@
+/* CHL-STDOUT: 42 */
+
+#include <stdio.h>
+
+constexpr int apply(int value, comptime fn func(int) -> int) {
+    if (value < 0) return 0;
+    return func(value);
+}
+
+comptime ^int plus(^int value, ^int delta) => apply(value, |^int x| => !emit (x + delta));
+
+int main() {
+    int delta = 22;
+    int value = 20;
+    printf("%d\n", plus(!emit value, !emit delta));
+    return 0;
+}

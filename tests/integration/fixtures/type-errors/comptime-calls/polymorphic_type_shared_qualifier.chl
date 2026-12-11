@@ -1,0 +1,10 @@
+/* CHL-ERROR: error[T0013]: cannot convert '!type&' to 'type' */
+
+comptime ?type Taker(?type A, ?type B) {
+    type X = A;
+    return X;
+}
+
+comptime !type Invalid = Taker(int, ^int);
+
+int main() => 0;

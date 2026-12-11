@@ -1,4 +1,4 @@
 comptime !type Carrier = struct : @comptime { ^int initial; };
 
 int read(comptime Carrier data) => data.initial;
-int main() => read({ .initial = emit 3 });
+int main() => read({ .initial = !emit 3 });

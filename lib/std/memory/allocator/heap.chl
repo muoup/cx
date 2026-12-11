@@ -54,8 +54,8 @@ auto heap_allocate(usize size) -> std::opt(std::raw_allocation(MALLOC_ALIGNMENT)
     void* data = malloc(size);
     
     return std::opt::if_then(
-        emit (data != NULL),
-        emit (std::raw_allocation(MALLOC_ALIGNMENT)) { .data = data, .size = size }
+        !emit (data != NULL),
+        !emit (std::raw_allocation(MALLOC_ALIGNMENT)) { .data = data, .size = size }
     );
 }
 
@@ -81,7 +81,7 @@ auto aligned_heap_allocate(comptime usize alignment, usize size) -> std::opt(std
     if (posix_memalign(&data, pow_2_align(alignment), size) != 0) return _::none();
 #endif
 
-    return std::opt::if_then(emit (data != NULL), emit (std::raw_allocation(alignment)) { data, size });
+    return std::opt::if_then(!emit (data != NULL), !emit (std::raw_allocation(alignment)) { data, size });
 }
 
 void aligned_heap_free(comptime usize alignment, std::raw_allocation(alignment) alloc) {

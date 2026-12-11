@@ -22,7 +22,7 @@ comptime int once() {
 
 comptime int counted = once();
 
-comptime ^T identity(comptime type T, ^T value) => emit value;
+comptime ^T identity(comptime type T, ^T value) => !emit value;
 
 typedef int (*Callback)(int);
 comptime Callback make_callback() => add(2);
@@ -74,7 +74,7 @@ int main() {
     printf("%d %d\n", cached(6), called);
     auto generator = identity(int);
     int counter = 0;
-    int generated = generator(emit ++counter);
+    int generated = generator(!emit ++counter);
     printf("%d %d\n", generated, counter);
     printf("%d %d\n", add((int)(long) 2.5)((int) 3.5), ((Callback) add(2))((int) 5.5));
     return 0;

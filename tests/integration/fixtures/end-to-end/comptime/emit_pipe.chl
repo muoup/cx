@@ -9,48 +9,48 @@ int inc(int& x) => ++x;
 int twice(int x) => x * 2;
 int digits(int a, int b, int c) => 100 * a + 10 * b + c;
 
-comptime ^int increment(^int x) => emit (x + 1);
+comptime ^int increment(^int x) => !emit (x + 1);
 
 comptime ^int runtime_steps(^int& x)
-    => emit x |> emit inc() |> emit twice();
+    => !emit x |> !emit inc() |> !emit twice();
 
 comptime ^int mixed_steps(^int& x)
-    => emit x |> increment() |> emit twice();
+    => !emit x |> increment() |> !emit twice();
 
 comptime ^int wide(^int a, ^int b)
-    => emit $ a + b |> twice();
+    => !emit $ a + b |> twice();
 
 comptime ^int combine(^int a, ^int b)
-    => emit (10 * a + b);
+    => !emit (10 * a + b);
 
 comptime ^int indexed(^int x)
-    => x |>(1) emit digits(2) <| 7;
+    => x |>(1) !emit digits(2) <| 7;
 
 comptime ^T fallback(type T = _, ^T value, ^std::opt(T) alternate)
-    => emit (alternate |> std::opt::unwrap_or(value));
+    => !emit (alternate |> std::opt::unwrap_or(value));
 
 comptime ^usize span_length(type T = _, ^std::span(T) view)
-    => emit view.length;
+    => !emit view.length;
 
 comptime ^usize vector_length(^std::vector(_: T, .A = _)& this)
-    => this |> emit std::vector::as_span() |> span_length();
+    => this |> !emit std::vector::as_span() |> span_length();
 
 int main() {
     int x = 20;
-    int runtime = runtime_steps(emit x);
-    int mixed = mixed_steps(emit x);
+    int runtime = runtime_steps(!emit x);
+    int mixed = mixed_steps(!emit x);
     int a = 3;
     int b = 2;
-    int expanded = wide(emit a, emit b);
-    int delimited = combine(emit $ a + b, emit a);
+    int expanded = wide(!emit a, !emit b);
+    int delimited = combine(!emit $ a + b, !emit a);
 
     auto vector = std::vector::new(int);
     defer move vector |> std::vector::drop();
     vector |> std::vector::push(42);
-    usize length = vector_length(emit vector);
+    usize length = vector_length(!emit vector);
 
-    int recovered = fallback(emit x, emit _::none());
+    int recovered = fallback(!emit x, !emit _::none());
     printf("%d %d %d %d %d %d %d %d\n",
-        x, runtime, mixed, expanded, delimited, indexed(emit x), (int) length, recovered);
+        x, runtime, mixed, expanded, delimited, indexed(!emit x), (int) length, recovered);
     return 0;
 }

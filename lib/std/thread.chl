@@ -60,11 +60,11 @@ auto thread::spawn_with(
     thread(call_arg, return_arg, .A = A) self = { 0 };
     
     std::posix::raw::posix_status thread_fd = 
-        (std::posix::raw::posix_status) pthread_create(&self.posix_thread, NULL, @reify(fn(void*) -> void*, |^void* pointer| => emit .{
+        (std::posix::raw::posix_status) pthread_create(&self.posix_thread, NULL, @reify(fn(void*) -> void*, |^void* pointer| => !emit .{
             call_arg var;
-            std::force_initialize(emit var, emit (call_arg*) pointer);
+            std::force_initialize(!emit var, !emit (call_arg*) pointer);
             
-            auto produced = callback(emit var);
+            auto produced = callback(!emit var);
             std::allocation::from_raw(A, pointer, sizeof(call_arg)) |> std::deallocate();
  
             void* return_leaked = std::allocate(A, sizeof(return_arg)) |> std::allocation::leak();
@@ -91,7 +91,7 @@ std::opt(ret_arg) thread::join(thread(_: call_arg, _: ret_arg, .A = _: A) self) 
     if (!std::posix::posix_status::is_ok(join_result)) return _::none();
 
     ret_arg var;
-    std::force_initialize(emit var, emit (ret_arg*) ret_value);
+    std::force_initialize(!emit var, !emit (ret_arg*) ret_value);
     std::allocation::from_raw(A, ret_value, sizeof(ret_arg)) |> std::deallocate();
 
     return _::some(move var);

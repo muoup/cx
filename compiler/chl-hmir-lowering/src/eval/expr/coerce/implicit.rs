@@ -436,7 +436,7 @@ fn eta(
                 if independent && !iwf {
                     return Ok(Coercion::Unapplied(value));
                 }
-                staged::code_type(context.env_mut(), *param.ty(), iwf, span)
+                staged::code_type(context.env_mut(), *param.ty(), iwf, span)?
             }
             _ => *param.ty(),
         };
@@ -447,7 +447,7 @@ fn eta(
         if discarding { result } else { returned },
         independent,
         span,
-    );
+    )?;
     let lifted = HMIRFnSignature::new(
         HMIRFunctionStage::Comptime,
         params,

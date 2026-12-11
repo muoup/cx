@@ -34,10 +34,10 @@ span(const T) span::as_const(comptime type T = _, span(T) this) {
 }
 
 comptime std::stream::push(T) span::stream(type T = _, ^span(T) this)
-    => |fn sink(^T) -> ^bool| => emit .{
+    => |fn sink(^T) -> ^bool| => !emit .{
         span(T) view = this;
         for (usize i = 0; i < view.length; i++) {
-            if (!sink(emit view.data[i])!) yield false;
+            if (!sink(!emit view.data[i])!) yield false;
         }
         yield true;
     };
@@ -45,15 +45,15 @@ comptime std::stream::push(T) span::stream(type T = _, ^span(T) this)
 comptime auto span::pull_stream(type T = _, ^span(T) this) 
     -> std::pull_stream(span::pull_context(T), T ref*)
     => {
-        .initial = emit $ {
+        .initial = !emit $ {
             .span = this,
             .i = 0
         } as span::pull_context(T),
         .next = |^@type(span::pull_context(T))& context|
-            => emit $ context.span
-                |> span::get(context.i++)
-                |> emit std::opt::map(std::pull_step(T ref*)::value)
-                |> emit std::opt::unwrap_or(.T = std::pull_step(T ref*), emit std::pull_step(T ref*)::stop()),
+            => !emit $ context.span
+                |> !emit span::get(context.i++)
+                |> std::opt::map(std::pull_step(T ref*)::value)
+                |> !emit std::opt::unwrap_or(.T = std::pull_step(T ref*), emit std::pull_step(T ref*)::stop()),
 
         .elem_epilogue = _::none(),
         .state_epilogue = _::none()

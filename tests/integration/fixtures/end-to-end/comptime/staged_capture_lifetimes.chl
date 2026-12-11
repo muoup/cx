@@ -22,8 +22,8 @@ comptime ^int fresh() => emit .{
     local += 1;
     yield local;
 };
-comptime ^int repeat(^int value) => emit (value + value);
-comptime ^void change(^int& value) => emit .{ value += 5; };
+comptime ^int repeat(^int value) => !emit (value + value);
+comptime ^void change(^int& value) => !emit .{ value += 5; };
 comptime ^void leave() => emit return 7;
 
 int with_cleanup() {
@@ -39,7 +39,7 @@ int take(Pair pair, int other) { return pair.left + pair.right + other; }
 
 const int floor_value = 10;
 int imported_exit(int input) where post(result): (result >= floor_value) {
-    lib::exit_here(emit input)!;
+    lib::exit_here(!emit input)!;
     return 0;
 }
 
@@ -49,10 +49,10 @@ int main() {
     printf("frozen %d %d\n", first, second);
     printf("repeated %d %d\n", fresh(), fresh());
     int value = 7;
-    change(emit value);
+    change(!emit value);
     printf("alias %d\n", value);
     int counter = 0;
-    int duplicated = repeat(emit ++counter);
+    int duplicated = repeat(!emit ++counter);
     printf("duplicated %d %d\n", duplicated, counter);
     printf("returned %d\n", with_cleanup());
     Pair a = {10, 10};

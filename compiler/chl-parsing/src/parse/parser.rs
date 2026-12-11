@@ -206,7 +206,7 @@ impl<'a> ParserData<'a> {
         if let Some(name) = &parameter.name {
             let kind = if matches!(
                 parameter.ty.kind,
-                HIRTypeKind::Universe | HIRTypeKind::ContextualUniverse
+                HIRTypeKind::Universe | HIRTypeKind::ContextualUniverse | HIRTypeKind::PolymorphicUniverse
             ) {
                 LocalName::Type
             } else {

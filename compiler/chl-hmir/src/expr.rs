@@ -52,7 +52,7 @@ pub enum HMIRExprKind {
     Quote {
         params: Vec<HMIRLocalID>,
         body: HMIRExprID,
-        explicit: bool,
+        independent: Option<bool>,
     },
     Reify {
         signature: HMIRExprID,

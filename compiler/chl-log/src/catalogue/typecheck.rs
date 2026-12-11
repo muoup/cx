@@ -118,6 +118,7 @@ define_errors! {
     FLEXIBLE_ARRAY_NESTING: (String, String) = "T0078" => |(ty, position)| format!("'{ty}' has a flexible array member and cannot be {position}");
     UNTRACKED_NODROP_DROP: String = "T0079" => |ty| format!("cannot drop or replace a value of @nodrop type '{ty}' without tracked liveness");
     ENUM_MEMBER_RANGE: String = "T0080" => |value| format!("enum member value {value} does not fit its underlying type");
+    CONTEXTUAL_CODE: String = "T0082" => |ty| format!("comptime-only type '{ty}' cannot be used in contextual code");
     DIRECT_EMIT: () = "T0081" => |()| "an 'emit' expression is used directly as a runtime value".into();
 
     COMPTIME_INTERPRETATION: String = "T0074" => |action| format!("failure during comptime evaluation: {action}");

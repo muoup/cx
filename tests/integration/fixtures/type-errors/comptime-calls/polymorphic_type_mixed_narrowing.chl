@@ -1,0 +1,4 @@
+comptime ?type first(?type T, ?type U) => T;
+comptime type Invalid = first(int, ^int);
+
+int main() => 0;

@@ -92,7 +92,7 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
         HMIRTypeKind::Void
         | HMIRTypeKind::Unreachable
         | HMIRTypeKind::Type
-        | HMIRTypeKind::ContextualType
+        | HMIRTypeKind::ContextualType | HMIRTypeKind::PolymorphicType
         | HMIRTypeKind::Dependent => {}
     }
     key

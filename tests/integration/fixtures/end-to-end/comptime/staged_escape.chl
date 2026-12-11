@@ -8,7 +8,7 @@
 
 import std::optional as std;
 
-comptime ^void with_value(^int value, fn proc(^int) -> ^void) => emit .{
+comptime ^void with_value(^int value, fn proc(^int) -> ^void) => !emit .{
     proc(value);
 };
 
@@ -19,15 +19,15 @@ std::opt(int) tried(std::opt(int) value) {
 
 int selected_escape(comptime int select_escape, int input) {
     return comptime match (select_escape) {
-        1 => emit .{ if (input) return 7; yield 3; },
-        _ => emit input,
+        1 => !emit .{ if (input) return 7; yield 3; },
+        _ => !emit input,
     }!;
 }
 
 int selected_closed(int input) {
     return comptime match (0) {
         1 => emit return 7,
-        _ => emit input,
+        _ => !emit input,
     };
 }
 
@@ -43,7 +43,7 @@ int main() {
     int fallback = std::opt(int)::none() |> std::opt::unwrap_or(emit 5)!;
     printf("fallback %d\n", fallback);
 
-    with_value() <| 3 <| |^auto value| => emit printf("piped back %d\n", value);
+    with_value() <| 3 <| |^auto value| => !emit printf("piped back %d\n", value);
 
     fn* positive(int) -> int = @reify(fn(int) -> int, |auto x| => .{
         if (x < 0) {

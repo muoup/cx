@@ -1,0 +1,50 @@
+/* CHL-STDOUT: 3 4 5 6 7 8 9 10 */
+
+import std::{optional, result} as std;
+
+#include <stdio.h>
+
+constexpr int increment(int value) => value + 1;
+comptime ^int quoted(int value) => !emit value;
+
+comptime int compile_optional() {
+    auto value = std::opt(int)::some(2) |> std::opt::map(increment);
+    return match (move value) { some(auto result) => result, none() => -1 };
+}
+
+comptime int compile_result() {
+    auto value = std::result(int, int)::ok(3) |> std::result::map(increment);
+    return match (move value) { ok(auto result) => result, err(_) => -1 };
+}
+
+comptime ^^std::opt(int) independent(^^std::opt(int) value)
+    => std::opt::map(value, increment);
+
+comptime ^^std::result(int, int) independent_result(^^std::result(int, int) value)
+    => std::result::map(value, increment);
+
+comptime ^std::opt(int) contextual(^std::opt(int) value)
+    => std::opt::map(value, increment);
+
+comptime ^std::result(int, int) contextual_result(^std::result(int, int) value)
+    => std::result::map(value, increment);
+
+comptime ^int map_quoted() {
+    auto value = std::opt(int)::some(9) |> std::opt::map(quoted);
+    return match (move value) { some(auto code) => code, none() => !emit 0 };
+}
+
+int main() {
+    auto ordinary = std::opt(int)::some(4) |> std::opt::map(increment);
+    auto staged = independent(emit std::opt(int)::some(5));
+    auto input = std::opt(int)::some(6);
+    auto contextual_value = contextual(!emit input);
+    auto result_input = std::result(int, int)::ok(7);
+    auto contextual_result_value = contextual_result(!emit result_input);
+    auto independent_result_value = independent_result(emit std::result(int, int)::ok(9));
+    printf("%d %d %d %d %d %d %d %d\n", compile_optional(), compile_result(),
+        move ordinary |> std::opt::unwrap(), move staged |> std::opt::unwrap(),
+        move contextual_value |> std::opt::unwrap(), move contextual_result_value |> std::result::unwrap(),
+        map_quoted(), move independent_result_value |> std::result::unwrap());
+    return 0;
+}

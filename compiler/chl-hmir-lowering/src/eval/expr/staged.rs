@@ -17,6 +17,7 @@ use chl_hmir::{
     unit::function::HMIRFnParam,
 };
 use chl_log::{
+    CHLResult,
     catalogue::{mir, typecheck},
     error::CHLError,
 };
@@ -27,7 +28,7 @@ use crate::{
     emit,
     env::{HMIREnvironment, function::LocalLoweringContext},
     eval::{
-        EvalResult, coerce, comptime, deduce, eval_expected,
+        EvalResult, call::lifted, coerce, comptime, deduce, eval_expected,
         flow::{EvalExit, Evaluation},
         types,
     },
@@ -62,7 +63,7 @@ fn shape(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<Shape> {
 }
 
 // There is no stage above comptime, so staging staged code leaves it as it is
-pub(crate) fn lift(env: &mut HMIREnvironment, inner: HMIRTypeID, span: &TokenRange) -> HMIRTypeID {
+pub(crate) fn lift(env: &mut HMIREnvironment, inner: HMIRTypeID, span: &TokenRange) -> CHLResult<HMIRTypeID> {
     code_type(env, inner, false, span)
 }
 
@@ -71,12 +72,14 @@ pub(crate) fn code_type(
     inner: HMIRTypeID,
     independent: bool,
     span: &TokenRange,
-) -> HMIRTypeID {
+) -> CHLResult<HMIRTypeID> {
     if shape(env, inner).is_some() {
-        inner
-    } else {
-        types::realize(env, HMIRTypeKind::Staged(inner, independent), span)
+        return Ok(inner);
     }
+    if !independent && types::comptime_only(env, inner) && !types::runtime_function(env, inner) {
+        return Err(hmir_error(span, &typecheck::CONTEXTUAL_CODE, types::name(env, inner)));
+    }
+    Ok(types::realize(env, HMIRTypeKind::Staged(inner, independent), span))
 }
 
 pub(crate) fn unlift(env: &HMIREnvironment, ty: HMIRTypeID) -> HMIRTypeID {
@@ -190,16 +193,29 @@ pub(crate) fn argument(
     }
     let span = body.expr(operand).span();
     let value = match body.expr(operand).kind() {
-        HMIRExprKind::Quote { params, body: root, .. } if params.is_empty() => {
-            quote::capture(context, body, params, *root, span)?
+        HMIRExprKind::Quote { params, body: root, independent } if params.is_empty() => {
+            quote::capture(context, body, params, *root, *independent, span)?
         }
         _ if !matches!(context.env().resolve_kind(target), HMIRTypeKind::Staged(..)) => {
             eval_expected(context, body, operand, Some(target))?
         }
-        _ if piped => quote::capture(context, body, &[], operand, span)?,
+        _ if context.is_runtime() && context.runtime().inline_target(body.id()).is_some()
+            || context.is_comptime() && context.comptime().inline_result(body.id()).is_some() =>
+        {
+            let inner = unlift(context.env(), target);
+            let value = eval_expected(context, body, operand, Some(inner))?.complete(context, body, Some(inner))?;
+            let value = coerce::implicit::standard(context, value, inner, span)?;
+            let value = if context.is_runtime() {
+                HMIRValue::new(target, HMIRValueKind::Staged(Box::new(value)))
+            } else {
+                comptime::converge(context, value, span)?.with_ty(target)
+            };
+            Evaluation::Ready(value)
+        }
+        _ if piped => quote::capture(context, body, &[], operand, None, span)?,
         _ => comptime::freeze(context, body, operand, Some(target)).map_err(|exit| match exit {
             EvalExit::Diagnostic(error) => {
-                let hint = "to pass it as runtime code, write 'emit' before it or pipe it in";
+                let hint = "to pass it as runtime code, write '!emit' before it or pipe it in";
                 EvalExit::Diagnostic(error.with_note(hint, None))
             }
             exit => exit,
@@ -391,7 +407,7 @@ fn expand(
     let expected = (!context.env().is_void(result)).then_some(result);
     let evaluated = match quote::expand_value(context, &callee, &values, expected) {
         Some(result) => result?,
-        None => super::call::hmir_call(context, span, callee, values)?,
+        None => lifted::expand(context, callee, values, result, span)?,
     };
     let span = span.clone();
     evaluated.map(context, move |context, value| {

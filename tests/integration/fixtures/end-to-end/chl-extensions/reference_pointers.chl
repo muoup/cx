@@ -30,7 +30,7 @@ int main() {
     int ref* stored = &value;
     std::move_into(&stored, &value);
     int ref* restored;
-    std::force_initialize(emit restored, emit (int ref**) &stored);
+    std::force_initialize(!emit restored, !emit (int ref**) &stored);
 
     printf("%d %d %d %d %d %d %d %d\n",
            update(&state), borrowed + 0 == raw, nonnull == raw, *restored, is_ref(&state),

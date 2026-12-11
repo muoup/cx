@@ -15,7 +15,7 @@ use crate::parse::types::{parse_abstract_type, starts_type, TypePosition};
 pub(crate) enum PrecOperator {
     BinOp(HIRBinOp),
     UnOp(HIRUnOp),
-    Emit(usize),
+    Emit(usize, bool),
 }
 
 impl PrecOperator {
@@ -24,7 +24,7 @@ impl PrecOperator {
             PrecOperator::BinOp(op) => binop_prec(op.clone()),
             PrecOperator::UnOp(op) => unop_prec(op.clone()),
             // Calls and member access bind before the quote, while infix operators bind after it.
-            PrecOperator::Emit(_) => 2,
+            PrecOperator::Emit(..) => 2,
         }
     }
 }
@@ -202,7 +202,7 @@ fn op_to_binop(data: &ParserData, op: OperatorType) -> CHLResult<HIRBinOp> {
         OperatorType::DoubleBar => HIRBinOp::LOr,
         OperatorType::DoubleAmpersand => HIRBinOp::LAnd,
 
-        OperatorType::Pipe => HIRBinOp::Pipe { index: 0, emit: false },
+        OperatorType::Pipe => HIRBinOp::Pipe { index: 0, emit: None },
         OperatorType::BackwardPipe => HIRBinOp::BackwardPipe,
 
         _ => {
@@ -271,7 +271,11 @@ pub(crate) fn parse_binop(data: &mut ParserData) -> CHLResult<HIRBinOp> {
                 }
                 _ => 0,
             };
-            let emit = !data.c_mode && !data.in_include() && try_next!(data.tokens, keyword!(Emit));
+            let emit = if data.c_mode || data.in_include() {
+                None
+            } else {
+                take_emit(data)
+            };
             HIRBinOp::Pipe { index, emit }
         }
         Ok(TokenKind::Operator(op)) => op_to_binop(data, op)?,
@@ -304,4 +308,15 @@ pub(crate) fn parse_binop(data: &mut ParserData) -> CHLResult<HIRBinOp> {
             return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("an expression operator".into(), Some("in this expression".into())));
         }
     })
+}
+
+pub(crate) fn take_emit(data: &mut ParserData) -> Option<bool> {
+    let start = data.tokens.index;
+    let independent = !try_next!(data.tokens, operator!(Exclamation));
+    if try_next!(data.tokens, keyword!(Emit)) {
+        Some(independent)
+    } else {
+        data.tokens.index = start;
+        None
+    }
 }

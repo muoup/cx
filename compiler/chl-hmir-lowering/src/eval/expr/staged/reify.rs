@@ -94,13 +94,13 @@ fn build(
             let ty = types::qualify::unqualified(context, *param.ty(), span);
             lift(context.env_mut(), ty, span)
         })
-        .collect();
+        .collect::<CHLResult<Vec<_>>>()?;
     let result = code_type(
         context.env_mut(),
         *signature.return_type(),
         params.is_empty(),
         span,
-    );
+    )?;
     let target = function_signature(context, HMIRFunctionStage::Comptime, params, result, span);
     let code = comptime::freeze(context, body, value_expr, Some(target))?.complete(
         context,

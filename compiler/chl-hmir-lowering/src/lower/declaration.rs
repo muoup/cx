@@ -158,6 +158,8 @@ fn evaluate(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) -> CHLResul
         Some(HMIRDefKind::Function(_)) if redeclared => signature_agreement(env, id, def),
         Some(HMIRDefKind::Function(function))
             if function.returns_type()
+                || function.body().is_staged_type(*function.signature().return_type())
+                || function.signature().params().iter().any(|p| function.body().is_staged_type(*p.ty()))
                 || (function.signature().stage() == HMIRFunctionStage::Runtime
                     && function.signature().params().iter().any(|param| param.comptime())) =>
         {

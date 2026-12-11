@@ -306,7 +306,7 @@ fn structure(
                     context,
                     frame,
                     form.at(*param.ty()),
-                    *actual.ty(),
+                    if frame.lift.is_some() { staged::unlift(context.env(), *actual.ty()) } else { *actual.ty() },
                     span,
                 )?;
             }
@@ -315,9 +315,9 @@ fn structure(
                 && let Some(result) =
                     staged::eta_result(context.env(), &actual, signature.params().len())
             {
-                staged::lift(context.env_mut(), result, span)
+                staged::lift(context.env_mut(), result, span)?
             } else {
-                *actual.return_type()
+                if frame.lift.is_some() { staged::unlift(context.env(), *actual.return_type()) } else { *actual.return_type() }
             };
             return unify(
                 deduction,

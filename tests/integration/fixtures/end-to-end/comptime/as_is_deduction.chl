@@ -9,7 +9,7 @@ void increment(int ref* value) {
 }
 
 void apply(comptime type T = _, comptime fn callback(^T) -> ^void, T value) {
-    callback(emit value);
+    callback(!emit value);
 }
 
 int sum(comptime type T = _, T first, T second) {
@@ -30,7 +30,7 @@ int main() {
     apply(increment, &value);
 
     int staged_value = 3;
-    auto selected = std::opt::if_then(emit true, emit &staged_value);
+    auto selected = std::opt::if_then(emit true, !emit &staged_value);
     match (selected) {
         some(auto item) => .{ *item = 8; },
         none() => (),

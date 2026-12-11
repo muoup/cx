@@ -133,7 +133,7 @@ pub(super) fn function(
         || value.is_application()
         || matches!(
             value.kind(),
-            HMIRValueKind::Immediate(HMIRImmValue::Reify { .. })
+            HMIRValueKind::Immediate(HMIRImmValue::Reify { .. } | HMIRImmValue::Constructor { .. })
         )
     {
         Ok(value.with_ty(subject))

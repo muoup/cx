@@ -1,0 +1,14 @@
+/* CHL-STDOUT: 42 */
+
+import std::optional as std;
+
+#include <stdio.h>
+
+comptime ^^std::opt(int) apply(^^std::opt(int) value, ^^int delta)
+    => std::opt::map(value, |^^int x| => emit (x + delta));
+
+int main() {
+    auto value = apply(emit std::opt(int)::some(20), emit 22);
+    printf("%d\n", std::opt::unwrap(move value));
+    return 0;
+}

@@ -1,0 +1,8 @@
+comptime ?type Pair(?type T, ?type U) = struct : @comptime {
+    T first;
+    U second;
+};
+
+comptime type Invalid = Pair(int, ^int);
+
+int main() => 0;

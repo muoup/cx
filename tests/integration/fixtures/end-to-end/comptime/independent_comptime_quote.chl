@@ -1,0 +1,13 @@
+/* CHL-STDOUT: 1 42 */
+
+#include <stdio.h>
+
+comptime ^^type quoted_type() => emit int;
+comptime type Number = quoted_type();
+comptime ^^int quoted_value() => emit 42;
+comptime int force(^^int value) => value;
+
+int main() {
+    printf("%d %d\n", @type.equal(Number, int), force(quoted_value()));
+    return 0;
+}

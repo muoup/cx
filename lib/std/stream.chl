@@ -1,4 +1,4 @@
-import std::{memory, optional} as std;
+import std::{memory, optional, stream::pull} as std;
 
 #include <limits.h>
 
@@ -7,19 +7,19 @@ public:
 comptime type stream::push(type T) = fn(fn(^T) -> ^bool) -> ^bool;
 
 // The epilogue consumes the remaining state on every exit from the run.
-comptime stream::push(T) stream::to_push(stream::pull(_: S, _: T) this)
-    => |fn sink(^T) -> ^bool| => emit .{
+comptime stream::push(T) stream::to_push(std::pull_stream(_: S, _: T) this)
+    => |fn sink(^T) -> ^bool| => !emit .{
         S state = this.initial;
-        defer this.epilogue(emit move state)!;
+        defer std::pull_stream::finish(this, !emit move state)!;
 
         bool completed = true;
         for (;;) {
-            stream::pull_step(T) step = this.next(emit state);
+            std::pull_step(T) step = this.next(!emit state);
             match (move step) {
                 stop() => .{ break; },
                 skip() => (),
-                val(auto value) => .{
-                    if (!sink(forward(T, emit value, emit move value))!) {
+                value(auto value) => .{
+                    if (!sink(forward(T, !emit value, !emit move value))!) {
                         completed = false;
                         break;
                     }
@@ -29,54 +29,57 @@ comptime stream::push(T) stream::to_push(stream::pull(_: S, _: T) this)
         yield completed;
     };
 
-comptime stream::pull(S, U) stream::pull_map(
+comptime std::pull_stream(S, U) stream::pull_map(
     type U = _,
-    stream::pull(_: S, _: T) this,
+    std::pull_stream(_: S, _: T) this,
     fn callback(^T) -> ^U
 ) => {
     .initial = this.initial,
-    .next = |^S& state| => emit match (this.next(state)) {
+    .next = |^S& state| => !emit match (this.next(state)) {
         stop() => _::stop(),
         skip() => _::skip(),
-        _yield(auto item) => _::_yield(callback(forward(T, emit item, emit move item))),
+        value(auto item) => _::value(callback(forward(T, !emit item, !emit move item))),
     },
-    .epilogue = this.epilogue,
+    .elem_epilogue = _::none(),
+    .state_epilogue = this.state_epilogue,
 };
 
 // Give drop the rejected items when T requires explicit cleanup.
-comptime stream::pull(S, T) stream::pull_filter(
-    stream::pull(_: S, _: T) this,
+comptime std::pull_stream(S, T) stream::pull_filter(
+    std::pull_stream(_: S, _: T) this,
     fn predicate(^T&) -> ^bool,
     std::opt(fn(^T) -> ^void) drop = _::none()
 ) => {
     .initial = this.initial,
-    .next = |^S& state| => emit match (this.next(state)) {
+    .next = |^S& state| => !emit match (this.next(state)) {
         stop() => _::stop(),
         skip() => _::skip(),
-        _yield(auto item) => .{
-            if (predicate(emit item)) yield _::_yield(move item);
-            discard(T, emit move item, drop)!;
+        value(auto item) => .{
+            if (predicate(!emit item)) yield _::value(move item);
+            discard(T, !emit move item, drop)!;
             yield _::skip();
         },
     },
-    .epilogue = this.epilogue,
+    .elem_epilogue = this.elem_epilogue,
+    .state_epilogue = this.state_epilogue,
 };
 
-comptime stream::pull(S, U) stream::pull_filter_map(
+comptime std::pull_stream(S, U) stream::pull_filter_map(
     type U = _,
-    stream::pull(_: S, _: T) this,
+    std::pull_stream(_: S, _: T) this,
     fn callback(^T) -> ^std::opt(U)
 ) => {
     .initial = this.initial,
-    .next = |^S& state| => emit match (this.next(state)) {
+    .next = |^S& state| => !emit match (this.next(state)) {
         stop() => _::stop(),
         skip() => _::skip(),
-        _yield(auto item) => match (callback(forward(T, emit item, emit move item))) {
-            some(auto mapped) => _::_yield(move mapped),
+        value(auto item) => match (callback(forward(T, !emit item, !emit move item))) {
+            some(auto mapped) => _::value(move mapped),
             none() => _::skip(),
         },
     },
-    .epilogue = this.epilogue,
+    .elem_epilogue = _::none(),
+    .state_epilogue = this.state_epilogue,
 };
 
 comptime stream::push(U) stream::map(
@@ -92,7 +95,7 @@ comptime stream::push(T) stream::filter(
     fn predicate(^borrowed(T)) -> ^bool,
     std::opt(fn(^T) -> ^void) drop = _::none()
 ) => |fn sink(^T) -> ^bool| => this(|^T value| =>
-    with_item(T, value, |^auto& item, ^T forwarded| => emit .{
+    with_item(T, value, |^auto& item, ^T forwarded| => !emit .{
         if (predicate(item)) yield sink(forwarded)!;
 
         discard(T, forwarded, drop)!;
@@ -103,10 +106,10 @@ comptime stream::push(U) stream::filter_map(
     type U = _,
     stream::push(_: T) this,
     fn callback(^T) -> ^std::opt(U)
-) => |fn sink(^U) -> ^bool| => this(|^T value| => emit .{
+) => |fn sink(^U) -> ^bool| => this(|^T value| => !emit .{
     std::opt(U) item = callback(value);
     yield match (move item) {
-        some(auto mapped) => sink(forward(U, emit mapped, emit move mapped))!,
+        some(auto mapped) => sink(forward(U, !emit mapped, !emit move mapped))!,
         none() => true,
     };
 });
@@ -114,8 +117,8 @@ comptime stream::push(U) stream::filter_map(
 comptime ^void stream::for_each(
     stream::push(_: T) this,
     fn callback(^T) -> ^void
-) => emit .{
-    this(|^T value| => emit .{
+) => !emit .{
+    this(|^T value| => !emit .{
         callback(value)!;
         yield true;
     })!;
@@ -126,8 +129,8 @@ comptime ^bool stream::any(
     stream::push(_: T) this,
     fn condition(^borrowed(T)) -> ^bool,
     std::opt(fn(^T) -> ^void) drop = _::none()
-) => emit !this(|^T value| =>
-    with_item(T, value, |^auto& item, ^T forwarded| => emit .{
+) => !emit !this(|^T value| =>
+    with_item(T, value, |^auto& item, ^T forwarded| => !emit .{
         bool matched = condition(item);
         discard(T, forwarded, drop)!;
         yield !matched;
@@ -139,18 +142,18 @@ comptime ^std::opt(T) stream::find_first(
     stream::push(_: T) this,
     fn predicate(^T&) -> ^bool,
     std::opt(fn(^T) -> ^void) drop = _::none()
-) => emit .{
+) => !emit .{
     std::opt(T) found = _::none();
-    this(|^T value| => emit .{
+    this(|^T value| => !emit .{
         T item = value;
-        if (predicate(emit item)) {
+        if (predicate(!emit item)) {
             std::opt(T) selected = _::some(move item);
             std::swap(found, selected);
             std::opt::drop_with(move selected, |^T old| => discard(T, old, drop));
             yield false;
         }
 
-        discard(T, emit move item, drop)!;
+        discard(T, !emit move item, drop)!;
         yield true;
     })!;
     yield move found;
@@ -174,14 +177,14 @@ comptime ^T forward(type T, ^T copy, ^T moved) {
 
 comptime ^bool with_item(type T, ^T value, fn visit(^borrowed(T), ^T) -> ^bool) {
     if (@type.is_reference(T)) {
-        return emit .{
+        return !emit .{
             auto pointer = &value;
-            yield visit(emit *pointer, emit *pointer)!;
+            yield visit(!emit *pointer, !emit *pointer)!;
         };
     }
-    return emit .{
+    return !emit .{
         T item = value;
-        yield visit(emit item, forward(T, emit item, emit move item))!;
+        yield visit(!emit item, forward(T, !emit item, !emit move item))!;
     };
 }
 

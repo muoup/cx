@@ -210,7 +210,7 @@ fn lower_underlying(
 
         HMIRTypeKind::Void | HMIRTypeKind::Unreachable => MIRTypeKind::Void,
         HMIRTypeKind::Type
-        | HMIRTypeKind::ContextualType
+        | HMIRTypeKind::ContextualType | HMIRTypeKind::PolymorphicType
         | HMIRTypeKind::Staged(..)
         | HMIRTypeKind::Dependent => {
             unreachable!("comptime-only types are not lowered")

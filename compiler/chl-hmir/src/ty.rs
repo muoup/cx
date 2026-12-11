@@ -62,6 +62,7 @@ pub enum HMIRGenericTypeKind<T, L> {
     // U_1
     Type,
     ContextualType,
+    PolymorphicType,
     Staged(T, bool),
     Dependent, // A signature slot whose type is fixed by an earlier comptime argument
 }
@@ -169,6 +170,7 @@ impl<T, L> HMIRGenericTypeKind<T, L> {
         Ok(match self {
             Self::Void => HMIRGenericTypeKind::Void,
             Self::Unreachable => HMIRGenericTypeKind::Unreachable,
+            Self::PolymorphicType => HMIRGenericTypeKind::PolymorphicType,
             Self::ContextualType => HMIRGenericTypeKind::ContextualType,
             Self::Type => HMIRGenericTypeKind::Type,
             Self::Dependent => HMIRGenericTypeKind::Dependent,

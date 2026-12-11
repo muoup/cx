@@ -7,7 +7,7 @@
 #include <stdio.h>
 
 comptime ^void with_break(^unreachable stop) {
-    return emit .{
+    return !emit .{
         while (1) {
             printf("break body\n");
             stop!;
@@ -17,7 +17,7 @@ comptime ^void with_break(^unreachable stop) {
 }
 
 comptime ^void with_continue(^void next) {
-    return emit .{
+    return !emit .{
         int iteration = 0;
         while (iteration < 2) {
             iteration += 1;

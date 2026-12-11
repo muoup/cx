@@ -6,7 +6,7 @@
 
 #include <stdio.h>
 
-comptime ^int scaled(^int value) => emit (value * 3);
+comptime ^int scaled(^int value) => !emit (value * 3);
 
 int invoke_unary(fn* op(int) -> int, int x) {
     return op(x);
@@ -34,7 +34,7 @@ int run_erased(
 ) {
     fn* thunk(void*) -> int = @reify(fn(void*) -> int, |auto raw| => .{
         T value = *(T*) raw;
-        T out = callback(emit value);
+        T out = callback(!emit value);
         return (int) out + bonus;
     });
     return thunk(&input);
@@ -61,7 +61,7 @@ void run_hole_tests(comptime int bias) {
     fn* add_bias(int) -> int = @reify(_, |auto x| => x + bias);
     ops table = { .apply = @reify(_, |auto x| => x + bias * 2) };
     int direct = invoke_unary(@reify(_, |auto x| => x * bias), 10);
-    fn* synthesized(int) -> int = @reify(_, |^int x| => emit (x + bias * 2));
+    fn* synthesized(int) -> int = @reify(_, |^int x| => !emit (x + bias * 2));
     fn* nullary() -> int = @reify(_, emit bias);
     printf(
         "hole %d %d %d %d\n",
@@ -74,7 +74,7 @@ void run_hole_tests(comptime int bias) {
 
 void run_ref_tests(comptime int step) {
     fn* bump(int&) -> void = @reify(fn(int&) -> void, |auto& x| => .{ x += step; });
-    fn* bump_synth(int&) -> void = @reify(_, |^int& x| => emit .{ x += step * 2; });
+    fn* bump_synth(int&) -> void = @reify(_, |^int& x| => !emit .{ x += step * 2; });
     int value = 0;
     bump(value);
     bump_synth(value);
@@ -93,7 +93,7 @@ int main() {
     fn* triple(int) -> int = @reify(fn(int) -> int, scaled);
     printf("comptime %d %d\n", add40(4), global_vt.op(3) + triple(0));
 
-    fn* take_token(token) -> int = @reify(fn(token) -> int, |^auto t| => emit consume_token(t));
+    fn* take_token(token) -> int = @reify(fn(token) -> int, |^auto t| => !emit consume_token(t));
     token tok = { .value = 77 };
     printf("nodrop %d\n", take_token(move tok));
     return 0;

@@ -178,6 +178,14 @@ pub(crate) fn described_type(
         None,
         value::as_type,
         move |context, _, value, _| {
+            let value = match *context.env().resolve_kind(context.env().referent(value.ty())) {
+                HMIRTypeKind::Staged(inner, true)
+                    if matches!(context.env().resolve_kind(inner), HMIRTypeKind::Type | HMIRTypeKind::ContextualType) =>
+                {
+                    coerce::implicit::standard(context, value, inner, &span)?
+                }
+                _ => value,
+            };
             let subject = context.env().referent(value.ty());
             let described = match context.env().resolve_kind(subject) {
                 HMIRTypeKind::Type | HMIRTypeKind::ContextualType if subject != value.ty() => {

@@ -64,7 +64,7 @@ pub(crate) fn lower(
                 ReifyBody::Closure(_) => value,
                 ReifyBody::Code(_) => {
                     let unqualified = types::qualify::unqualified(&mut context, param_ty, &span);
-                    let staged_ty = staged::lift(context.env_mut(), unqualified, &span);
+                    let staged_ty = staged::lift(context.env_mut(), unqualified, &span)?;
                     HMIRValue::new(staged_ty, HMIRValueKind::Staged(Box::new(value)))
                 }
             });
@@ -85,7 +85,7 @@ pub(crate) fn lower(
                 })?
             }
             ReifyBody::Code(code) => {
-                let result_ty = staged::lift(context.env_mut(), return_type, &span);
+                let result_ty = staged::lift(context.env_mut(), return_type, &span)?;
                 let code: HMIRValue = (*code).into();
                 let applied = if args.is_empty() {
                     code.with_ty(result_ty)

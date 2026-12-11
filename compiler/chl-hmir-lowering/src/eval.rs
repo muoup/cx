@@ -181,8 +181,8 @@ pub(crate) fn eval_expected(
 
         HMIRExprKind::Hole(_) => deduce::eval_hole(context, span),
         HMIRExprKind::Comptime(inner) => comptime::explicit(context, body, *inner, span, expected),
-        HMIRExprKind::Quote { params, body: root, explicit } => {
-            staged::eval_quote(context, body, params, *root, *explicit, span, expected)
+        HMIRExprKind::Quote { params, body: root, independent } => {
+            staged::eval_quote(context, body, params, *root, *independent, span, expected)
         }
         HMIRExprKind::Reify { signature, value } => {
             staged::eval_reify(context, body, span, *signature, *value)

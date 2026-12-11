@@ -104,6 +104,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             }
             HMIRTypeKind::Void => "void".into(),
             HMIRTypeKind::Unreachable => "unreachable".into(),
+            HMIRTypeKind::PolymorphicType => "?type".into(),
             HMIRTypeKind::ContextualType => "!type".into(),
             HMIRTypeKind::Type => "type".into(),
             HMIRTypeKind::Str(Some(length)) => format!("str<{length}>"),

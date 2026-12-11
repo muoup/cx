@@ -16,8 +16,8 @@ comptime ^void exercise_quotes() {
         *global_alias = 5;
 
         int value = 3;
-        auto alias = &project(emit value);
-        int copy = project(emit value);
+        auto alias = &project(!emit value);
+        int copy = project(!emit value);
         *alias = 7;
         printf("%d %d %d\n", global, value, copy);
     };
@@ -40,9 +40,10 @@ int main() {
     entries |> std::vector::push((entry) { .name = std::string::from_str("alice") });
 
     entries
-        |> std::vector::as_stream()
-        |> std::stream::map(|^entry& user| => emit user.name)
-        |> std::stream::for_each(|^std::string& name| => emit std::string::append_str(name, "!"));
+        |> std::vector::pull_stream()
+        |> std::stream::to_push()
+        |> std::stream::map(|^entry ref* user| => !emit user->name)
+        |> std::stream::for_each(|^std::string& name| => !emit std::string::append_str(name, "!"));
 
     printf("%s\n", std::string::as_str(std::vector::at(entries, 0).name));
     return 0;

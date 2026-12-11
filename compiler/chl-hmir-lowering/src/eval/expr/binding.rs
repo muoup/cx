@@ -304,7 +304,7 @@ pub(crate) fn eval_block(
     closing(context, body, result, span)
 }
 
-fn yielded(
+pub(crate) fn yielded(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     scope: usize,

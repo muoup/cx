@@ -19,7 +19,7 @@ void close(resource this) {
 
 std::opt(resource) maybe_resource(std::opt(int) probe) {
     resource res = (resource) { .value = 7 };
-    int value = move probe |> std::opt::try_or(emit .{
+    int value = move probe |> std::opt::try_or(!emit .{
         move res |> close();
     })!;
 

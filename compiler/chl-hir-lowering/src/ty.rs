@@ -71,6 +71,7 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
             let (args, named) = lower_arguments(context, args)?;
             return Ok(context.push(HMIRExprKind::Call { callee, args, named }, span));
         }
+        HIRTypeKind::PolymorphicUniverse => HMIRExprTypeKind::PolymorphicType,
         HIRTypeKind::ContextualUniverse => HMIRExprTypeKind::ContextualType,
         HIRTypeKind::Universe => return Ok(context.type_of_types(span)),
         HIRTypeKind::Auto => return Ok(context.hole(span)),

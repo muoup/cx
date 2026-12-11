@@ -103,6 +103,7 @@ pub enum HIRTypeKind {
     // 'type', the type of types
     Universe,
     ContextualUniverse,
+    PolymorphicUniverse,
     Auto,
     Computed(Box<HIRExpression>),
     // '^T', code producing a 'T'

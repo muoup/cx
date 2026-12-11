@@ -1,0 +1,3 @@
+comptime type invalid(?type T) => int;
+
+int main() => 0;

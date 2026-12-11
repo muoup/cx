@@ -17,7 +17,7 @@ comptime auto pack(^int a, ^int b) -> Wrapper => {
 comptime ^int read(Wrapper data) {
     ^int first = data.items[0].initial;
     ^int second = data.items[1].initial;
-    return emit (first + second);
+    return !emit (first + second);
 }
 
 comptime ^^int increment(^^int code) => emit (code + 1);
@@ -38,6 +38,6 @@ int specialize(comptime ^^int code) => code;
 
 int main() {
     int n = 39;
-    printf("%d %d\n", read(pack(unwrap(choose(emit n)), emit 3)), specialize(emit 10) + force(increment(emit 6)));
+    printf("%d %d\n", read(pack(unwrap(choose(!emit n)), emit 3)), specialize(emit 10) + force(increment(emit 6)));
     return 0;
 }

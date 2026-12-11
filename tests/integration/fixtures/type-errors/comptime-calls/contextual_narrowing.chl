@@ -1,3 +1,3 @@
 comptime ^^int narrow(^int code) => code;
 
-int main() => narrow(emit 1);
+int main() => narrow(!emit 1);

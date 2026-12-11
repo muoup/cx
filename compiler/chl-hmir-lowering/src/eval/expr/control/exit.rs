@@ -37,6 +37,25 @@ pub(super) fn eval_return(
     if deferred(context) {
         return Err(hmir_error(span, &typecheck::DEFER_JUMP, "return".into()).into());
     }
+    let inline = match context.context() {
+        FnContext::Runtime(runtime) => runtime.inline_target(body.id())
+            .map(|depth| (Some(depth), runtime.scopes().control(depth).yield_type())),
+        FnContext::Comptime(frame) => frame.inline_result(body.id()).map(|ty| (None, Some(ty))),
+    };
+    if let Some((depth, expected)) = inline {
+        let value = match value {
+            Some(value) => eval_expected(context, body, value, expected)?.complete(context, body, expected)?,
+            None => value::unit(context.env()),
+        };
+        let value = match expected {
+            Some(ty) => coerce::implicit::standard(context, value, ty, span)?,
+            None => value,
+        };
+        return match depth {
+            Some(depth) => yield_value(context, depth, value, span),
+            None => Err(EvalExit::Stop(ComptimeStop::Return { value, span: span.clone() }.into())),
+        };
+    }
     check_jump(context, 0, span, "return")?;
     if context.is_unevaluated() {
         if let Some(value) = value {
@@ -107,14 +126,23 @@ pub(super) fn eval_yield(
             .yield_target(origin)
             .expect("yield has a target");
         staged::record_escape(context, depth, "yield", &span);
-        defer::leave(context, depth + 1, &span)?;
-        let runtime = context.runtime_mut();
-        runtime.yield_value(depth, value);
-        if !runtime.checking_splices() {
-            runtime.set_emission(Emission::Suppressed);
-        }
-        flow::diverged()
+        yield_value(context, depth, value, &span)
     })
+}
+
+fn yield_value(
+    context: &mut LocalLoweringContext,
+    depth: usize,
+    value: HMIRValue,
+    span: &TokenRange,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    defer::leave(context, depth + 1, span)?;
+    let runtime = context.runtime_mut();
+    runtime.yield_value(depth, value);
+    if !runtime.checking_splices() {
+        runtime.set_emission(Emission::Suppressed);
+    }
+    flow::diverged()
 }
 
 pub(super) fn eval_loop_exit(

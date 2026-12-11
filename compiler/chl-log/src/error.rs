@@ -70,6 +70,11 @@ impl CHLError {
         self.error.code()
     }
 
+    pub fn with_span(mut self, span: &TokenRange) -> Self {
+        self.context = context::from_token_range(span);
+        self
+    }
+
     pub fn with_message(mut self, error: CHLRawError) -> Self {
         self.error = error;
         self

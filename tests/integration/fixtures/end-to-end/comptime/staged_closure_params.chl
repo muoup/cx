@@ -10,16 +10,16 @@
 
 comptime type source(type T) => fn(fn(^T) -> ^void) -> ^void;
 
-comptime source(int) upto(^int count) => |fn sink(^int) -> ^void| => emit .{
+comptime source(int) upto(^int count) => |fn sink(^int) -> ^void| => !emit .{
     for (int i = 0; i < count; i++) {
-        sink(emit (i * 2));
+        sink(!emit (i * 2));
     }
 };
 
 comptime source(int) first(^int value) => |fn sink(^int) -> ^void| => sink(value);
 
 comptime ^void each(source(int) this, fn callback(^int) -> ^void)
-    => this(|^int value| => emit .{ callback(value); });
+    => this(|^int value| => !emit .{ callback(value); });
 
 comptime ^void with_three(fn callback(int) -> ^void) => callback(3);
 
@@ -32,11 +32,11 @@ comptime ^int at_runtime_value(fn f(^int) -> ^int) => emit .{ yield f(emit next(
 
 int main() {
     int count = 3;
-    each(upto(emit count), |^auto value| => emit printf("%d\n", value));
-    each(first(emit 0), |^auto value| => emit printf("named %d\n", value));
+    each(upto(!emit count), |^auto value| => !emit printf("%d\n", value));
+    each(first(emit 0), |^auto value| => !emit printf("named %d\n", value));
     with_three(|int n| => emit printf("frozen %d\n", n));
-    at_comptime(|^auto value| => emit printf("comptime apply %d %d\n", value, value));
-    at_runtime(|^auto value| => emit printf("runtime apply %d %d\n", value, value));
+    at_comptime(|^auto value| => !emit printf("comptime apply %d %d\n", value, value));
+    at_runtime(|^auto value| => !emit printf("runtime apply %d %d\n", value, value));
     printf("value apply %d\n", at_runtime_value(|auto value| => value * 10 + value));
     return 0;
 }

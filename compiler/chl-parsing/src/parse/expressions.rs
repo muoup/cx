@@ -21,7 +21,7 @@ use chl_util::identifier::CHLIdent;
 use chl_util::unsafe_float::FloatWrapper;
 
 use crate::parse::operators::{
-    binop_prec, parse_binop, parse_postfix_unop, parse_prefix_unop, unop_prec, PrecOperator,
+    binop_prec, parse_binop, parse_postfix_unop, parse_prefix_unop, take_emit, unop_prec, PrecOperator,
 };
 use crate::parse::types::{
     application_suffix, parse_abstract_type, parse_args, parse_declaration_head, parse_declarator,
@@ -509,11 +509,11 @@ fn compress_one_expr(
     };
 
     match op {
-        PrecOperator::Emit(start) => {
+        PrecOperator::Emit(start, independent) => {
             let rhs = expr_stack.pop().expect("emit has an operand");
             let end = data.tokens.index;
             let range = data.token_range(start, start + 1).cover(&rhs.range);
-            Ok(HIRExprKind::Emit { expr: Box::new(rhs) }.into_expr(start, end, range))
+            Ok(HIRExprKind::Emit { expr: Box::new(rhs), independent }.into_expr(start, end, range))
         }
         PrecOperator::UnOp(un_op) => {
             let rhs = expr_stack.pop().unwrap();
@@ -581,15 +581,16 @@ fn parse_expr_val(
     let start_index = data.tokens.index;
 
     let as_target = matches!(position, TypePosition::AsTarget);
+    let mut independent_block = true;
     loop {
-        if peek_kind!(data.tokens, keyword!(Emit))
-            && !matches!(
-                data.tokens.slice.get(data.tokens.index + 1).map(|token| &token.kind),
-                Some(punctuator!(Dollar))
-            )
-        {
-            op_stack.push(PrecOperator::Emit(data.tokens.index));
-            data.tokens.next();
+        let start = data.tokens.index;
+        if let Some(independent) = take_emit(data) {
+            if peek_kind!(data.tokens, punctuator!(Dollar)) {
+                independent_block = independent;
+                data.tokens.back();
+                break;
+            }
+            op_stack.push(PrecOperator::Emit(start, independent));
         } else if let Some(op) = parse_prefix_unop(data, !as_target)? {
             op_stack.push(PrecOperator::UnOp(op));
         } else {
@@ -746,7 +747,11 @@ fn parse_expr_val(
 
         TokenKind::Keyword(keyword) => {
             let keyword = *keyword;
-            parse_keyword_expr(data, keyword)?.kind
+            let mut kind = parse_keyword_expr(data, keyword)?.kind;
+            if let HIRExprKind::Emit { independent, .. } = &mut kind {
+                *independent = independent_block;
+            }
+            kind
         }
 
         TokenKind::Punctuator(PunctuatorType::OpenParen)
@@ -1087,7 +1092,7 @@ pub(crate) fn parse_keyword_expr(
             let expr = Box::new(expr?);
             Ok(match keyword_type {
                 KeywordType::Comptime => HIRExprKind::Comptime { expr },
-                _ => HIRExprKind::Emit { expr },
+                _ => HIRExprKind::Emit { expr, independent: true },
             })
         }
         _ => {

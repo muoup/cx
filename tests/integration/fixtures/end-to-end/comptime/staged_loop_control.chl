@@ -19,7 +19,7 @@ void trace_cleanup(int value) {
 }
 
 comptime ^void with_cleanup(^int& value, fn proc(^int&) -> ^void) {
-    return emit .{
+    return !emit .{
         defer trace_cleanup(20);
         proc(value)!;
     };
@@ -31,7 +31,7 @@ int main() {
         iteration += 1;
         defer trace_cleanup(10);
         int value = iteration;
-        with_cleanup(emit value)! <| |^auto& captured| => emit .{
+        with_cleanup(!emit value)! <| |^auto& captured| => !emit .{
             printf("continue %d\n", captured);
             continue;
         };

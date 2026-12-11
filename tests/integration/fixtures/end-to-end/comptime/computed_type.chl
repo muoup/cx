@@ -19,7 +19,7 @@ comptime type payload(Shape shape) => @strong @type(shape.T);
 auto unwrap(comptime Shape shape, payload(shape) value) -> @type(shape.T)
     => (@type(shape.T)) value;
 
-comptime ^int copy_as(Shape shape, ^int input) => emit .{
+comptime ^int copy_as(Shape shape, ^int input) => !emit .{
     @type(shape.T) value = input;
     yield value;
 };
@@ -35,7 +35,7 @@ int main() {
     payload(client) packet = (payload(client)) *pointer;
     bool ok = counter.T == 2
         && unwrap(client, packet) == 42
-        && copy_as(client, emit value) == 42
+        && copy_as(client, !emit value) == 42
         && @type.equal(@type(client.T), int)
         && @type.equal(@type(const int*), const int*)
         && !@type.equal(payload(client), payload(server));

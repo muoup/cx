@@ -1,0 +1,13 @@
+/* CHL-STDOUT: 42 42 42 */
+
+#include <stdio.h>
+
+constexpr int twice(int value) => 2 * value;
+comptime ^^int calculate(int value) => twice(emit value);
+comptime ^int apply(^int value) => twice(value);
+
+int main() {
+    int value = 21;
+    printf("%d %d %d\n", calculate(21), apply(!emit value), twice(!emit value));
+    return 0;
+}

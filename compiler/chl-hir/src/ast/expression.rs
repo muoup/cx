@@ -194,6 +194,7 @@ pub enum HIRExprKind {
         value: Option<Box<HIRExpression>>,
     },
     Emit {
+        independent: bool,
         expr: Box<HIRExpression>,
     },
     Comptime {
@@ -298,7 +299,7 @@ pub enum HIRBinOp {
     MethodCall,
     ArrayIndex,
     // The piped value becomes the argument at this index
-    Pipe { index: u32, emit: bool },
+    Pipe { index: u32, emit: Option<bool> },
     BackwardPipe,
     As,
 }

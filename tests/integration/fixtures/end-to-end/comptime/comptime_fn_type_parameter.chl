@@ -5,11 +5,11 @@ comptime T identity(type T, T value) => value;
 comptime int value = identity(int, 1);
 
 comptime ^void each(type T = _, ^T first, ^T second, fn callback(^T) -> ^void)
-    => emit .{ callback(first); callback(second); };
+    => !emit .{ callback(first); callback(second); };
 
 int main() {
     printf("%d", value);
-    each(emit 2, emit 3, |^auto item| => emit printf(" %d", item));
+    each(emit 2, emit 3, |^auto item| => !emit printf(" %d", item));
     printf("\n");
     return 0;
 }

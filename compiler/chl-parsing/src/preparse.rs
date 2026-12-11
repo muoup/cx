@@ -200,12 +200,12 @@ fn scan_comptime_type(
     let mut tokens = tokens.clone();
     let trailing = match &tokens.next()?.kind {
         intrinsic!(Auto) => true,
-        operator!(Exclamation) if matches!(&tokens.next()?.kind, keyword!(Type)) => false,
+        operator!(Exclamation) | punctuator!(QuestionMark) if matches!(&tokens.next()?.kind, keyword!(Type)) => false,
         keyword!(Type) => false,
         _ => return None,
     };
     let universe = |tokens: &mut TokenIter| {
-        try_next!(tokens, operator!(Exclamation));
+        try_next!(tokens, operator!(Exclamation) | punctuator!(QuestionMark));
         try_next!(tokens, keyword!(Type))
     };
     let name = try_parse_qualified_name(&mut tokens).ok()??;

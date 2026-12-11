@@ -1,0 +1,6 @@
+comptime ^^int invalid(^int value) => emit (value + 1);
+
+int main() {
+    int value = 1;
+    return invalid(!emit value);
+}

@@ -69,6 +69,7 @@ pub(crate) fn infer(
         if let Some(closure) = closure(body, arg) {
             closures.push((index, closure));
         } else if let Some((actual, callback)) = try_actual_type(context, body, arg)? {
+            let actual = frame.input(context, index, actual);
             let form = Form {
                 argument: true,
                 eta: callback.is_some(),
@@ -171,6 +172,7 @@ fn infer_closure(
     for (declared, param) in declared.iter().zip(signature.params()) {
         if let Some(ty) = *declared {
             let form = Form::new(function.body(), *param.ty());
+            let ty = if frame.lift.is_some() { staged::unlift(context.env(), ty) } else { ty };
             unify(deduction, context, frame, form, ty, span)?;
         }
     }
@@ -215,8 +217,11 @@ fn infer_closure(
     if staged::ordinary(context, &quote, &types) {
         result = types::qualify::value(context, result, span);
         if signature.stage() == HMIRFunctionStage::Comptime {
-            result = staged::lift(context.env_mut(), result, span);
+            result = staged::lift(context.env_mut(), result, span)?;
         }
+    }
+    if frame.lift.is_some() {
+        result = staged::unlift(context.env(), result);
     }
     unify(deduction, context, frame, result_form, result, span)?;
     Ok(())
@@ -283,14 +288,14 @@ fn try_actual_type(
             HMIRExprKind::Quote {
                 params,
                 body: inner,
-                ..
+                independent
             } if params.is_empty() => {
                 let span = body.expr(arg).span();
                 let quote = staged::closure(context, body, params, *inner)?;
                 let result = staged::synthesize(context, &quote, &[], None, span)?;
-                return Ok(result.standing().map(|&ty| {
-                    (staged::lift(context.env_mut(), ty, span), None)
-                }));
+                let Some(&ty) = result.standing() else { return Ok(None) };
+                let ty = staged::code_type(context.env_mut(), ty, independent.unwrap_or(false), span)?;
+                return Ok(Some((ty, None)));
             }
             HMIRExprKind::Hole(_) | HMIRExprKind::Quote { .. } => return Ok(None),
             _ => break,

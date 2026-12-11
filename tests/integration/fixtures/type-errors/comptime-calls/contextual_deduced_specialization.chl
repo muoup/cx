@@ -2,9 +2,9 @@ comptime !type box(^int code) = @strong struct : @comptime { int n; };
 int consume(comptime box(_: code) x) => code;
 comptime ^int attempt(^int code) {
     box(code) b = { .n = 1 };
-    return emit consume(b);
+    return !emit consume(b);
 }
 int main() {
     int local = 2;
-    return attempt(emit local);
+    return attempt(!emit local);
 }

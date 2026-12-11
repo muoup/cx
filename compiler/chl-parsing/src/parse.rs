@@ -478,7 +478,7 @@ fn parse_function_body(
         && !prototype.noreturn
         && matches!(
             prototype.return_type.kind,
-            HIRTypeKind::Universe | HIRTypeKind::ContextualUniverse
+            HIRTypeKind::Universe | HIRTypeKind::ContextualUniverse | HIRTypeKind::PolymorphicUniverse
         )
         && try_next!(data.tokens, TokenKind::Assignment(None))
     {

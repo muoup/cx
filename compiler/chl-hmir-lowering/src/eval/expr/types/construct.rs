@@ -52,6 +52,10 @@ pub(crate) fn construct_type(
     });
     let move_semantics = declared_move(context, body, &ty.semantics().move_semantics)?;
     let complete = match ty.kind() {
+        HMIRExprTypeKind::PolymorphicType => {
+            let invalid = ("'?type'".into(), "a type outside a function prototype".into());
+            return Err(hmir_error(ty.decl_span(), &typecheck::INVALID_CONTEXT, invalid));
+        }
         HMIRExprTypeKind::Function { signature: source, decays } => {
             let complete = evaluate(context, body, ty, move_semantics)?;
             let HMIRTypeKind::Function { signature, .. } = complete.kind() else {
@@ -77,12 +81,12 @@ pub(crate) fn construct_type(
         }
         HMIRExprTypeKind::Staged(inner, independent) => {
             let inner = flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
-            return Ok(staged::code_type(
+            return staged::code_type(
                 context.env_mut(),
                 inner,
                 *independent,
                 ty.decl_span(),
-            ));
+            );
         }
         HMIRExprTypeKind::Array { element, length } => {
             let element = member(context, body, *element, ty.kind())?;
