@@ -16,6 +16,8 @@ comptime ^T inspect(comptime type T = _, ^T value, fn func(^const T&) -> ^void) 
 
 T splice(comptime type T = _, ^T value) => value;
 
+comptime ^unreachable _return(comptime type T = _, ^T value) => emit .{ return value; };
+
 comptime ^T ref* address_of(type T = _, ^T& value) => emit &value;
 comptime ^T& dereference(type T = _, ^T ref* value) => emit *value;
 comptime ^T copy(type T = _, ^T& value)

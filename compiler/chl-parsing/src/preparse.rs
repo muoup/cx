@@ -200,15 +200,20 @@ fn scan_comptime_type(
     let mut tokens = tokens.clone();
     let trailing = match &tokens.next()?.kind {
         intrinsic!(Auto) => true,
+        operator!(Exclamation) if matches!(&tokens.next()?.kind, keyword!(Type)) => false,
         keyword!(Type) => false,
         _ => return None,
+    };
+    let universe = |tokens: &mut TokenIter| {
+        try_next!(tokens, operator!(Exclamation));
+        try_next!(tokens, keyword!(Type))
     };
     let name = try_parse_qualified_name(&mut tokens).ok()??;
     match &tokens.next()?.kind {
         punctuator!(OpenParen) => {}
         punctuator!(Colon)
             if trailing
-                && matches!(&tokens.next()?.kind, keyword!(Type))
+                && universe(&mut tokens)
                 && matches!(&tokens.next()?.kind, TokenKind::Assignment(None)) =>
         {
             return Some((name, ComptimeType::Alias, None));
@@ -229,9 +234,7 @@ fn scan_comptime_type(
     };
     let mut delimiter = scan_boundary(&mut tokens, 1, body_start);
     if trailing {
-        if !matches!(delimiter, Some(operator!(Arrow)))
-            || !matches!(&tokens.next()?.kind, keyword!(Type))
-        {
+        if !matches!(delimiter, Some(operator!(Arrow))) || !universe(&mut tokens) {
             return None;
         }
         delimiter = scan_boundary(&mut tokens, 0, body_start);

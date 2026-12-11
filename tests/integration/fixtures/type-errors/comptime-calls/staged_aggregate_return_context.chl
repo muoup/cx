@@ -1,8 +1,5 @@
-/* CHL-ERROR: error[M0040]: invalid compile-time memory access: reading context-dependent staged code as part of a comptime aggregate */
-/* CHL-ERROR: note: while reading field 'initial' */
-/* CHL-ERROR: ::pack' at compile time */
-/* CHL-ERROR: ::wrap' at compile time */
-/* CHL-ERROR: note: while expanding staged code here */
+/* CHL-ERROR: error[T0013]: cannot convert '!type' to 'type' */
+/* CHL-ERROR: field 'initial' has contextual type */
 
 comptime type Carrier(type S) = @strong struct : @comptime { ^S initial; };
 

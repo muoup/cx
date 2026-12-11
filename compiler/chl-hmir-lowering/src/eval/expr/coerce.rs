@@ -268,7 +268,9 @@ fn compatible(env: &HMIREnvironment, lhs: HMIRTypeID, rhs: HMIRTypeID) -> bool {
         return false;
     }
     match (env.resolve_kind(lhs), env.resolve_kind(rhs)) {
-        (HMIRTypeKind::Staged(lhs), HMIRTypeKind::Staged(rhs)) => compatible(env, *lhs, *rhs),
+        (HMIRTypeKind::Staged(lhs, x), HMIRTypeKind::Staged(rhs, y)) => {
+            x == y && compatible(env, *lhs, *rhs)
+        }
         (
             HMIRTypeKind::PointerTo {
                 inner: lhs,
@@ -357,9 +359,23 @@ fn applied(
 ) -> CHLResult<HMIRValue> {
     match coercion {
         Coercion::Applied(value) => Ok(value),
-        Coercion::Unapplied(_) => {
-            let names = conversion_names(context.env(), source, target);
-            Err(hmir_error(span, &typecheck::INVALID_CONVERSION, names))
+        Coercion::Unapplied(value) => {
+            let env = context.env();
+            let names = conversion_names(env, source, target);
+            let error = hmir_error(span, &typecheck::INVALID_CONVERSION, names);
+            if matches!(env.resolve_kind(target), HMIRTypeKind::Type)
+                && let Some(ty) = value::as_type(&value)
+                && let HMIRTypeKind::Struct { fields }
+                | HMIRTypeKind::Union { fields }
+                | HMIRTypeKind::TaggedUnion { fields } = env.resolve_kind(ty)
+                && let Some(field) = fields.iter().find(|field| types::contextual(env, *field.ty()))
+                && let Some(name) = field.name()
+            {
+                let ty = types::name(env, *field.ty());
+                let note = format!("field '{name}' has contextual type '{ty}', so the enclosing type requires '!type'");
+                return Err(error.with_note(note, None));
+            }
+            Err(error)
         }
     }
 }

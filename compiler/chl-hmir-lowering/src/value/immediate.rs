@@ -6,6 +6,7 @@ use std::{
 use chl_hmir::ty::HMIRTypeID;
 use chl_util::unsafe_float::FloatWrapper;
 
+use crate::{env::HMIREnvironment, eval::types};
 use crate::value::{
     HMIRApplication, HMIRValue, HMIRValueKind, ValueOrigin,
     address::{Addressable, HMIRAddress},
@@ -70,11 +71,12 @@ impl From<HMIRImmediate> for HMIRValue {
     }
 }
 
-impl TryFrom<HMIRValue> for HMIRImmediate {
-    type Error = HMIRValue;
-
-    fn try_from(value: HMIRValue) -> Result<Self, Self::Error> {
+impl HMIRImmediate {
+    pub(crate) fn independent(env: &HMIREnvironment, value: HMIRValue) -> Result<Self, HMIRValue> {
         let ty = value.ty();
+        if types::contextual(env, ty) {
+            return Err(value);
+        }
         let origin = value.origin().cloned();
         match value.take_kind() {
             HMIRValueKind::Immediate(immediate) => Ok(Self {

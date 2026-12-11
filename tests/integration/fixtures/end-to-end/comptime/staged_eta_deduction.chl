@@ -12,7 +12,7 @@ long mix(short a, int b, long c) => a + b + c;
 int& reference() => shared;
 
 comptime ^R run(type R = _, fn callback() -> ^R) => callback();
-auto specialize(comptime type R = _, comptime fn callback() -> ^R) -> R => callback;
+auto specialize(comptime type R = _, comptime fn callback() -> ^^R) -> R => callback;
 
 comptime ^R run_args(
     type A = _, type B = _, type C = _, type R = _,

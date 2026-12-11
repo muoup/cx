@@ -73,8 +73,8 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
                 HMIRTypeKind::PointerTo { inner: a, kind: ak },
                 HMIRTypeKind::PointerTo { inner: b, kind: bk },
             ) => ak == bk && self.same_type(*a, *b),
-            (HMIRTypeKind::Staged(a), HMIRTypeKind::Staged(b))
-            | (
+            (HMIRTypeKind::Staged(a, x), HMIRTypeKind::Staged(b, y)) => x == y && self.same_type(*a, *b),
+            (
                 HMIRTypeKind::Undefined(HMIRUndefined::Array { element: a }),
                 HMIRTypeKind::Undefined(HMIRUndefined::Array { element: b }),
             ) => self.same_type(*a, *b),

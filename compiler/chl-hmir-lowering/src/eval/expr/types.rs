@@ -16,13 +16,13 @@ pub(crate) use construct::{
 pub use names::{conversion_names, generated_name, name};
 
 pub(crate) use layout::verify_symbolic_layout;
-pub(crate) use properties::{comptime_only, opaque_slot, require_runtime, runtime_function};
+pub(crate) use properties::{comptime_only, contextual, opaque_slot, require_runtime, runtime_function};
 
 use chl_hmir::{
-    HMIRBodyContext, HMIRFnSignature, HMIRFunction,
-    expr::HMIRExprID,
+    HMIRBodyContext, HMIRFnSignature, HMIRFunction, HMIRFunctionStage,
+    expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
+        HMIRExprTypeKind, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
         aggregate::{HMIRBitfield, HMIRTypeSemantics},
         context::HMIRTypeContext,
         intrinsic::{HMIRFloatType, HMIRIntType, HMIRIntWidth},
@@ -64,7 +64,7 @@ pub(crate) fn eval_signature(
             false => flow::top(eval_type(context, body, expr).and_then(|ty| ty.description())),
         }
     };
-    let params = signature
+    let params: Vec<_> = signature
         .params()
         .iter()
         .enumerate()
@@ -84,6 +84,7 @@ pub(crate) fn eval_signature(
         })
         .collect::<CHLResult<_>>()?;
     let return_type = slot(context, *signature.return_type())?;
+    check_signature(context.env(), body, signature, &params, return_type)?;
     Ok(Evaluation::Ready(HMIRFnSignature::new(
         signature.stage(),
         params,
@@ -99,7 +100,7 @@ pub(crate) fn adjust_signature(
     source: &HMIRFnSignature<HMIRExprID>,
     evaluated: &HMIRFnSignature<HMIRTypeID>,
 ) -> CHLResult<HMIRFnSignature<HMIRTypeID>> {
-    let params = source
+    let params: Vec<_> = source
         .params()
         .iter()
         .zip(evaluated.params())
@@ -112,6 +113,7 @@ pub(crate) fn adjust_signature(
         })
         .collect::<CHLResult<_>>()?;
 
+    check_signature(context.env(), body, source, &params, *evaluated.return_type())?;
     Ok(HMIRFnSignature::new(
         evaluated.stage(),
         params,
@@ -142,6 +144,55 @@ pub(crate) fn residual(
     )
 }
 
+pub(crate) fn check_signature(
+    env: &HMIREnvironment,
+    body: &HMIRBodyContext,
+    source: &HMIRFnSignature<HMIRExprID>,
+    params: &[HMIRFnParam<HMIRTypeID>],
+    result: HMIRTypeID,
+) -> CHLResult<()> {
+    let runtime = source.stage() == HMIRFunctionStage::Runtime;
+    let generator = matches!(env.resolve_kind(result), HMIRTypeKind::Type);
+    for (param, declared) in params.iter().zip(source.params()) {
+        if !generator && !(runtime && param.comptime()) {
+            continue;
+        }
+        let expr = body.expr(*declared.ty());
+        let ty = *param.ty();
+        let dependent = matches!(env.resolve_kind(ty), HMIRTypeKind::Dependent);
+        let contextual = if dependent {
+            matches!(expr.kind(), HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Staged(_, false)))
+        } else {
+            contextual(env, ty)
+        };
+        if !contextual {
+            continue;
+        }
+        let destination = if runtime {
+            "a runtime function's comptime parameters"
+        } else {
+            "a function returning 'type'"
+        };
+        let parameter = if dependent {
+            "a contextual staged parameter".into()
+        } else {
+            format!("contextual parameter of type '{}'", name(env, ty))
+        };
+        let hint = if runtime {
+            "runtime specialization requires independent arguments"
+        } else {
+            "return '!type' to accept contextual arguments"
+        };
+        return Err(hmir_error(
+            expr.span(),
+            &typecheck::INVALID_CONTEXT,
+            (parameter, destination.into()),
+        )
+        .with_note(hint, None));
+    }
+    Ok(())
+}
+
 pub(crate) fn parameter(
     context: &mut LocalLoweringContext,
     ty: HMIRTypeID,
@@ -149,7 +200,7 @@ pub(crate) fn parameter(
     span: &TokenRange,
 ) -> CHLResult<HMIRTypeID> {
     let pointee = match context.env().resolve_kind(ty) {
-        HMIRTypeKind::Type if !comptime => {
+        HMIRTypeKind::Type | HMIRTypeKind::ContextualType if !comptime => {
             let kind = (
                 "a 'type' parameter".into(),
                 "a function signature unless explicitly marked 'comptime'".into(),
@@ -245,8 +296,13 @@ pub(crate) fn float_type(env: &HMIREnvironment, ty: HMIRTypeID) -> HMIRFloatType
     }
 }
 
-pub(crate) fn universe(env: &mut HMIREnvironment, span: &TokenRange) -> HMIRTypeID {
-    realize(env, HMIRTypeKind::Type, span)
+pub(crate) fn universe(env: &mut HMIREnvironment, ty: HMIRTypeID, span: &TokenRange) -> HMIRTypeID {
+    let kind = if contextual(env, ty) {
+        HMIRTypeKind::ContextualType
+    } else {
+        HMIRTypeKind::Type
+    };
+    realize(env, kind, span)
 }
 
 pub(crate) fn pointer(

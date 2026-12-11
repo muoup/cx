@@ -1,8 +1,8 @@
 #include <stdio.h>
 
 struct Policy {
-    fn apply(^int) -> ^int;
-    fn alternate(^int) -> ^int;
+    fn apply(^^int) -> ^^int;
+    fn alternate(^^int) -> ^^int;
     type item;
     unsigned int flag : 1;
     int amount;
@@ -107,7 +107,7 @@ comptime int selected = from_choice(policies.policies[1]);
 comptime Either either = { .policy = make_policy(7) };
 comptime int from_union = either.policy.apply(10);
 
-int apply(comptime Policy policy, int value) {
+int apply(comptime Policy policy, comptime int value) {
     return policy.apply(emit value);
 }
 

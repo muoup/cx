@@ -21,7 +21,7 @@ use crate::{
         coerce, deduce, eval_expected,
         flow::{EvalExit, Evaluation, StopReason},
         name::type_value,
-        staged,
+        staged, types,
     },
     log::hmir_error,
     value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmediate},
@@ -167,12 +167,14 @@ pub(crate) fn converge(
     match value.take_kind() {
         HMIRValueKind::Application(application) => {
             let application = application.try_map(|operand| converge(context, operand, span))?;
-            return Ok(value::application(ty, application)
+            return Ok(value::application(context.env(), ty, application)
                 .with_escape(allows_escape)
                 .with_origin(origin));
         }
         kind @ (HMIRValueKind::Immediate(_)
         | HMIRValueKind::Quote(_)
+        | HMIRValueKind::Aggregate(_)
+        | HMIRValueKind::Union { .. }
         | HMIRValueKind::Staged(_)) => {
             return Ok(HMIRValue::new(ty, kind)
                 .with_escape(allows_escape)
@@ -197,11 +199,16 @@ pub(crate) fn independent(
     destination: &str,
     span: &TokenRange,
 ) -> CHLResult<HMIRImmediate> {
-    HMIRImmediate::try_from(value).map_err(|value| {
-        let subject = (
-            "a value that depends on the caller's runtime context".into(),
-            destination.into(),
-        );
+    HMIRImmediate::independent(context.env(), value).map_err(|value| {
+        let description = if types::contextual(context.env(), value.ty()) {
+            format!(
+                "contextual value of type '{}'",
+                types::name(context.env(), value.ty())
+            )
+        } else {
+            "a value that depends on the caller's runtime context".into()
+        };
+        let subject = (description, destination.into());
         let error = hmir_error(span, &typecheck::INVALID_CONTEXT, subject);
         let Some((source, local)) = runtime_capture(&value) else {
             return error;
@@ -219,6 +226,8 @@ pub(crate) fn independent(
 
 fn runtime_capture(value: &HMIRValue) -> Option<(HMIRUnitID, HMIRLocalID)> {
     match value.kind() {
+        HMIRValueKind::Aggregate(fields) => fields.iter().find_map(runtime_capture),
+        HMIRValueKind::Union { payload, .. } => runtime_capture(payload),
         HMIRValueKind::Quote(quote) => {
             let quote = quote.get();
             let (&local, value) = quote

@@ -1,0 +1,3 @@
+comptime int force(^int code) => code;
+
+int main() => force(emit 7);

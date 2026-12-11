@@ -6,14 +6,14 @@ constexpr int add(int left, int right) {
     return left + right;
 }
 
-comptime ^int forward(^int code) => code;
+comptime ^^int forward(^^int code) => code;
 comptime int consume(int value) => value;
-comptime ^int apply_unlifted(fn callback(int) -> ^int) => callback(emit 6);
-comptime int force_return(^int value) { return value; }
+comptime ^^int apply_unlifted(fn callback(int) -> ^^int) => callback(emit 6);
+comptime int force_return(^^int value) { return value; }
 
-comptime int evaluate(^int literal, fn callback(^int, ^int) -> ^int) {
+comptime int evaluate(^^int literal, fn callback(^^int, ^^int) -> ^^int) {
     int first = literal;
-    ^int block = emit .{
+    ^^int block = emit .{
         int value = 1;
         while (true) {
             value += 2;
@@ -22,7 +22,7 @@ comptime int evaluate(^int literal, fn callback(^int, ^int) -> ^int) {
         yield value;
     };
     int second = consume(forward(block));
-    ^int bound = callback(4, 5);
+    ^^int bound = callback(4, 5);
     return first + second + consume(bound);
 }
 

@@ -39,7 +39,7 @@ pub(crate) fn eval_local(
     let value = coerce::collapse(context, value, span)?;
     let referent = context.env().referent(value.ty());
     match context.env().resolve_kind(referent) {
-        HMIRTypeKind::Staged(_) if context.is_runtime() => staged::splice(context, value, span),
+        HMIRTypeKind::Staged(..) if context.is_runtime() => staged::splice(context, value, span),
         _ => Ok(Evaluation::Ready(value)),
     }
 }

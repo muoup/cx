@@ -1,9 +1,9 @@
 /* CHL-STDOUT: 2 2 3 4 5 */
 #include <stdio.h>
 
-comptime type lifted(type T) => ^T;
+comptime !type lifted(!type T) => ^T;
 
-comptime ^^int succ(^int v) { return emit (v + 1); }
+comptime ^int succ(^int v) { return emit (v + 1); }
 comptime lifted(^int) twice(^int v) { return emit (v * 2); }
 
 comptime ^void invoke(^int v, fn proc(^int) -> ^void) { return proc(v); }

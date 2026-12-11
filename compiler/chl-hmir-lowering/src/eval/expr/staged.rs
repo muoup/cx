@@ -43,7 +43,7 @@ struct Shape {
 
 fn shape(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<Shape> {
     let carried = |ty: HMIRTypeID| match env.resolve_kind(ty) {
-        HMIRTypeKind::Staged(inner) => Some(*inner),
+        HMIRTypeKind::Staged(inner, _) => Some(*inner),
         _ => None,
     };
     let HMIRTypeKind::Function { signature, .. } = env.resolve_kind(ty) else {
@@ -63,28 +63,27 @@ fn shape(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<Shape> {
 
 // There is no stage above comptime, so staging staged code leaves it as it is
 pub(crate) fn lift(env: &mut HMIREnvironment, inner: HMIRTypeID, span: &TokenRange) -> HMIRTypeID {
+    code_type(env, inner, false, span)
+}
+
+pub(crate) fn code_type(
+    env: &mut HMIREnvironment,
+    inner: HMIRTypeID,
+    independent: bool,
+    span: &TokenRange,
+) -> HMIRTypeID {
     if shape(env, inner).is_some() {
         inner
     } else {
-        types::realize(env, HMIRTypeKind::Staged(inner), span)
+        types::realize(env, HMIRTypeKind::Staged(inner, independent), span)
     }
 }
 
 pub(crate) fn unlift(env: &HMIREnvironment, ty: HMIRTypeID) -> HMIRTypeID {
     match env.resolve_kind(ty) {
-        HMIRTypeKind::Staged(inner) => *inner,
+        HMIRTypeKind::Staged(inner, _) => *inner,
         _ => ty,
     }
-}
-
-fn signature(
-    context: &mut LocalLoweringContext,
-    params: Vec<HMIRTypeID>,
-    result: HMIRTypeID,
-    span: &TokenRange,
-) -> HMIRTypeID {
-    let result = lift(context.env_mut(), result, span);
-    function_signature(context, HMIRFunctionStage::Comptime, params, result, span)
 }
 
 fn function_signature(
@@ -141,13 +140,13 @@ fn adapts(env: &HMIREnvironment, underlying: HMIRTypeID, exposed: HMIRTypeID) ->
         env.resolve_kind(env.referent(underlying)),
         HMIRTypeKind::Function { signature, .. }
             if signature.stage() == HMIRFunctionStage::Runtime
-                && !matches!(env.resolve_kind(*signature.return_type()), HMIRTypeKind::Staged(_))
+                && !matches!(env.resolve_kind(*signature.return_type()), HMIRTypeKind::Staged(..))
     ) && shape(env, env.referent(exposed)).is_some()
 }
 
 pub(crate) fn applies(context: &LocalLoweringContext, value: &HMIRValue) -> bool {
     let env = context.env();
-    if matches!(env.resolve_kind(value.ty()), HMIRTypeKind::Staged(_)) {
+    if matches!(env.resolve_kind(value.ty()), HMIRTypeKind::Staged(..)) {
         return true;
     }
     match value::into_application(value.clone()) {
@@ -170,10 +169,7 @@ pub(crate) fn splice(
     } else {
         comptime::converge(context, value, span)?
     };
-    if matches!(
-        context.env().resolve_kind(value.ty()),
-        HMIRTypeKind::Staged(_)
-    ) {
+    if matches!(context.env().resolve_kind(value.ty()), HMIRTypeKind::Staged(..)) {
         materialize(context, value, span)
     } else {
         Ok(Evaluation::Ready(value))
@@ -197,7 +193,7 @@ pub(crate) fn argument(
         HMIRExprKind::Quote { params, body: root, .. } if params.is_empty() => {
             quote::capture(context, body, params, *root, span)?
         }
-        _ if !matches!(context.env().resolve_kind(target), HMIRTypeKind::Staged(_)) => {
+        _ if !matches!(context.env().resolve_kind(target), HMIRTypeKind::Staged(..)) => {
             eval_expected(context, body, operand, Some(target))?
         }
         _ if piped => quote::capture(context, body, &[], operand, span)?,
@@ -249,11 +245,11 @@ pub(crate) fn apply(
     }
     let full = args.len() == params.len();
     let remaining = params[args.len()..].to_vec();
-    let ty = if comptime_body {
-        function_signature(context, stage, remaining, result, span)
-    } else {
-        signature(context, remaining, result, span)
+    let exposed = match context.env().resolve_kind(code.ty()) {
+        HMIRTypeKind::Function { signature, .. } => *signature.return_type(),
+        _ => code.ty(),
     };
+    let ty = function_signature(context, stage, remaining, exposed, span);
     let value = if args.is_empty() {
         code.with_ty(ty)
     } else {
@@ -274,7 +270,7 @@ pub(crate) fn apply(
         }
         match opaque {
             true => HMIRValue::new(ty, HMIRImmValue::Opaque),
-            false => value::application(ty, application),
+            false => value::application(context.env(), ty, application),
         }
     };
     if full && comptime_body {
@@ -314,7 +310,8 @@ fn expand(
     code: HMIRValue,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let HMIRTypeKind::Staged(result) = *context.env().resolve_kind(code.ty()) else {
+    let code_ty = code.ty();
+    let HMIRTypeKind::Staged(result, _) = *context.env().resolve_kind(code_ty) else {
         unreachable!("materialization requires code");
     };
     let code = if context.is_comptime() {
@@ -385,8 +382,7 @@ fn expand(
         },
     };
     if quote::is_closure(&callee) {
-        let ty = lift(context.env_mut(), result, span);
-        let code = apply_comptime(context, &callee, &values, ty, span)?;
+        let code = apply_comptime(context, &callee, &values, code_ty, span)?;
         let span = span.clone();
         return code.and_then(context, &HMIRBodyContext::new(), move |context, _, code| {
             materialize(context, code, &span)

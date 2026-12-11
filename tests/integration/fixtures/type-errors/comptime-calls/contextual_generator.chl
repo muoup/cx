@@ -1,0 +1,6 @@
+comptime type ignore(^int code) => int;
+
+int main() {
+    ignore(emit 1) value = 1;
+    return value;
+}

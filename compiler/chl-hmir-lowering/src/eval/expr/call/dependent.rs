@@ -196,6 +196,7 @@ impl<'a> Frame<'a> {
             let operation = "a staged-expression result".into();
             return Err(hmir_error(span, &mir::COMPTIME_INVALID_OPERATION, operation));
         }
+        types::check_signature(caller.env(), function.body(), declared, &params, return_type)?;
         self.return_type = Some(return_type);
         Ok(HMIRFnSignature::new(
             declared.stage(),
@@ -408,7 +409,10 @@ pub(crate) fn call(
         })?;
         let value = match evaluation {
             Evaluation::Incomplete(pending)
-                if matches!(context.env().resolve_kind(ty), HMIRTypeKind::Type) =>
+                if matches!(
+                    context.env().resolve_kind(ty),
+                    HMIRTypeKind::Type | HMIRTypeKind::ContextualType
+                ) =>
             {
                 let pending = if arg.is_some() {
                     Pending::Argument(pending)
@@ -557,8 +561,11 @@ fn finish(
         return Err(require_constexpr_error(context, def, span).into());
     }
     // A type generator yields one type for the same arguments, however often it is called
-    let generator =
-        !spliced && matches!(context.env().resolve_kind(*signature.return_type()), HMIRTypeKind::Type);
+    let generator = !spliced
+        && matches!(
+            context.env().resolve_kind(*signature.return_type()),
+            HMIRTypeKind::Type | HMIRTypeKind::ContextualType
+        );
     let mut run = |context: &mut LocalLoweringContext, defining| {
         frame
             .enter(context, span, |child| {
@@ -575,7 +582,16 @@ fn finish(
     };
     if generator {
         let transparent = function.structural_body().is_some();
-        let value = generated::evaluate(context, def, &args, defaults, transparent, span, run)?;
+        let value = generated::evaluate(
+            context,
+            def,
+            &args,
+            defaults,
+            transparent,
+            *signature.return_type(),
+            span,
+            run,
+        )?;
         return Ok(Evaluation::Ready(value));
     }
     let value = run(context, None)?;

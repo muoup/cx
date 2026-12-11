@@ -32,8 +32,14 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
             key.types.push(*inner);
             key.scalars.push(*kind as u64);
         }
-        HMIRTypeKind::Staged(inner) => key.types.push(*inner),
-        HMIRTypeKind::Nominal { inner, strong_identifier } => {
+        HMIRTypeKind::Staged(inner, independent) => {
+            key.types.push(*inner);
+            key.scalars.push(*independent as u64);
+        }
+        HMIRTypeKind::Nominal {
+            inner,
+            strong_identifier,
+        } => {
             key.types.push(*inner);
             key.scalars.extend(strong_identifier.map(|id| id.0));
         }
@@ -86,6 +92,7 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
         HMIRTypeKind::Void
         | HMIRTypeKind::Unreachable
         | HMIRTypeKind::Type
+        | HMIRTypeKind::ContextualType
         | HMIRTypeKind::Dependent => {}
     }
     key

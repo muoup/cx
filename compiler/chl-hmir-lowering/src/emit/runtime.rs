@@ -116,7 +116,10 @@ pub fn value(
             )?;
             MIRValue::Immediate(self::function(function))
         }
-        HMIRValueKind::Quote(_) | HMIRValueKind::Staged(_) => {
+        HMIRValueKind::Quote(_)
+        | HMIRValueKind::Aggregate(_)
+        | HMIRValueKind::Union { .. }
+        | HMIRValueKind::Staged(_) => {
             return Err(hmir_error(
                 span,
                 &typecheck::COMPTIME_ONLY_TYPE,

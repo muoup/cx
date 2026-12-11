@@ -103,7 +103,7 @@ pub(crate) fn lower(
                     {
                         *slot = Some(arg);
                     }
-                    value::application(result_ty, application)
+                    value::application(context.env(), result_ty, application)
                 };
                 staged::materialize(&mut context, applied.with_escape(true), &span)?
             }

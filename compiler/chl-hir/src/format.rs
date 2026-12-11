@@ -539,10 +539,13 @@ impl Display for HIRTypeKind {
                 }
                 Ok(())
             }
+            HIRTypeKind::ContextualUniverse => write!(f, "!type"),
             HIRTypeKind::Universe => write!(f, "type"),
             HIRTypeKind::Auto => write!(f, "auto"),
             HIRTypeKind::Computed(expr) => write!(f, "@type({expr})"),
-            HIRTypeKind::Staged(inner) => write!(f, "^{inner}"),
+            HIRTypeKind::Staged(inner, independent) => {
+                write!(f, "{}{inner}", if *independent { "^^" } else { "^" })
+            }
             HIRTypeKind::Strong(inner) => write!(f, "@strong {inner}"),
             HIRTypeKind::ScopedTag(_, inner) => write!(f, "{inner}"),
             HIRTypeKind::ExplicitSizedArray(inner, size) => write!(f, "[{inner}; {size}]"),

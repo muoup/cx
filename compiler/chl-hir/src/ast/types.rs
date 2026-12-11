@@ -102,10 +102,11 @@ pub enum HIRTypeKind {
     },
     // 'type', the type of types
     Universe,
+    ContextualUniverse,
     Auto,
     Computed(Box<HIRExpression>),
     // '^T', code producing a 'T'
-    Staged(Box<HIRType>),
+    Staged(Box<HIRType>, bool),
     Strong(Box<HIRType>),
     ScopedTag(HIRTagKind, Box<HIRType>),
 

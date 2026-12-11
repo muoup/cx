@@ -29,6 +29,9 @@ pub fn format_value(
         HMIRValueKind::Application(call) => {
             application(call, |value| format_value(env, value, expanded, type_name))
         }
+        HMIRValueKind::Aggregate(_) | HMIRValueKind::Union { .. } => {
+            format!("{} {{ .. }}", type_name(value.ty()))
+        }
         HMIRValueKind::Quote(code) => quote(code),
         HMIRValueKind::Staged(inner) => format!("emit {}", format_value(env, inner, expanded, type_name)),
         HMIRValueKind::Reference(address) => offset(address.base().to_string(), address.offset()),

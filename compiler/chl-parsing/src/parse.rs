@@ -476,7 +476,10 @@ fn parse_function_body(
     if !data.c_mode
         && prototype.comptime
         && !prototype.noreturn
-        && matches!(prototype.return_type.kind, HIRTypeKind::Universe)
+        && matches!(
+            prototype.return_type.kind,
+            HIRTypeKind::Universe | HIRTypeKind::ContextualUniverse
+        )
         && try_next!(data.tokens, TokenKind::Assignment(None))
     {
         let ty = parse_abstract_type(data, TagScope::Alias)?;

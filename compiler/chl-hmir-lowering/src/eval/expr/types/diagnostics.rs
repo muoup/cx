@@ -139,7 +139,7 @@ fn operator_base(body: &HMIRBodyContext, mut expr: HMIRExprID) -> &HMIRExprKind 
             return kind;
         };
         expr = match ty.kind() {
-            HMIRExprTypeKind::Staged(inner)
+            HMIRExprTypeKind::Staged(inner, _)
             | HMIRExprTypeKind::PointerTo { inner, .. }
             | HMIRExprTypeKind::ReferenceTo { inner, .. }
             | HMIRExprTypeKind::Nominal {
@@ -165,7 +165,7 @@ fn shared_operator(
         return None;
     }
     let (left, right) = match (env.resolve_kind(left), env.resolve_kind(right)) {
-        (HMIRTypeKind::Staged(left), HMIRTypeKind::Staged(right)) => (*left, *right),
+        (HMIRTypeKind::Staged(left, x), HMIRTypeKind::Staged(right, y)) if x == y => (*left, *right),
         (
             HMIRTypeKind::PointerTo {
                 inner: left,

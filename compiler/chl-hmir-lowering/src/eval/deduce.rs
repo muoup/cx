@@ -11,7 +11,10 @@ pub(crate) use arguments::{
 use chl_hmir::{
     HMIRBodyContext,
     expr::HMIRExprID,
-    ty::{HMIRExprType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext},
+    ty::{
+        HMIRExprType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRTypeSemantics,
+        context::HMIRTypeContext,
+    },
 };
 use chl_log::catalogue::typecheck;
 use chl_tokens::TokenRange;
@@ -119,7 +122,7 @@ pub(super) fn type_constant(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> HMIRValue {
-    let universe = types::universe(context.env_mut(), span);
+    let universe = types::universe(context.env_mut(), ty, span);
     HMIRValue::new(universe, HMIRImmValue::Type(ty))
 }
 
@@ -132,7 +135,12 @@ pub(crate) fn complete(
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     match expected {
-        Some(expected) if matches!(context.env().resolve_kind(expected), HMIRTypeKind::Type) => {
+        Some(expected)
+            if matches!(
+                context.env().resolve_kind(expected),
+                HMIRTypeKind::Type | HMIRTypeKind::ContextualType
+            ) =>
+        {
             apply_type(context, body, evaluation, span)
         }
         _ => evaluation.try_complete(context, body, expected),
@@ -172,11 +180,11 @@ pub(crate) fn described_type(
         move |context, _, value, _| {
             let subject = context.env().referent(value.ty());
             let described = match context.env().resolve_kind(subject) {
-                HMIRTypeKind::Type if subject != value.ty() => {
+                HMIRTypeKind::Type | HMIRTypeKind::ContextualType if subject != value.ty() => {
                     let value = coerce::promotion::reference_load(context, value, subject, &span)?;
                     value::as_type(&value)
                 }
-                HMIRTypeKind::Type => value::as_type(&value),
+                HMIRTypeKind::Type | HMIRTypeKind::ContextualType => value::as_type(&value),
                 _ => None,
             };
             let Some(ty) = described else {
@@ -185,6 +193,21 @@ pub(crate) fn described_type(
                     types::name(context.env(), subject)
                 );
                 return Err(hmir_error(&span, &typecheck::EXPECTED_TYPE, found).into());
+            };
+            let ty = if matches!(context.env().resolve_kind(subject), HMIRTypeKind::ContextualType)
+                && !types::contextual(context.env(), ty)
+            {
+                types::qualify::specify(
+                    context,
+                    ty,
+                    HMIRTypeSemantics {
+                        contextual: true,
+                        ..Default::default()
+                    },
+                    &span,
+                )
+            } else {
+                ty
             };
             demand::prepare(context.env_mut(), ty)?;
             Ok(match array_bound(context, ty, &span) {

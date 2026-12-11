@@ -72,7 +72,7 @@ fn reaches(
         HMIRTypeKind::PointerTo { inner, .. }
         | HMIRTypeKind::ReferenceTo { inner, .. }
         | HMIRTypeKind::Nominal { inner, .. }
-        | HMIRTypeKind::Staged(inner)
+        | HMIRTypeKind::Staged(inner, _)
         | HMIRTypeKind::Array { element: inner, .. }
         | HMIRTypeKind::Undefined(HMIRUndefined::Array { element: inner }) => {
             reaches(env, *inner, target, seen)

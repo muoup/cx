@@ -360,10 +360,12 @@ fn comptime_value(
     global: &HMIRComptimeGlobal,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let declared = flow::top(
-        flow::boundary(eval_type(context, global.body(), global.ty()))?.description(),
-    )?;
-    if !matches!(context.env().resolve_kind(declared), HMIRTypeKind::Type) {
+    let declared =
+        flow::top(flow::boundary(eval_type(context, global.body(), global.ty()))?.description())?;
+    if !matches!(
+        context.env().resolve_kind(declared),
+        HMIRTypeKind::Type | HMIRTypeKind::ContextualType
+    ) {
         types::require_nonreference(context.env(), declared, "a global variable declaration", span)?;
         let value = eval::eval_comptime(context, global.body(), global.initializer(), Some(declared))?;
         types::require_nonreference(context.env(), value.ty(), "a global variable declaration", span)?;
@@ -384,17 +386,23 @@ fn comptime_value(
             .set_symbol(id, SymbolState::Evaluating(Some(value)))
     };
     let body = global.body();
-    types::alias::define(context, name, span, publish, |context, reserved| {
-        match types::aggregate(body, global.initializer()) {
-            Some(declared) => {
-                context.env_mut().resolver_mut().name_type(reserved, symbol_name);
-                types::define_aggregate(context, body, declared, Some(reserved))
-            }
-            None => flow::top(
-                flow::boundary(eval_type(context, body, global.initializer()))?.description(),
-            ),
-        }
-    })
+    let value =
+        types::alias::define(
+            context,
+            name,
+            span,
+            publish,
+            |context, reserved| match types::aggregate(body, global.initializer()) {
+                Some(declared) => {
+                    context.env_mut().resolver_mut().name_type(reserved, symbol_name);
+                    types::define_aggregate(context, body, declared, Some(reserved))
+                }
+                None => flow::top(
+                    flow::boundary(eval_type(context, body, global.initializer()))?.description(),
+                ),
+            },
+        )?;
+    eval::coerce::implicit::standard(context, value, declared, span)
 }
 
 // Two declarations of a global agree on its type, though one may bound an array the other leaves unbounded

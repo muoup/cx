@@ -156,6 +156,13 @@ fn evaluate(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) -> CHLResul
         }
         Some(HMIRDefKind::Global(_)) if redeclared => symbol::value(env, id).map(drop),
         Some(HMIRDefKind::Function(_)) if redeclared => signature_agreement(env, id, def),
+        Some(HMIRDefKind::Function(function))
+            if function.returns_type()
+                || (function.signature().stage() == HMIRFunctionStage::Runtime
+                    && function.signature().params().iter().any(|param| param.comptime())) =>
+        {
+            symbol::value(env, id).map(drop)
+        }
         _ => Ok(()),
     }
 }

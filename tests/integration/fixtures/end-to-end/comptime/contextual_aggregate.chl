@@ -1,0 +1,43 @@
+/* CHL-STDOUT: 42 17 */
+
+#include <stdio.h>
+
+comptime !type Carrier(type S) = @strong struct : @comptime {
+    ^S initial;
+};
+
+comptime !type Wrapper = struct : @comptime {
+    Carrier(int) items[2];
+};
+
+comptime auto pack(^int a, ^int b) -> Wrapper => {
+    .items = { { .initial = a }, { .initial = b } }
+};
+
+comptime ^int read(Wrapper data) {
+    ^int first = data.items[0].initial;
+    ^int second = data.items[1].initial;
+    return emit (first + second);
+}
+
+comptime ^^int increment(^^int code) => emit (code + 1);
+comptime !type Choice = enum union : @comptime {
+    some :: ^int,
+    none
+};
+
+comptime Choice choose(^int code) => Choice::some(code);
+
+comptime ^int unwrap(Choice choice) => match (choice) {
+    some(auto code) => code,
+    none() => emit 0,
+};
+
+comptime int force(^^int code) => code;
+int specialize(comptime ^^int code) => code;
+
+int main() {
+    int n = 39;
+    printf("%d %d\n", read(pack(unwrap(choose(emit n)), emit 3)), specialize(emit 10) + force(increment(emit 6)));
+    return 0;
+}

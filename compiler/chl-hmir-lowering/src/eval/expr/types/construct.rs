@@ -75,10 +75,14 @@ pub(crate) fn construct_type(
                 None,
             )
         }
-        HMIRExprTypeKind::Staged(inner) => {
-            let inner =
-                flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
-            return Ok(staged::lift(context.env_mut(), inner, ty.decl_span()));
+        HMIRExprTypeKind::Staged(inner, independent) => {
+            let inner = flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
+            return Ok(staged::code_type(
+                context.env_mut(),
+                inner,
+                *independent,
+                ty.decl_span(),
+            ));
         }
         HMIRExprTypeKind::Array { element, length } => {
             let element = member(context, body, *element, ty.kind())?;

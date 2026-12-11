@@ -7,7 +7,7 @@ use chl_tokens::TokenRange;
 
 use crate::{
     env::{HMIREnvironment, function::LocalLoweringContext, resolver::CompletingSource},
-    eval::{EvalResult, call::dependent::apply, types},
+    eval::{EvalResult, call::dependent::apply, coerce, types},
     value::{self, HMIRValue, immediate::HMIRImmValue},
 };
 
@@ -17,6 +17,7 @@ pub(crate) fn evaluate(
     args: &[HMIRValue],
     defaults: &[usize],
     transparent: bool,
+    universe: HMIRTypeID,
     span: &TokenRange,
     run: impl FnOnce(&mut LocalLoweringContext, Option<HMIRTypeID>) -> CHLResult<HMIRValue>,
 ) -> EvalResult<HMIRValue> {
@@ -49,6 +50,7 @@ pub(crate) fn evaluate(
         (value, origin == Some((def, canonical.as_slice())))
     } else {
         let publish = |env: &mut HMIREnvironment, provisional: HMIRValue| {
+            let provisional = provisional.with_ty(universe);
             let ty = value::as_type(&provisional).expect("a type reservation has a type");
             let resolver = env.resolver_mut();
             let args = args.to_vec();
@@ -74,6 +76,7 @@ pub(crate) fn evaluate(
             }
         }
     };
+    value = coerce::implicit::standard(context, value, universe, span)?;
     let resolver = context.env_mut().resolver_mut();
     if needs_view {
         let inner = value::as_type(&value).expect("a type generator yields a type");

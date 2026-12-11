@@ -8,7 +8,7 @@ use chl_log::{CHLResult, catalogue::typecheck, error::CHLError};
 use chl_mir::MIRFunctionID;
 use chl_tokens::TokenRange;
 
-use super::{Shape, lift, shape, signature as staged_signature};
+use super::{Shape, code_type, function_signature, lift, shape};
 use crate::{
     env::{
         HMIREnvironment,
@@ -87,7 +87,7 @@ fn build(
     value_expr: HMIRExprID,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let params = signature
+    let params: Vec<_> = signature
         .params()
         .iter()
         .map(|param| {
@@ -95,7 +95,13 @@ fn build(
             lift(context.env_mut(), ty, span)
         })
         .collect();
-    let target = staged_signature(context, params, *signature.return_type(), span);
+    let result = code_type(
+        context.env_mut(),
+        *signature.return_type(),
+        params.is_empty(),
+        span,
+    );
+    let target = function_signature(context, HMIRFunctionStage::Comptime, params, result, span);
     let code = comptime::freeze(context, body, value_expr, Some(target))?.complete(
         context,
         body,
@@ -139,7 +145,7 @@ pub(super) fn closure(
     let ty = types::callable(context.env_mut(), signature.clone(), span);
     let code = comptime::independent(
         context,
-        HMIRValue::new(ty, quote.into_kind()),
+        HMIRValue::new(ty, quote.into_kind(context.env())),
         "an ordinary closure",
         span,
     )?;
@@ -218,7 +224,7 @@ fn synthesize(
     };
     let mut runtime_params = Vec::with_capacity(params.len());
     for param in params {
-        let HMIRTypeKind::Staged(inner) = env.resolve_kind(param) else {
+        let HMIRTypeKind::Staged(inner, _) = env.resolve_kind(param) else {
             return Err(requirement(env, "a staged parameter type", param, span));
         };
         types::require_runtime(env, *inner, span)?;

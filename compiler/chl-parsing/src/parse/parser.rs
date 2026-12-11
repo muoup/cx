@@ -204,7 +204,10 @@ impl<'a> ParserData<'a> {
 
     pub(super) fn note_parameter(&mut self, parameter: &HIRParameter) {
         if let Some(name) = &parameter.name {
-            let kind = if matches!(parameter.ty.kind, HIRTypeKind::Universe) {
+            let kind = if matches!(
+                parameter.ty.kind,
+                HIRTypeKind::Universe | HIRTypeKind::ContextualUniverse
+            ) {
                 LocalName::Type
             } else {
                 LocalName::Value

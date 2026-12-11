@@ -72,7 +72,7 @@ pub(crate) fn type_value(
         );
         return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, subject));
     }
-    let universe = types::universe(context.env_mut(), span);
+    let universe = types::universe(context.env_mut(), ty, span);
     Ok(HMIRValue::new(universe, HMIRImmValue::Type(ty)))
 }
 

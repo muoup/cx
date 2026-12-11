@@ -12,7 +12,7 @@ void drop_with(int value, comptime fn destructor(^int) -> ^void) {
     value |> destructor();
 }
 
-int run(comptime ^void action) {
+int run(comptime ^^void action) {
     action!;
     return 0;
 }

@@ -47,6 +47,15 @@ pub(crate) fn operand(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let value = rvalue(context, value, true, span)?;
+    if context.is_comptime()
+        && matches!(
+            context.env().resolve_kind(value.ty()),
+            HMIRTypeKind::Staged(_, true)
+        )
+    {
+        let value = flow::top(staged::materialize(context, value, span))?;
+        return operand(context, value, span);
+    }
     match function_pointer(context, value, span)? {
         Coercion::Applied(value) | Coercion::Unapplied(value) => Ok(value),
     }
@@ -75,7 +84,7 @@ pub(crate) fn step(
     let subject = env.referent(value.ty());
     let strong = env.strong_identifier(subject).is_some();
     match env.resolve_kind(subject) {
-        HMIRTypeKind::Staged(_) if !strong && context.is_runtime() && subject == value.ty() => {
+        HMIRTypeKind::Staged(..) if !strong && context.is_runtime() && subject == value.ty() => {
             let value = match flow::top(flow::catch_diverged(staged::materialize(
                 context, value, span,
             )))? {

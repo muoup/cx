@@ -157,7 +157,7 @@ fn structure(
     span: &TokenRange,
 ) -> CHLResult<()> {
     let actual = match ty.kind() {
-        HMIRExprTypeKind::ReferenceTo { .. } | HMIRExprTypeKind::Staged(_) => actual,
+        HMIRExprTypeKind::ReferenceTo { .. } | HMIRExprTypeKind::Staged(..) => actual,
         _ => argument_type(context, form, actual, span),
     };
     let env = context.env();
@@ -262,7 +262,7 @@ fn structure(
                 Some(types::qualify::remove(context, actual, qualifiers, span)),
             )
         }
-        HMIRExprTypeKind::Staged(inner) => {
+        HMIRExprTypeKind::Staged(inner, _) => {
             let shape = if form.argument {
                 env.referent(actual)
             } else {
@@ -270,7 +270,7 @@ fn structure(
             };
             let mut inner = form.at(*inner);
             let actual = match env.resolve_kind(shape) {
-                HMIRTypeKind::Staged(inner_ty) => {
+                HMIRTypeKind::Staged(inner_ty, _) => {
                     inner.argument = form.argument;
                     *inner_ty
                 }

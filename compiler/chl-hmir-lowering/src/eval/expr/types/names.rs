@@ -104,6 +104,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             }
             HMIRTypeKind::Void => "void".into(),
             HMIRTypeKind::Unreachable => "unreachable".into(),
+            HMIRTypeKind::ContextualType => "!type".into(),
             HMIRTypeKind::Type => "type".into(),
             HMIRTypeKind::Str(Some(length)) => format!("str<{length}>"),
             HMIRTypeKind::Str(None) => "str".into(),
@@ -138,7 +139,9 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             HMIRTypeKind::Undefined(HMIRUndefined::Forward(Some(tag))) => tag.prefix().into(),
             HMIRTypeKind::Undefined(HMIRUndefined::Forward(None)) => "undefined".into(),
 
-            HMIRTypeKind::Staged(ty) => format!("^{}", self.name(*ty)),
+            HMIRTypeKind::Staged(ty, independent) => {
+                format!("{}{}", if *independent { "^^" } else { "^" }, self.name(*ty))
+            }
 
             HMIRTypeKind::Builtin { name, .. } => name.clone(),
             HMIRTypeKind::Struct { fields, .. } |

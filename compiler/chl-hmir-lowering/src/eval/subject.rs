@@ -65,7 +65,7 @@ pub(crate) fn typed(
     let result = result.map(&mut child, move |context, value| {
         let referent = context.env().referent(value.ty());
         let ty = match context.env().resolve_kind(referent) {
-            HMIRTypeKind::Type => {
+            HMIRTypeKind::Type | HMIRTypeKind::ContextualType => {
                 let value = coerce::promotion::std_rvalue(context, value, &span)?;
                 value::as_type(&value).ok_or_else(|| {
                     hmir_error(
@@ -175,14 +175,31 @@ pub(crate) fn shadow(
     let value = match value::into_application(value) {
         Ok(application) => {
             let application = application.try_map(|operand| shadow(context, operand, span))?;
-            return Ok(value::application(ty, application));
+            return Ok(value::application(context.env(), ty, application));
         }
         Err(value) => value,
     };
     match value.kind() {
+        HMIRValueKind::Aggregate(fields) => {
+            let fields = fields
+                .iter()
+                .map(|v| shadow(context, v.clone(), span))
+                .collect::<CHLResult<_>>()?;
+            Ok(HMIRValue::new(ty, HMIRValueKind::Aggregate(fields)))
+        }
+        HMIRValueKind::Union { variant, payload } => {
+            let payload = Box::new(shadow(context, payload.as_ref().clone(), span)?);
+            Ok(HMIRValue::new(
+                ty,
+                HMIRValueKind::Union {
+                    variant: *variant,
+                    payload,
+                },
+            ))
+        }
         HMIRValueKind::Quote(node) => {
             let quote = shadowed(context, node.get(), span)?;
-            Ok(HMIRValue::new(value.ty(), quote.into_kind()))
+            Ok(HMIRValue::new(value.ty(), quote.into_kind(context.env())))
         }
         HMIRValueKind::Staged(inner) => {
             let inner = shadow(context, inner.as_ref().clone(), span)?;

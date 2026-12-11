@@ -164,7 +164,7 @@ const typeRule = ($, allowFunction, allowModifiers = true) =>
         repeat($.type_qualifier),
         choice(
             $.builtin_type_sequence,
-            keyword($, "type"),
+            seq(optional(op($, "!")), keyword($, "type")),
             ...(allowFunction ? [$.function_type] : []),
             $.staged_type,
             $.strong_type,
@@ -346,7 +346,7 @@ module.exports = grammar({
         computed_type: ($) =>
             seq(keyword($, "@type"), "(", choice($.expression, prec.dynamic(-1, $.type)), ")"),
 
-        staged_type: ($) => prec.right(seq(op($, "^"), $.type)),
+        staged_type: ($) => prec.right(seq(choice(op($, "^"), op($, "^^")), $.type)),
 
         type_application: ($) =>
             seq($.qualified_name, "(", commaSep1(choice($.type, $.expression)), ")"),

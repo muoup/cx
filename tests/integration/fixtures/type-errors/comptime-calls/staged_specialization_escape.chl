@@ -1,4 +1,4 @@
-int run(comptime ^void action) {
+int run(comptime ^^void action) {
     action;
     return 0;
 }

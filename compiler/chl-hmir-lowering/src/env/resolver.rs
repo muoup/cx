@@ -448,6 +448,7 @@ impl HMIRResolver {
             volatile: full.volatile && !own.volatile,
             unsafe_move: full.unsafe_move && !own.unsafe_move,
             comptime: full.comptime && !own.comptime,
+            contextual: full.contextual && !own.contextual,
             move_semantics: match full.move_semantics > own.move_semantics {
                 true => full.move_semantics,
                 false => HMIRMoveSemantics::POD,

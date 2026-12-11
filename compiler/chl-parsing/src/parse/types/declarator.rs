@@ -27,7 +27,9 @@ use crate::{
 
 pub(crate) enum DeclaratorBase {
     Type(HIRType),
-    Fn { stages: Vec<(usize, HIRTypeQualifiers)> },
+    Fn {
+        stages: Vec<(usize, HIRTypeQualifiers, bool)>,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -47,15 +49,16 @@ pub(crate) fn parse_declaration_head(
     let base = if try_next!(data.tokens, keyword!(Fn)) {
         DeclaratorBase::Fn { stages: Vec::new() }
     } else if !data.c_mode && try_next!(data.tokens, operator!(Caret)) {
+        let independent = try_next!(data.tokens, operator!(Caret));
         let (inner, _) = parse_declaration_head(data, scope)?;
         match inner {
             DeclaratorBase::Fn { mut stages } => {
-                stages.push((start, specifiers.qualifiers));
+                stages.push((start, specifiers.qualifiers, independent));
                 DeclaratorBase::Fn { stages }
             }
             inner => {
                 let (_, inner) = parse_declarator(data, &inner, scope, DeclaratorKind::Abstract)?;
-                DeclaratorBase::Type(HIRTypeKind::Staged(Box::new(inner)).to_type())
+                DeclaratorBase::Type(HIRTypeKind::Staged(Box::new(inner), independent).to_type())
             }
         }
     } else {
@@ -84,8 +87,8 @@ pub(crate) fn parse_declarator(
         DeclaratorBase::Type(ty) => ty.clone(),
         DeclaratorBase::Fn { stages } => {
             let (name, mut ty) = parse_native_fn(data, scope, named, stages.is_empty())?;
-            for &(start, qualifiers) in stages {
-                ty = HIRTypeKind::Staged(Box::new(ty))
+            for &(start, qualifiers, independent) in stages {
+                ty = HIRTypeKind::Staged(Box::new(ty), independent)
                     .to_type()
                     .add_specifier(qualifiers)
                     .with_range(data.token_range(start, data.tokens.index));

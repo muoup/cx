@@ -162,7 +162,7 @@ impl HMIRBodyContext {
     pub fn is_type_kind(&self, id: HMIRExprID) -> bool {
         matches!(
             self.expr(id).kind(),
-            HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type)
+            HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type | HMIRExprTypeKind::ContextualType)
         )
     }
 

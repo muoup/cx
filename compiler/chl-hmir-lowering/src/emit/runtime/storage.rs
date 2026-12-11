@@ -188,6 +188,8 @@ pub fn lift(
         HMIRValueKind::Immediate(_)
         | HMIRValueKind::Application(_)
         | HMIRValueKind::Quote(_)
+        | HMIRValueKind::Aggregate(_)
+        | HMIRValueKind::Union { .. }
         | HMIRValueKind::Staged(_) => {
             unreachable!("a lift reads out of local storage")
         }

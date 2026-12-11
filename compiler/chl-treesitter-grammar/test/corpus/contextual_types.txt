@@ -1,0 +1,30 @@
+==================
+contextual types and independent code
+==================
+comptime !type wrap(^^int value) => int;
+---
+
+(source_file
+  (comptime_function_definition
+    (keyword)
+    (type
+      (operator)
+      (keyword))
+    (callable_name
+      (qualified_name
+        (identifier)))
+    (parameter_list
+      (parameter
+        (type
+          (staged_type
+            (operator)
+            (type
+              (builtin_type_sequence
+                (builtin_type)))))
+        (declarator
+          (identifier))))
+    (function_body
+      (operator)
+      (type
+        (builtin_type_sequence
+          (builtin_type))))))

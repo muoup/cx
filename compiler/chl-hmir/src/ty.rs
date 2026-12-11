@@ -61,7 +61,8 @@ pub enum HMIRGenericTypeKind<T, L> {
 
     // U_1
     Type,
-    Staged(T),
+    ContextualType,
+    Staged(T, bool),
     Dependent, // A signature slot whose type is fixed by an earlier comptime argument
 }
 
@@ -168,6 +169,7 @@ impl<T, L> HMIRGenericTypeKind<T, L> {
         Ok(match self {
             Self::Void => HMIRGenericTypeKind::Void,
             Self::Unreachable => HMIRGenericTypeKind::Unreachable,
+            Self::ContextualType => HMIRGenericTypeKind::ContextualType,
             Self::Type => HMIRGenericTypeKind::Type,
             Self::Dependent => HMIRGenericTypeKind::Dependent,
             Self::Str(length) => HMIRGenericTypeKind::Str(*length),
@@ -210,7 +212,9 @@ impl<T, L> HMIRGenericTypeKind<T, L> {
                 signature: signature.map(|param| ty(state, param))?,
                 decays: *decays,
             },
-            Self::Staged(inner) => HMIRGenericTypeKind::Staged(ty(state, inner)?),
+            Self::Staged(inner, independent) => {
+                HMIRGenericTypeKind::Staged(ty(state, inner)?, *independent)
+            }
 
             Self::Struct { fields: declared } => HMIRGenericTypeKind::Struct {
                 fields: fields(state, declared)?,

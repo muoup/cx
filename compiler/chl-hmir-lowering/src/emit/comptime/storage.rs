@@ -151,7 +151,9 @@ pub fn variant(
     value: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<usize> {
-    if let HMIRValueKind::Immediate(HMIRImmValue::Union { variant, .. }) = value.kind() {
+    if let HMIRValueKind::Union { variant, .. }
+    | HMIRValueKind::Immediate(HMIRImmValue::Union { variant, .. }) = value.kind()
+    {
         return Ok(*variant);
     }
     let location = locate(context, value, false, span)?;

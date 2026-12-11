@@ -2,7 +2,7 @@ import std::optional as std;
 
 public:
 
-comptime type pull_stream(type S, type T)
+comptime !type pull_stream(type S, type T)
     = @strong struct : @comptime {
         ^S initial;
         fn next(^S&) -> ^pull_step(T);
@@ -24,7 +24,8 @@ comptime type range_state(type I) where pre: (@type.is_int(I))
         I step;
     };
 
-comptime auto pull_stream::range(comptime type I = _, ^I start, ^I stop, ^I step) -> pull_stream(range_state(I), I) 
+comptime auto pull_stream::range(comptime type I = _, ^I start, ^I stop, ^I step) 
+    -> pull_stream(range_state(I), I) 
     => {
         .initial = emit .{
             range_state(I) state = {
@@ -46,7 +47,7 @@ comptime auto pull_stream::range(comptime type I = _, ^I start, ^I stop, ^I step
             yield _::value(snapshot);
         },
 
-        .elem_epilogue = _::none(), //std::opt(fn(^range_state(I)&, ^I) -> ^void)::none(),
+        .elem_epilogue = _::none(),
         .state_epilogue = _::none()
     };
 

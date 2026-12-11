@@ -1,0 +1,7 @@
+comptime !type identity(!type T) => T;
+comptime type Bad = identity(int);
+
+int main() {
+    Bad value = 1;
+    return value;
+}

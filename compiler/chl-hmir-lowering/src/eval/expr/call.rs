@@ -73,7 +73,7 @@ pub(crate) fn apply_type(
         || signature.is_variadic()
         || !matches!(
             env.resolve_kind(*signature.return_type()),
-            HMIRTypeKind::Type
+            HMIRTypeKind::Type | HMIRTypeKind::ContextualType
         )
     {
         return Ok(Evaluation::Ready(callee));
@@ -331,6 +331,7 @@ pub(crate) fn curry(
         span,
     );
     let value = value::application(
+        context.env(),
         ty,
         HMIRApplication {
             callee: Box::new(callee),

@@ -1,0 +1,18 @@
+/* CHL-STDOUT: 42 22 */
+
+#include <stdio.h>
+import std::collections::vector as std;
+
+int main() {
+    auto values = std::vector::new(int);
+    values |> std::vector::push(20);
+    values |> std::vector::push(22);
+    int total = 0;
+    std::vector::for_each(emit values) <| |^int& item| => emit .{
+        total += item;
+        item += 2;
+    };
+    printf("%d %d\n", total, std::vector::at(values, 0));
+    move values |> std::vector::drop();
+    return 0;
+}

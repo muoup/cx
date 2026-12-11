@@ -69,7 +69,7 @@ fn walk(
         HMIRTypeKind::Undefined(HMIRUndefined::Forward(_)) => return Ok(false),
         HMIRTypeKind::PointerTo { inner, .. }
         | HMIRTypeKind::ReferenceTo { inner, .. }
-        | HMIRTypeKind::Staged(inner)
+        | HMIRTypeKind::Staged(inner, _)
         | HMIRTypeKind::Array { element: inner, .. }
         | HMIRTypeKind::Undefined(HMIRUndefined::Array { element: inner }) => vec![*inner],
         HMIRTypeKind::Function { signature, .. } => signature

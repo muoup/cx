@@ -1,5 +1,5 @@
 comptime int force() {
-    ^int code = emit .{ return 5; };
+    ^^int code = emit .{ return 5; };
     return code;
 }
 

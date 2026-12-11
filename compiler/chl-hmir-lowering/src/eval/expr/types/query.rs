@@ -28,12 +28,8 @@ pub(crate) fn eval_type_op(
     let value = match op {
         HMIRTypeOp::AsType(operand) => {
             let described = eval_type(context, body, *operand)?;
-            let universe = types::universe(context.env_mut(), span);
-            let as_value = move |ty| HMIRValue::new(universe, HMIRImmValue::Type(ty));
-            return Ok(match described {
-                Evaluation::Ready(ty) => Evaluation::Ready(as_value(ty)),
-                Evaluation::Incomplete(pending) => Evaluation::Incomplete(pending.project(as_value)),
-            });
+            let span = span.clone();
+            return described.map(context, move |context, ty| Ok(type_value(context, ty, &span)));
         }
         HMIRTypeOp::SizeOf(_) | HMIRTypeOp::AlignOf(_) | HMIRTypeOp::OffsetOf { .. } => {
             return layout::eval_type_op(context, body, span, op);
@@ -153,7 +149,7 @@ fn decay(context: &mut LocalLoweringContext, ty: HMIRTypeID, span: &TokenRange) 
 }
 
 fn type_value(context: &mut LocalLoweringContext, ty: HMIRTypeID, span: &TokenRange) -> HMIRValue {
-    let universe = types::universe(context.env_mut(), span);
+    let universe = types::universe(context.env_mut(), ty, span);
     HMIRValue::new(universe, HMIRImmValue::Type(ty))
 }
 

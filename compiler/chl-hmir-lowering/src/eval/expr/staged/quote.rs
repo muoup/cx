@@ -16,7 +16,7 @@ use chl_log::{
 };
 use chl_tokens::TokenRange;
 
-use super::{Shape, captures, function_signature, lift, reify, shape, unlift};
+use super::{Shape, captures, code_type, function_signature, reify, shape, unlift};
 use crate::{
     emit,
     env::function::{
@@ -107,8 +107,7 @@ fn synthesized(
     };
     let result = synthesize(context, &code, &types, None, span)?.ready()?;
     if code.params().is_empty() {
-        let ty = lift(context.env_mut(), result, span);
-        return Ok(Evaluation::Ready(HMIRValue::new(ty, code.into_kind())));
+        return Ok(Evaluation::Ready(expression(context, code, result, span)));
     }
     if ordinary(context, &code, &types)
         && !types::comptime_only(context.env(), context.env().referent(result))
@@ -117,7 +116,10 @@ fn synthesized(
         return reify::closure(context, types, result, code, span);
     }
     let ty = function_signature(context, HMIRFunctionStage::Comptime, types, result, span);
-    Ok(Evaluation::Ready(HMIRValue::new(ty, code.into_kind())))
+    Ok(Evaluation::Ready(HMIRValue::new(
+        ty,
+        code.into_kind(context.env()),
+    )))
 }
 
 pub(crate) fn synthesize(
@@ -164,6 +166,22 @@ pub(crate) fn synthesize(
     })
 }
 
+fn expression(
+    context: &mut LocalLoweringContext,
+    code: Quote,
+    result: HMIRTypeID,
+    span: &TokenRange,
+) -> HMIRValue {
+    let kind = code.into_kind(context.env());
+    let ty = code_type(
+        context.env_mut(),
+        result,
+        matches!(kind, HMIRValueKind::Immediate(_)),
+        span,
+    );
+    HMIRValue::new(ty, kind)
+}
+
 fn resolve(
     context: &mut LocalLoweringContext,
     code: Quote,
@@ -180,8 +198,7 @@ fn resolve(
             Some(Shape { result, .. }) => result,
             None => expected,
         };
-        let ty = lift(context.env_mut(), result, span);
-        return Ok(Evaluation::Ready(HMIRValue::new(ty, code.into_kind())));
+        return Ok(Evaluation::Ready(expression(context, code, result, span)));
     }
 
     let function = env
@@ -239,7 +256,10 @@ fn resolve(
         }
     }
     let ty = function_signature(context, stage, params, result, span);
-    Ok(Evaluation::Ready(HMIRValue::new(ty, code.into_kind())))
+    Ok(Evaluation::Ready(HMIRValue::new(
+        ty,
+        code.into_kind(context.env()),
+    )))
 }
 
 pub(crate) fn declared(
@@ -315,13 +335,13 @@ fn parameter_type(
             }));
         }
         HMIRExprKind::Type(ty) => match ty.kind() {
-            HMIRExprTypeKind::Staged(inner) => {
+            HMIRExprTypeKind::Staged(inner, independent) => {
                 let expected = expected.and_then(|ty| match context.env().resolve_kind(ty) {
-                    HMIRTypeKind::Staged(inner) => Some(*inner),
+                    HMIRTypeKind::Staged(inner, _) => Some(*inner),
                     _ => None,
                 });
                 return Ok(parameter_type(context, body, *inner, expected, false)?
-                    .map(|inner| lift(context.env_mut(), inner, span)));
+                    .map(|inner| code_type(context.env_mut(), inner, *independent, span)));
             }
             HMIRExprTypeKind::ReferenceTo { inner, .. } => {
                 let expected = expected.map(|ty| context.env().referent(unlift(context.env(), ty)));
@@ -379,16 +399,17 @@ pub(crate) fn expand<V: Clone + Into<HMIRValue>>(
             runtime.scopes_mut().push(scope, None, bindings);
         }
         FnContext::Comptime(comptime) => {
-            let (known, runtime): (Bindings, Bindings) =
-                bindings.into_iter().partition(|(_, value)| {
-                    matches!(
-                        value.kind(),
-                        HMIRValueKind::Immediate(_)
-                            | HMIRValueKind::Quote(_)
-                            | HMIRValueKind::Staged(_)
-                            | HMIRValueKind::Application(_)
-                    )
-                });
+            let (known, runtime): (Bindings, Bindings) = bindings.into_iter().partition(|(_, value)| {
+                matches!(
+                    value.kind(),
+                    HMIRValueKind::Immediate(_)
+                        | HMIRValueKind::Quote(_)
+                        | HMIRValueKind::Aggregate(_)
+                        | HMIRValueKind::Union { .. }
+                        | HMIRValueKind::Staged(_)
+                        | HMIRValueKind::Application(_)
+                )
+            });
             if !runtime.is_empty() {
                 let mut captures = (*comptime.runtime_captures).clone();
                 captures.extend(runtime);

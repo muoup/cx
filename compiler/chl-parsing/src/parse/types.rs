@@ -25,6 +25,17 @@ pub(super) enum TypePosition {
     Cast,
 }
 
+fn contextual_universe(data: &ParserData) -> bool {
+    !data.c_mode
+        && matches!(
+            data.tokens
+                .slice
+                .get(data.tokens.index + 1)
+                .map(|token| &token.kind),
+            Some(keyword!(Type))
+        )
+}
+
 pub(super) fn starts_type(data: &mut ParserData, position: TypePosition) -> CHLResult<bool> {
     let Some(token) = data.tokens.peek() else {
         return Ok(false);
@@ -37,6 +48,7 @@ pub(super) fn starts_type(data: &mut ParserData, position: TypePosition) -> CHLR
         TokenKind::CompilerIdentifier(name) if matches!(name.as_str(), "strong" | "type") => {
             !data.c_mode && !data.in_include()
         }
+        operator!(Exclamation) => contextual_universe(data),
         operator!(Caret) => !data.c_mode,
 
         identifier!() => {
@@ -269,6 +281,11 @@ fn parse_type_base(data: &mut ParserData, scope: TagScope) -> CHLResult<HIRType>
             Ok(HIRTypeKind::Auto.to_type())
         }
 
+        operator!(Exclamation) if contextual_universe(data) => {
+            data.tokens.next();
+            data.tokens.next();
+            Ok(HIRTypeKind::ContextualUniverse.to_type())
+        }
         keyword!(Type) => {
             data.tokens.next();
             Ok(HIRTypeKind::Universe.to_type())

@@ -1,0 +1,3 @@
+int specialize(comptime ^int code) => code;
+
+int main() => specialize(emit 1);

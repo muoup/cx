@@ -10,13 +10,13 @@
 #include <stdio.h>
 import _staged_capture_source as lib;
 
-comptime ^int freeze_value() {
+comptime ^^int freeze_value() {
     int captured = 7;
-    ^int code = emit captured;
+    ^^int code = emit captured;
     captured = 99;
     return code;
 }
-comptime ^int saved = freeze_value();
+comptime ^^int saved = freeze_value();
 comptime ^int fresh() => emit .{
     int local = 0;
     local += 1;

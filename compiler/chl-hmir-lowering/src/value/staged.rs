@@ -7,6 +7,7 @@ use chl_hmir::{HMIRUnitID, body::HMIRLocalID, expr::HMIRExprID};
 use chl_tokens::TokenRange;
 use rustc_hash::FxHashMap;
 
+use crate::env::HMIREnvironment;
 use crate::value::{
     HMIRValue, HMIRValueKind,
     immediate::{HMIRImmValue, HMIRImmediate},
@@ -83,8 +84,8 @@ impl<V> Quote<V> {
 }
 
 impl Quote {
-    pub(crate) fn into_kind(self) -> HMIRValueKind {
-        match self.map_captures(|value| HMIRImmediate::try_from(value.clone())) {
+    pub(crate) fn into_kind(self, env: &HMIREnvironment) -> HMIRValueKind {
+        match self.map_captures(|value| HMIRImmediate::independent(env, value.clone())) {
             Ok(quote) => HMIRImmValue::Quote(QuoteRef::new(quote)).into(),
             Err(_) => HMIRValueKind::Quote(QuoteRef::new(self)),
         }

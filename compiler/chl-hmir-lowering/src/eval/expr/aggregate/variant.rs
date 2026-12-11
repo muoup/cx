@@ -130,7 +130,9 @@ pub(crate) fn tag(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let ty = types::int(context.env_mut(), HMIRIntWidth::I8, false, span);
-    if let HMIRValueKind::Immediate(HMIRImmValue::Union { variant, .. }) = value.kind() {
+    if let HMIRValueKind::Union { variant, .. }
+    | HMIRValueKind::Immediate(HMIRImmValue::Union { variant, .. }) = value.kind()
+    {
         return Ok(value::int(context.env(), *variant as i128, ty));
     }
     let sum = context.env().referent(value.ty());

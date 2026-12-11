@@ -8,6 +8,7 @@ pub struct HMIRTypeSemantics<M = HMIRMoveSemantics> {
     pub volatile: bool,
     pub unsafe_move: bool,
     pub comptime: bool,
+    pub contextual: bool,
     pub move_semantics: M,
 }
 
@@ -57,6 +58,7 @@ impl HMIRTypeSemantics {
             volatile: self.volatile || specifiers.volatile,
             unsafe_move: self.unsafe_move || specifiers.unsafe_move,
             comptime: self.comptime || specifiers.comptime,
+            contextual: self.contextual || specifiers.contextual,
             move_semantics: self.move_semantics.max(specifiers.move_semantics),
         }
     }
@@ -72,6 +74,7 @@ impl<M> HMIRTypeSemantics<M> {
             volatile: self.volatile,
             unsafe_move: self.unsafe_move,
             comptime: self.comptime,
+            contextual: self.contextual,
             move_semantics: move_semantics(&self.move_semantics)?,
         })
     }

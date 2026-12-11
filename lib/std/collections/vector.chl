@@ -115,14 +115,17 @@ std::span(T) vector::as_span(vector(_: T, .A = _)& this)
     => std::span::new((T*) this.alloc.data, this.length);
 
 comptime auto vector::pull_stream(^vector(_: T, .A = _)& this) -> std::pull_stream(std::span::pull_context(T), T ref*)
-    => this
-        |> emit vector::as_span()
+    => emit (this
+        |> vector::as_span())
         |> std::span::pull_stream();
 
 comptime ^void vector::for_each(^vector(_: T, .A = _)& this, fn callback(^T&) -> ^void)
     => emit $ this
         |> vector::pull_stream() 
-        |> std::pull_stream::for_each(callback);
+        |> std::pull_stream::for_each(|^T ref* item| => emit .{
+            T ref* ptr = item;
+            callback(emit *ptr);
+        });
 
 vector(@type.unqualify(T), .A = A) vector::from_span(
     comptime type T = _,

@@ -3,7 +3,7 @@ int external();
 
 public:
 comptime int force() {
-    ^int code = emit external();
+    ^^int code = emit external();
     return code;
 }
 

@@ -1,0 +1,3 @@
+void consume(comptime !type T) {}
+
+int main() => 0;

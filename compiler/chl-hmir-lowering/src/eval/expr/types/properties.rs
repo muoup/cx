@@ -12,10 +12,29 @@ pub(crate) fn opaque_slot(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
     matches!(
         env.resolve_kind(ty),
         HMIRTypeKind::Type
-            | HMIRTypeKind::Staged(_)
+            | HMIRTypeKind::ContextualType
+            | HMIRTypeKind::Staged(..)
             | HMIRTypeKind::Dependent
             | HMIRTypeKind::Function { .. }
     )
+}
+
+pub(crate) fn contextual(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
+    env.semantics(ty).contextual
+        || match env.resolve_kind(ty) {
+            HMIRTypeKind::ContextualType | HMIRTypeKind::Staged(_, false) => true,
+            HMIRTypeKind::ReferenceTo { inner, .. }
+            | HMIRTypeKind::Array { element: inner, .. }
+            | HMIRTypeKind::Undefined(HMIRUndefined::Array { element: inner }) => {
+                contextual(env, *inner)
+            }
+            HMIRTypeKind::Struct { fields }
+            | HMIRTypeKind::Union { fields }
+            | HMIRTypeKind::TaggedUnion { fields } => {
+                fields.iter().any(|field| contextual(env, *field.ty()))
+            }
+            _ => false,
+        }
 }
 
 pub(crate) fn comptime_only(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {

@@ -60,10 +60,27 @@ pub(super) fn convert(
         return Ok(Coercion::Applied(value.with_ty(ty)));
     }
     let unreachable = |ty| matches!(env.resolve_kind(ty), HMIRTypeKind::Unreachable);
-    let staged_unreachable = same_identity && matches!(
-        (env.resolve_kind(source), env.resolve_kind(target)),
-        (HMIRTypeKind::Staged(inner), HMIRTypeKind::Staged(_)) if unreachable(*inner)
-    );
+    if same_identity
+        && matches!(
+            (env.resolve_kind(source), env.resolve_kind(target)),
+            (HMIRTypeKind::Type, HMIRTypeKind::ContextualType)
+        )
+    {
+        return Ok(Coercion::Applied(value.with_ty(target)));
+    }
+    if let (HMIRTypeKind::Staged(from, true), HMIRTypeKind::Staged(to, false)) =
+        (env.resolve_kind(source), env.resolve_kind(target))
+        && same_identity
+        && compatible(env, *from, *to)
+        && qualified(env, *from, *to)
+    {
+        return Ok(Coercion::Applied(value.with_ty(target)));
+    }
+    let staged_unreachable = same_identity
+        && matches!(
+            (env.resolve_kind(source), env.resolve_kind(target)),
+            (HMIRTypeKind::Staged(inner, x), HMIRTypeKind::Staged(_, y)) if (*x || !*y) && unreachable(*inner)
+        );
     if unreachable(source)
         || staged_unreachable
         || (compatible(env, source, target) && qualified(env, source, target))
@@ -103,7 +120,7 @@ fn step(
     );
     let is_wrapper = |ty, kind: &HMIRTypeKind| {
         env.strong_identifier(ty).is_none()
-            && matches!(kind, HMIRTypeKind::ReferenceTo { .. } | HMIRTypeKind::Staged(_))
+            && matches!(kind, HMIRTypeKind::ReferenceTo { .. } | HMIRTypeKind::Staged(..))
     };
     if !explicit
         && ((source_id.is_some() && !is_wrapper(target, &to))
@@ -113,13 +130,13 @@ fn step(
     }
 
     match (from, to) {
-        (_, HMIRTypeKind::Staged(result)) => {
+        (_, HMIRTypeKind::Staged(result, _)) => {
             to_staged(context, value, source, result, target, span, explicit)
         }
         (HMIRTypeKind::ReferenceTo { inner, bitfield }, to) => {
             from_reference(context, value, inner, bitfield.is_some(), to, target, span)
         }
-        (HMIRTypeKind::Staged(_), _) if !staged::is_code(context, target) => {
+        (HMIRTypeKind::Staged(..), _) if !staged::is_code(context, target) => {
             match context.is_comptime() {
                 true => Ok(Coercion::Applied(flow::top(staged::materialize(
                     context, value, span,
@@ -380,7 +397,7 @@ fn eta(
     span: &TokenRange,
 ) -> CHLResult<Coercion> {
     let env = context.env();
-    let HMIRTypeKind::Staged(result) = *env.resolve_kind(*to.return_type()) else {
+    let HMIRTypeKind::Staged(result, independent) = *env.resolve_kind(*to.return_type()) else {
         return Ok(Coercion::Unapplied(value));
     };
     if from.is_variadic() {
@@ -414,15 +431,21 @@ fn eta(
     let discarding = discards(env, returned, result);
     let mut params = Vec::with_capacity(from.params().len());
     for (param, expected) in from.params().iter().zip(to.params()) {
-        let ty = match context.env().resolve_kind(*expected.ty()) {
-            HMIRTypeKind::Staged(_) => staged::lift(context.env_mut(), *param.ty(), span),
+        let ty = match *context.env().resolve_kind(*expected.ty()) {
+            HMIRTypeKind::Staged(_, iwf) => {
+                if independent && !iwf {
+                    return Ok(Coercion::Unapplied(value));
+                }
+                staged::code_type(context.env_mut(), *param.ty(), iwf, span)
+            }
             _ => *param.ty(),
         };
         params.push(HMIRFnParam::new(false, ty));
     }
-    let result = staged::lift(
+    let result = staged::code_type(
         context.env_mut(),
         if discarding { result } else { returned },
+        independent,
         span,
     );
     let lifted = HMIRFnSignature::new(
@@ -450,7 +473,7 @@ fn eta(
             })
         }
     };
-    let lifted = value::application(target, application);
+    let lifted = value::application(context.env(), target, application);
     Ok(Coercion::Applied(lifted))
 }
 

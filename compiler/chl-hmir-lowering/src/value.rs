@@ -100,8 +100,15 @@ pub fn as_place(value: &HMIRValue) -> Option<HMIRPlaceID> {
     }
 }
 
-pub fn application(ty: HMIRTypeID, application: HMIRApplication<HMIRValue>) -> HMIRValue {
-    let kind = match application.clone().try_map(HMIRImmediate::try_from) {
+pub fn application(
+    env: &HMIREnvironment,
+    ty: HMIRTypeID,
+    application: HMIRApplication<HMIRValue>,
+) -> HMIRValue {
+    let kind = match application
+        .clone()
+        .try_map(|value| HMIRImmediate::independent(env, value))
+    {
         Ok(immediate) => HMIRValueKind::Immediate(HMIRImmValue::Application(immediate)),
         Err(_) => HMIRValueKind::Application(application),
     };
@@ -193,6 +200,11 @@ pub enum HMIRValueKind {
     /// Well-formed representation of a full value in any context
     Immediate(HMIRImmValue),
 
+    Aggregate(Vec<HMIRValue>),
+    Union {
+        variant: usize,
+        payload: Box<HMIRValue>,
+    },
     Application(HMIRApplication<HMIRValue>),
     Quote(QuoteRef<HMIRValue>),
     Staged(Box<HMIRValue>),

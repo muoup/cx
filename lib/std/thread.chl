@@ -30,13 +30,13 @@ comptime type thread(
     pthread_t posix_thread;
 };
 
-comptime type thread_return(comptime A, comptime T)
+comptime type thread_return(type A, type T)
     => struct : @nodrop { T value; };
 
 auto thread::spawn(
     comptime type return_arg = _,
     comptime thread::allocator(void, return_arg) A = thread::default_allocator(return_arg, void),
-    comptime fn callback() -> ^return_arg,
+    comptime fn callback() -> ^^return_arg,
 ) -> std::opt(thread(void, return_arg, .A = A)) {
     return thread::spawn_with(
         .A = A,
