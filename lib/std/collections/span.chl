@@ -1,6 +1,8 @@
-import std::optional as std;
-import std::panic as std;
-import std::stream as std;
+import std::{
+    optional, panic,
+    stream::pull
+} as std;
+
 #include <string.h>
 
 public:
@@ -10,6 +12,11 @@ comptime type span(comptime type T) =>
         T* data;
         usize length;
     };
+
+comptime type span::pull_context(type T) = struct {
+    span(T) span;
+    usize i;
+};
 
 span(T) span::new(comptime type T = _, T* data, usize length)
     => (span(T)) { .data = data, .length = length };
@@ -35,6 +42,19 @@ comptime std::stream::push(T) span::stream(type T = _, ^span(T) this)
         yield true;
     };
 
+comptime auto span::pull_stream(type T = _, ^span(T) this) -> std::pull_stream(span::pull_context(T ref*), T)
+    => {
+        .initial = this,
+        .next = |^@type(span::pull_context(T))& context|
+            => emit context.span 
+                |> span::get(context.i++)
+                |> std::opt::map(std::pull_step(T ref*)::value)
+                |> std::opt::unwrap_or(emit std::pull_step::stop()),
+
+        .elem_epilogue = _::none(),
+        .state_epilogue = _::none()
+    };
+    
 std::opt(T ref*) span::get(comptime type T = _, span(T)& this, usize index) {
     if (index >= this.length) {
         return _::none();
