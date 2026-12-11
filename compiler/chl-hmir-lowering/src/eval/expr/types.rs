@@ -1,4 +1,5 @@
 mod construct;
+pub(crate) mod diagnostics;
 mod flexible;
 mod layout;
 mod names;

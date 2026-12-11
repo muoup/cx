@@ -70,6 +70,11 @@ impl CHLError {
         self.error.code()
     }
 
+    pub fn with_message(mut self, error: CHLRawError) -> Self {
+        self.error = error;
+        self
+    }
+
     pub fn with_note(mut self, message: impl Into<String>, span: Option<&TokenRange>) -> Self {
         self.notes.push(CHLNote::new(message, span));
         self

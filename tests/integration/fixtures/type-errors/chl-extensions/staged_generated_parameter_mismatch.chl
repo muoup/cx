@@ -1,0 +1,15 @@
+/* CHL-ERROR: error[T0012]: type mismatch in staged parameter: expected context(int ref*), found context(int) */
+
+comptime type State::context(type T) = struct { T value; };
+comptime type Carrier(type S) = @strong struct : @comptime {
+    fn next(^S&) -> ^void;
+};
+
+comptime auto make() -> Carrier(State::context(int ref*)) => {
+    .next = |^State::context(int)& state| => emit .{}
+};
+
+int main() {
+    comptime make();
+    return 0;
+}

@@ -87,7 +87,9 @@ enum Fault {
     InvalidAddress,
     AddressSpaceFull,
     Discriminant,
-    Nested,
+    NestedAddress,
+    NestedValue,
+    NestedCode,
     Relocation,
 }
 
@@ -107,7 +109,9 @@ impl Fault {
             Self::InvalidAddress => "the bytes do not encode a known address".into(),
             Self::AddressSpaceFull => "the virtual address space is exhausted".into(),
             Self::Discriminant => "reading an invalid tagged union discriminant".into(),
-            Self::Nested => "reading an address of comptime storage as part of a value".into(),
+            Self::NestedAddress => "reading an address of comptime storage as part of a value".into(),
+            Self::NestedValue => "reading a non-immediate value as part of a comptime aggregate".into(),
+            Self::NestedCode => "reading context-dependent staged code as part of a comptime aggregate".into(),
             Self::Relocation => "materializing a union without its stored address".into(),
         };
         hmir_error(span, &mir::COMPTIME_INVALID_ACCESS, reason)

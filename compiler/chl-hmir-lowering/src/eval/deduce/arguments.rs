@@ -242,14 +242,16 @@ fn compare(
         value::describe(context.env(), value)
             .unwrap_or_else(|| format!("a value of '{}'", types::name(context.env(), value.ty())))
     };
+    let names = match (value::as_type(first), value::as_type(&actual)) {
+        (Some(first), Some(actual)) => {
+            types::diagnostics::deduction_names(context.env(), first, actual, None)
+        }
+        _ => (describe(first), describe(&actual)),
+    };
     Err(hmir_error(
         span,
         &typecheck::CONFLICTING_DEDUCTIONS,
-        (
-            parameter(function, index),
-            describe(first),
-            describe(&actual),
-        ),
+        (parameter(function, index), names.0, names.1),
     ))
 }
 

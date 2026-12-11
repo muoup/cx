@@ -1,4 +1,4 @@
-use chl_log::catalogue::typecheck;
+use chl_log::catalogue::{mir, typecheck};
 use chl_tokens::TokenRange;
 
 use crate::{
@@ -44,9 +44,31 @@ pub(crate) fn materialize(
     let result = flow::scoped(context, expectations.without_escape(), |context| {
         expand(context, code.with_escape(false), span)
     });
-    match checking {
+    let result = match checking {
         true => check(context, result, allowed, span.clone()),
         false => result,
+    };
+    materialization_context(result, span)
+}
+
+fn materialization_context(
+    result: EvalResult<Evaluation<HMIRValue>>,
+    span: &TokenRange,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    if span.source_bounds().is_none() {
+        return result;
+    }
+    match result {
+        Ok(Evaluation::Incomplete(pending)) => {
+            let span = span.clone();
+            Ok(Evaluation::Incomplete(pending.settle(
+                move |_, _, result| materialization_context(result, &span),
+            )))
+        }
+        Err(EvalExit::Diagnostic(error)) if error.code() == mir::COMPTIME_INVALID_ACCESS.code => {
+            Err(error.with_note("while expanding staged code here", Some(span)).into())
+        }
+        result => result,
     }
 }
 

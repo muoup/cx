@@ -5,7 +5,7 @@ use crate::{
 };
 use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
-use chl_namespace::module::NamespacePath;
+use chl_namespace::module::{NamespacePath, QualifiedName};
 use chl_namespace::scope::ImportScope;
 use chl_preparse_data::{Import, ImportPath, PreparseContents};
 use chl_tokens::{
@@ -77,14 +77,10 @@ fn consume_token(data: &mut PreparseData, depth: &mut usize) -> CHLResult<()> {
 
         keyword!(Comptime) if *depth == 0 => {
             if let Some((name, kind, rhs)) = scan_comptime_type(&data.tokens) {
-                if let Some(name) = name {
-                    let symbols = &mut data.contents.module_symbols;
-                    match kind {
-                        ComptimeType::Alias => symbols.add_type(name, data.visibility_mode),
-                        ComptimeType::Generator => {
-                            symbols.add_generator(name, data.visibility_mode)
-                        }
-                    }
+                let symbols = &mut data.contents.module_symbols;
+                match kind {
+                    ComptimeType::Alias => symbols.add_type(name, data.visibility_mode),
+                    ComptimeType::Generator => symbols.add_generator(name, data.visibility_mode),
                 }
                 if let Some(rhs) = rhs {
                     while data.tokens.index < rhs {
@@ -139,7 +135,7 @@ fn consume_token(data: &mut PreparseData, depth: &mut usize) -> CHLResult<()> {
             };
 
             let visibility = data.visibility_mode;
-            data.contents.module_symbols.add_type(ident, visibility);
+            data.contents.module_symbols.add_type(QualifiedName::root(ident), visibility);
         }
 
         keyword!(Import) => {
@@ -200,14 +196,14 @@ enum ComptimeType {
 
 fn scan_comptime_type(
     tokens: &TokenIter,
-) -> Option<(Option<CHLIdent>, ComptimeType, Option<usize>)> {
+) -> Option<(QualifiedName, ComptimeType, Option<usize>)> {
     let mut tokens = tokens.clone();
     let trailing = match &tokens.next()?.kind {
         intrinsic!(Auto) => true,
         keyword!(Type) => false,
         _ => return None,
     };
-    let name = try_parse_qualified_name(&mut tokens).ok()??.root_name();
+    let name = try_parse_qualified_name(&mut tokens).ok()??;
     match &tokens.next()?.kind {
         punctuator!(OpenParen) => {}
         punctuator!(Colon)

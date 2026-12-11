@@ -4,6 +4,7 @@ pub(crate) use incomplete::{Incomplete, IncompleteReason};
 
 use chl_hmir::{HMIRBodyContext, ty::HMIRTypeID};
 use chl_log::{CHLResult, error::CHLError};
+use chl_tokens::TokenRange;
 
 use crate::{
     env::function::{Expectations, LocalLoweringContext},
@@ -35,7 +36,7 @@ pub(crate) enum StopReason {
 
 #[derive(Debug)]
 pub(crate) enum ComptimeStop {
-    Return(HMIRValue),
+    Return { value: HMIRValue, span: TokenRange },
     Yield(HMIRValue),
     Break,
     Continue,

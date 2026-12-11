@@ -232,7 +232,7 @@ pub(crate) fn return_value(
 
     if !context.is_runtime() {
         let value = value.unwrap_or_else(|| value::unit(context.env()).with_ty(ty));
-        return Err(EvalExit::Stop(ComptimeStop::Return(value).into()));
+        return Err(EvalExit::Stop(ComptimeStop::Return { value, span: span.clone() }.into()));
     }
     contract::exit(context, value.as_ref(), span)?;
     defer::leave(context, 0, span)?;

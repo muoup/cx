@@ -1,0 +1,13 @@
+comptime type State::context(type T) = struct { T value; };
+comptime type Carrier(type S) = @strong struct : @comptime {
+    fn next(^S&) -> ^void;
+};
+
+comptime auto make() -> Carrier(State::context(int ref*)) => {
+    .next = |^State::context(int ref*)& state| => emit .{}
+};
+
+int main() {
+    comptime make();
+    return 0;
+}

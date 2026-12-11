@@ -15,7 +15,7 @@ use super::variant;
 use crate::{
     emit,
     env::function::LocalLoweringContext,
-    eval::{EvalResult, coerce, eval_expected, eval_type, flow::Evaluation, types},
+    eval::{EvalResult, coerce, eval_expected, eval_type, flow::{EvalExit, Evaluation}, types},
     log::hmir_error,
     value::HMIRValue,
 };
@@ -146,7 +146,14 @@ fn structure(
             return Err(hmir_error(span, &typecheck::FLEXIBLE_ARRAY_MEMBER, subject).into());
         }
         next = index + 1;
-        values.push((index, (field_value(context, body, *value, *field.ty()))?.ready()?));
+        let member = *field.ty();
+        let value = field_value(context, body, *value, member).map_err(|exit| match exit {
+            EvalExit::Diagnostic(error) => {
+                types::diagnostics::name_field_mismatch(context.env(), ty, member, index, error).into()
+            }
+            exit => exit,
+        })?;
+        values.push((index, value.ready()?));
     }
     Ok(Evaluation::Ready(initialize(context, ty, &values, span)?))
 }

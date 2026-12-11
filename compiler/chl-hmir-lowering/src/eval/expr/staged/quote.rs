@@ -228,16 +228,14 @@ fn resolve(
         return reify::closure(context, actual, result, code, span);
     }
 
-    for (actual, expected) in declared.into_iter().zip(&params) {
+    for (index, (actual, parameter)) in declared.into_iter().zip(&params).enumerate() {
         if let Some(actual) = actual
-            && !context.env().same_type(actual, *expected)
+            && !context.env().same_type(actual, *parameter)
         {
-            let names = (
-                "staged parameter".into(),
-                types::name(context.env(), *expected),
-                types::name(context.env(), actual),
-            );
-            return Err(hmir_error(span, &typecheck::TYPE_MISMATCH, names).into());
+            return Err(types::diagnostics::staged_parameter_mismatch(
+                context.env(), expected, index, *parameter, actual, span,
+            )
+            .into());
         }
     }
     let ty = function_signature(context, stage, params, result, span);
@@ -418,7 +416,7 @@ pub(crate) fn expand<V: Clone + Into<HMIRValue>>(
     let completion = if context.is_comptime() {
         let span = span.clone();
         flow::catch(completion, move |stop| match stop {
-            StopReason::Comptime(ComptimeStop::Return(value)) if allow_return => {
+            StopReason::Comptime(ComptimeStop::Return { value, .. }) if allow_return => {
                 Ok(Evaluation::Ready(value))
             }
             _ => Err(hmir_error(&span, &mir::COMPTIME_CONTROL_ESCAPE, ()).into()),

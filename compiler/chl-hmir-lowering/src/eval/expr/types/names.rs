@@ -141,9 +141,25 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             HMIRTypeKind::Staged(ty) => format!("^{}", self.name(*ty)),
 
             HMIRTypeKind::Builtin { name, .. } => name.clone(),
-            HMIRTypeKind::Struct { .. } => "struct".into(),
-            HMIRTypeKind::Union { .. } => "union".into(),
-            HMIRTypeKind::TaggedUnion { .. } => "enum union".into(),
+            HMIRTypeKind::Struct { fields, .. } |
+            HMIRTypeKind::Union { fields, .. } |
+            HMIRTypeKind::TaggedUnion { fields, .. } => {
+                let header = match ty.kind() {
+                    HMIRTypeKind::Struct { .. } => "struct",
+                    HMIRTypeKind::Union { .. } => "union",
+                    HMIRTypeKind::TaggedUnion { .. } => "enum union",
+
+                    _ => unreachable!()
+                };
+
+                let body = fields
+                    .iter()
+                    .map(|field| format!("{}", self.name(*field.ty())))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+
+                format!("{header} {{ {body}}}")
+            }
             HMIRTypeKind::Function { signature, .. } => {
                 let mut s = String::new();
 

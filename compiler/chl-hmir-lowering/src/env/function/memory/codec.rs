@@ -410,7 +410,16 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                 let mut items = Vec::with_capacity(fields.len());
                 for (field, layout) in fields.iter().zip(layouts) {
                     let Some(bitfield) = field_bitfield(layout) else {
-                        items.push(self.immediate(*field.ty(), image, offset + layout.offset())?);
+                        let field_value = self.immediate(*field.ty(), image, offset + layout.offset());
+                        items.push(field_value.map_err(|error| {
+                            if let Some(name) = field.name()
+                                && error.code() == mir::COMPTIME_INVALID_ACCESS.code
+                            {
+                                error.with_note(format!("while reading field '{name}'"), None)
+                            } else {
+                                error
+                            }
+                        })?);
                         continue;
                     };
                     let (window, bitfield) = bitfield_window(bitfield);
@@ -461,12 +470,15 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
             HMIRTypeKind::PointerTo { .. } | HMIRTypeKind::ReferenceTo { .. } => {
                 match self.pointer(image, offset)? {
                     HMIRValueKind::Immediate(value) => value,
-                    _ => return Err(fault(Fault::Nested)),
+                    _ => return Err(fault(Fault::NestedAddress)),
                 }
             }
             _ if types::opaque_slot(self.env, ty) => match self.cell(image, offset, ty)? {
                 HMIRValueKind::Immediate(value) => value.clone(),
-                _ => return Err(fault(Fault::Nested)),
+                HMIRValueKind::Quote(_) | HMIRValueKind::Application(_) | HMIRValueKind::Staged(_) => {
+                    return Err(fault(Fault::NestedCode));
+                }
+                _ => return Err(fault(Fault::NestedValue)),
             },
             _ => return Err(fault(Fault::Opaque)),
         })

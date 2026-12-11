@@ -560,9 +560,18 @@ fn finish(
     let generator =
         !spliced && matches!(context.env().resolve_kind(*signature.return_type()), HMIRTypeKind::Type);
     let mut run = |context: &mut LocalLoweringContext, defining| {
-        frame.enter(context, span, |child| {
-            execute(child, function, &signature, &args, def, defining, span)
-        })
+        frame
+            .enter(context, span, |child| {
+                execute(child, function, &signature, &args, def, defining, span)
+            })
+            .map_err(|error| {
+                if error.code() == mir::COMPTIME_INVALID_ACCESS.code && span.source_bounds().is_some() {
+                    let callee = symbol::name(context.env(), def);
+                    error.with_note(format!("while evaluating '{callee}' at compile time"), Some(span))
+                } else {
+                    error
+                }
+            })
     };
     if generator {
         let transparent = function.structural_body().is_some();
@@ -680,8 +689,8 @@ fn execute(
         }
     }
     contract::check(context, signature.contract(), args, None, def, span)?;
-    let value = match body(context, function) {
-        Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Return(value)))) => value,
+    let (value, return_span) = match body(context, function) {
+        Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Return { value, span }))) => (value, span),
         Err(EvalExit::Stop(StopReason::Comptime(_))) => {
             return Err(hmir_error(span, &mir::COMPTIME_CONTROL_ESCAPE, ()));
         }
@@ -694,7 +703,8 @@ fn execute(
             unreachable!("a function body returns or diagnoses fallthrough")
         }
     };
-    let value = comptime::converge(context, value, span)?.with_escape(false);
+    let return_span = if return_span.source_bounds().is_some() { &return_span } else { span };
+    let value = comptime::converge(context, value, return_span)?.with_escape(false);
     let env = context.env();
     if let Some(slot) = context.comptime().unconsumed(|ty| env.is_nodrop(ty)) {
         let place = slot

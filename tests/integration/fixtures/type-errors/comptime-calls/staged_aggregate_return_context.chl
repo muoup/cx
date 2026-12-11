@@ -1,0 +1,24 @@
+/* CHL-ERROR: error[M0040]: invalid compile-time memory access: reading context-dependent staged code as part of a comptime aggregate */
+/* CHL-ERROR: note: while reading field 'initial' */
+/* CHL-ERROR: ::pack' at compile time */
+/* CHL-ERROR: ::wrap' at compile time */
+/* CHL-ERROR: note: while expanding staged code here */
+
+comptime type Carrier(type S) = @strong struct : @comptime { ^S initial; };
+
+comptime auto pack(type S = _, ^S value) -> Carrier(S) {
+    return { .initial = value };
+}
+
+comptime auto wrap(^int value) -> Carrier(int) => pack(value);
+
+comptime ^void visit(^int value) => emit .{
+    comptime wrap(value);
+};
+
+int read(int n) {
+    visit(emit n);
+    return 0;
+}
+
+int main() { return read(1); }
