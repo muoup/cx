@@ -49,6 +49,8 @@ value
 
 Pipe calls are ordinary function calls, so ownership and type coercion apply to the inserted argument in the same way as an explicitly written first argument. In particular, `move value |> consume()` passes `move value` as the consuming first argument.
 
+`|> emit` quotes the call assembled by the pipe. In `value |> emit f() |> g()`, `f` runs in the generated code and `g` receives the staged result. The argument index works the same way in `value |>(1) emit f(first)`. To quote a whole pipeline at once, write `emit $ value |> f() |> g()`.
+
 ## Backward Pipe Calls
 
 The backward pipe operator `<|` appends its right-hand expression to the argument list of the function call on its left. These calls are equivalent:

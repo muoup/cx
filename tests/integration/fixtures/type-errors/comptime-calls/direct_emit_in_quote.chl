@@ -1,0 +1,8 @@
+/* CHL-ERROR: error[T0081]: an 'emit' expression is used directly as a runtime value */
+
+comptime ^int run(^int a, ^int b)
+    => emit .{ yield emit a + b; };
+
+int main() {
+    return run(emit 1, emit 2);
+}

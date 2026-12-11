@@ -1,6 +1,6 @@
 use super::types::TagScope;
 use crate::parse::ParserData;
-use crate::{log::parse_point_error, next_kind};
+use crate::{log::parse_point_error, next_kind, try_next};
 use chl_hir::ast::expression::{HIRBinOp, HIRUnOp};
 use chl_hir::ast::types::PointerKind;
 use chl_log::catalogue::parse::*;
@@ -15,6 +15,7 @@ use crate::parse::types::{parse_abstract_type, starts_type, TypePosition};
 pub(crate) enum PrecOperator {
     BinOp(HIRBinOp),
     UnOp(HIRUnOp),
+    Emit(usize),
 }
 
 impl PrecOperator {
@@ -22,6 +23,8 @@ impl PrecOperator {
         match self {
             PrecOperator::BinOp(op) => binop_prec(op.clone()),
             PrecOperator::UnOp(op) => unop_prec(op.clone()),
+            // Calls and member access bind before the quote, while infix operators bind after it.
+            PrecOperator::Emit(_) => 2,
         }
     }
 }
@@ -29,7 +32,7 @@ impl PrecOperator {
 pub(crate) fn binop_prec(op: HIRBinOp) -> u8 {
     match op {
         HIRBinOp::Access { .. } | HIRBinOp::MethodCall | HIRBinOp::ArrayIndex => 1,
-        HIRBinOp::Pipe(_) | HIRBinOp::BackwardPipe => 2,
+        HIRBinOp::Pipe { .. } | HIRBinOp::BackwardPipe => 2,
         HIRBinOp::As => 3,
 
         HIRBinOp::Multiply | HIRBinOp::Divide | HIRBinOp::Modulus => 4,
@@ -199,7 +202,7 @@ fn op_to_binop(data: &ParserData, op: OperatorType) -> CHLResult<HIRBinOp> {
         OperatorType::DoubleBar => HIRBinOp::LOr,
         OperatorType::DoubleAmpersand => HIRBinOp::LAnd,
 
-        OperatorType::Pipe => HIRBinOp::Pipe(0),
+        OperatorType::Pipe => HIRBinOp::Pipe { index: 0, emit: false },
         OperatorType::BackwardPipe => HIRBinOp::BackwardPipe,
 
         _ => {
@@ -252,7 +255,7 @@ pub(crate) fn parse_binop(data: &mut ParserData) -> CHLResult<HIRBinOp> {
         // 'x |>(1) f(_, y)' pipes into the argument at that index
         Ok(TokenKind::Operator(OperatorType::Pipe)) => {
             let index = data.tokens.index;
-            match (
+            let index = match (
                 data.tokens.slice.get(index).map(|token| &token.kind),
                 data.tokens.slice.get(index + 1).map(|token| &token.kind),
                 data.tokens.slice.get(index + 2).map(|token| &token.kind),
@@ -264,10 +267,12 @@ pub(crate) fn parse_binop(data: &mut ParserData) -> CHLResult<HIRBinOp> {
                 ) => {
                     let argument = literal.magnitude as u32;
                     data.tokens.index = index + 3;
-                    HIRBinOp::Pipe(argument)
+                    argument
                 }
-                _ => HIRBinOp::Pipe(0),
-            }
+                _ => 0,
+            };
+            let emit = !data.c_mode && !data.in_include() && try_next!(data.tokens, keyword!(Emit));
+            HIRBinOp::Pipe { index, emit }
         }
         Ok(TokenKind::Operator(op)) => op_to_binop(data, op)?,
         Ok(TokenKind::Punctuator(punc)) => {

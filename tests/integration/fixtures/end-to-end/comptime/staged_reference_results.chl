@@ -39,7 +39,7 @@ int main() {
     defer move entries |> std::vector::drop_with(entry::drop);
     entries |> std::vector::push((entry) { .name = std::string::from_str("alice") });
 
-    emit entries
+    entries
         |> std::vector::as_stream()
         |> std::stream::map(|^entry& user| => emit user.name)
         |> std::stream::for_each(|^std::string& name| => emit std::string::append_str(name, "!"));

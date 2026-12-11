@@ -55,6 +55,7 @@ pub(crate) fn lower_expr<'a>(
                 HMIRExprKind::Quote {
                     params: Vec::new(),
                     body,
+                    explicit: false,
                 },
                 span,
             )
@@ -174,7 +175,7 @@ pub(crate) fn lower_expr<'a>(
         } => lower_declaration(context, ty, name, initial_value.as_deref(), span)?,
         HIRExprKind::Call { .. }
         | HIRExprKind::BinOp {
-            op: HIRBinOp::Pipe(_) | HIRBinOp::BackwardPipe,
+            op: HIRBinOp::Pipe { .. } | HIRBinOp::BackwardPipe,
             ..
         } => context.scoped(|this| lower_call(this, expr, Vec::new(), Vec::new()))?,
         HIRExprKind::BinOp { lhs, rhs, op } => lower_binop(context, op, lhs, rhs, span)?,
@@ -190,8 +191,12 @@ pub(crate) fn lower_expr<'a>(
             let inner = lower_expr(context, inner)?;
             context.control(HMIRControlOp::Unsafe(inner), span)
         }
-        HIRExprKind::Closure { params, body } => lower_quote(context, params, body, span)?,
-        HIRExprKind::Emit { expr: inner } => lower_quote(context, &[], inner, span)?,
+        HIRExprKind::Closure { params, body } => {
+            lower_quote(context, params, false, span, |this| lower_expr(this, body))?
+        }
+        HIRExprKind::Emit { expr: inner } => {
+            lower_quote(context, &[], true, span, |this| lower_expr(this, inner))?
+        }
         HIRExprKind::Comptime { expr: inner } => {
             let inner = context.with_stage(true, |context| lower_expr(context, inner))?;
             context.push(HMIRExprKind::Comptime(inner), span)
@@ -399,8 +404,9 @@ fn lower_unpack<'a>(
 pub(crate) fn lower_quote<'a>(
     context: &mut BodyLowering<'a>,
     params: &'a [HIRClosureParam],
-    body: &'a HIRExpression,
+    explicit: bool,
     span: &TokenRange,
+    lower_body: impl FnOnce(&mut BodyLowering<'a>) -> CHLResult<HMIRExprID>,
 ) -> CHLResult<HMIRExprID> {
     let types = params
         .iter()
@@ -414,9 +420,9 @@ pub(crate) fn lower_quote<'a>(
                 .zip(types)
                 .map(|(param, ty)| this.declare(Some(&param.name), ty, false, &param.range))
                 .collect();
-            let body = lower_expr(this, body)?;
+            let body = lower_body(this)?;
 
-            Ok(this.push(HMIRExprKind::Quote { params, body }, span))
+            Ok(this.push(HMIRExprKind::Quote { params, body, explicit }, span))
         })
     })
 }

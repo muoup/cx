@@ -139,7 +139,6 @@ const OPERATORS = [
 const PREC = {
     assignment: 1,
     conditional: 2,
-    pipe: 3,
     logical_or: 4,
     logical_and: 5,
     bitwise_or: 6,
@@ -151,8 +150,9 @@ const PREC = {
     additive: 12,
     multiplicative: 13,
     cast: 14,
-    unary: 15,
-    call: 16,
+    pipe: 15,
+    unary: 16,
+    call: 17,
 };
 
 const commaSep1 = (rule) => seq(rule, repeat(seq(",", rule)), optional(","));
@@ -237,7 +237,6 @@ module.exports = grammar({
         [$.expression_statement, $.initializer_item],
         [$.primary_expression, $.compound_initializer],
         [$.defer_statement, $.primary_expression],
-        [$.primary_expression, $.emit_expression],
         [$.expression, $.conditional_condition],
         [$.templated_name, $.primary_expression],
         [$.templated_name, $.type],
@@ -1051,6 +1050,7 @@ module.exports = grammar({
                 $.binary_expression,
                 $.as_expression,
                 $.unary_expression,
+                $.emit_expression,
                 $.postfix_expression,
                 $.primary_expression,
             ),
@@ -1061,6 +1061,7 @@ module.exports = grammar({
                 seq(
                     choice(
                         $.unary_expression,
+                        $.emit_expression,
                         $.as_expression,
                         $.postfix_expression,
                         $.primary_expression,
@@ -1098,13 +1099,18 @@ module.exports = grammar({
                 $.binary_expression,
                 $.as_expression,
                 $.unary_expression,
+                $.emit_expression,
                 $.postfix_expression,
                 $.primary_expression,
             ),
 
         binary_expression: ($) =>
             choice(
-                prec.left(PREC.pipe, seq($.expression, choice(op($, "<|"), op($, "|>"), $.indexed_pipe), $.expression)),
+                prec.left(PREC.pipe, seq(
+                    $.expression,
+                    choice(op($, "<|"), op($, "|>"), $.indexed_pipe, $.emit_pipe),
+                    $.expression,
+                )),
                 prec.left(PREC.logical_or, seq($.expression, op($, "||"), $.expression)),
                 prec.left(PREC.logical_and, seq($.expression, op($, "&&"), $.expression)),
                 prec.left(PREC.bitwise_or, seq($.expression, op($, "|"), $.expression)),
@@ -1145,6 +1151,9 @@ module.exports = grammar({
 
         indexed_pipe: (_) => token(prec(1, seq("|>(", /\s*\d+\s*/, ")"))),
 
+        emit_pipe: ($) =>
+            prec(PREC.call, seq(choice(op($, "|>"), $.indexed_pipe), keyword($, "emit"))),
+
         postfix_expression: ($) =>
             prec.left(
                 PREC.call,
@@ -1184,7 +1193,6 @@ module.exports = grammar({
                 $.staged_lambda,
                 $.match_expression,
                 $.sizeof_expression,
-                $.emit_expression,
                 $.comptime_expression,
                 $.then_expression,
                 $.label_address_expression,
@@ -1270,13 +1278,13 @@ module.exports = grammar({
             ),
 
         emit_expression: ($) =>
-            seq(
-                keyword($, "emit"),
-                choice(
-                    $.staged_block,
-                    $.expression,
-                    alias($._arm_return, $.return_statement),
-                    alias($._arm_yield, $.yield_statement),
+            choice(
+                prec(PREC.unary, seq(keyword($, "emit"), $.expression)),
+                prec.right(seq(keyword($, "emit"), op($, "$"), $.expression)),
+                seq(
+                    keyword($, "emit"),
+                    optional(op($, "$")),
+                    choice(alias($._arm_return, $.return_statement), alias($._arm_yield, $.yield_statement)),
                 ),
             ),
 

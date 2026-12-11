@@ -3,7 +3,7 @@
 
 #include <stdio.h>
 
-comptime ^int scaled(^int value) => emit value * 3;
+comptime ^int scaled(^int value) => emit (value * 3);
 
 void sort(int* values, int count, fn* compare(const void*, const void*) -> int) {
     for (int i = 1; i < count; i++) {

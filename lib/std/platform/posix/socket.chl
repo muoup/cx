@@ -35,7 +35,7 @@ std::result(std::span(u8), std::socket_error) socket::read(socket& this, std::sp
     } while (size < 0 && std::posix::errno_code::current() == interrupted);
 
     return std::result::if_then_else(
-        emit size >= 0, emit std::span::new(buffer.data, (usize) size), emit current_socket_error()
+        emit (size >= 0), emit std::span::new(buffer.data, (usize) size), emit current_socket_error()
     );
 }
 
@@ -47,7 +47,7 @@ std::result(usize, std::socket_error) socket::write(socket& this, std::span(cons
         size = std::posix::raw::send(this.fd, buffer.data, buffer.length, std::posix::raw::send_flags::NO_SIGNAL);
     } while (size < 0 && std::posix::errno_code::current() == interrupted);
 
-    return std::result::if_then_else(emit size >= 0, emit (usize) size, emit current_socket_error());
+    return std::result::if_then_else(emit (size >= 0), emit (usize) size, emit current_socket_error());
 }
 
 std::result(void, std::socket_error) socket::bind(socket& this, std::endpoint address) {
@@ -121,7 +121,7 @@ std::result(usize, std::socket_error) socket::send_to(socket& this, std::span(co
         );
     } while (size < 0 && std::posix::errno_code::current() == interrupted);
 
-    return std::result::if_then_else(emit size >= 0, emit (usize) size, emit current_socket_error());
+    return std::result::if_then_else(emit (size >= 0), emit (usize) size, emit current_socket_error());
 }
 
 struct datagram {
@@ -141,7 +141,7 @@ std::result(datagram, std::socket_error) socket::recv_from(socket& this, std::sp
     } while (size < 0 && std::posix::errno_code::current() == interrupted);
 
     return std::result::if_then_else(
-        emit size >= 0,
+        emit (size >= 0),
         emit (datagram) { .length = (usize) size, .source = decode(native) },
         emit current_socket_error()
     );

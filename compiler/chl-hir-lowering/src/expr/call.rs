@@ -7,7 +7,7 @@ use chl_util::identifier::CHLIdent;
 
 use crate::{
     body::BodyLowering,
-    expr::{lower_expr, lower_identifier},
+    expr::{lower_expr, lower_identifier, lower_quote},
     log::log_hir_error,
 };
 
@@ -75,13 +75,18 @@ pub(crate) fn lower_call<'a>(
             lower_callee_call(context, callee, args, named, &call.range)
         }
         HIRExprKind::BinOp {
-            op: HIRBinOp::Pipe(index),
+            op: HIRBinOp::Pipe { index, emit },
             lhs,
             rhs,
         } => {
-            // REVIEW: We might want to consider consolidating this into HMIR eval, i.e. have this be a standard operation
             piped.push((*index as usize, lhs.as_ref()));
-            lower_call(context, rhs, piped, append)
+            if *emit {
+                lower_quote(context, &[], true, &call.range, |this| {
+                    lower_call(this, rhs, piped, append)
+                })
+            } else {
+                lower_call(context, rhs, piped, append)
+            }
         }
         HIRExprKind::BinOp {
             op: HIRBinOp::BackwardPipe,

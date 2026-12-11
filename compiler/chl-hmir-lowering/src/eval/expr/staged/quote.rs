@@ -34,19 +34,26 @@ use crate::{
     value::{HMIRValue, HMIRValueKind, immediate::HMIRImmValue, staged::Quote},
 };
 
-// Emitting code that is already being emitted changes nothing, so it stands as the code itself
 pub(crate) fn eval_quote(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     params: &[HMIRLocalID],
     root: HMIRExprID,
+    explicit: bool,
     span: &TokenRange,
     expected: Option<HMIRTypeID>,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    match context.is_runtime() && params.is_empty() {
-        true => eval_expected(context, body, root, expected),
-        false => capture(context, body, params, root, span),
+    if !context.is_runtime()
+        || !params.is_empty()
+        || expected.is_some_and(|ty| super::is_code(context, ty))
+    {
+        return capture(context, body, params, root, span);
     }
+    if explicit && !context.runtime().in_quote() {
+        return Err(super::direct_emit(span).into());
+    }
+    // A nested quote at the same runtime stage contributes its body to the outer quote.
+    eval_expected(context, body, root, expected)
 }
 
 pub(super) fn capture(

@@ -263,7 +263,7 @@ fn closure(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<(&[HMIRLocalID
         arg = *inner;
     }
     match body.expr(arg).kind() {
-        HMIRExprKind::Quote { params, body } if !params.is_empty() => Some((params, *body)),
+        HMIRExprKind::Quote { params, body, .. } if !params.is_empty() => Some((params, *body)),
         _ => None,
     }
 }
@@ -283,9 +283,14 @@ fn try_actual_type(
             HMIRExprKind::Quote {
                 params,
                 body: inner,
+                ..
             } if params.is_empty() => {
-                quoted = true;
-                arg = *inner;
+                let span = body.expr(arg).span();
+                let quote = staged::closure(context, body, params, *inner)?;
+                let result = staged::synthesize(context, &quote, &[], None, span)?;
+                return Ok(result.standing().map(|&ty| {
+                    (staged::lift(context.env_mut(), ty, span), None)
+                }));
             }
             HMIRExprKind::Hole(_) | HMIRExprKind::Quote { .. } => return Ok(None),
             _ => break,

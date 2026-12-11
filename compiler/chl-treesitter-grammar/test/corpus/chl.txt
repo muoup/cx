@@ -2,7 +2,7 @@
 comptime function
 ==================
 comptime ^T twice(comptime type T = _, ^T value) {
-    return emit value * 2;
+    return emit $ value * 2;
 }
 ---
 
@@ -45,20 +45,20 @@ comptime ^T twice(comptime type T = _, ^T value) {
         (return_statement
           (keyword)
           (expression
-            (primary_expression
-              (emit_expression
-                (keyword)
-                (expression
-                  (binary_expression
-                    (expression
-                      (primary_expression
-                        (qualified_name
-                          (identifier))))
-                    (operator)
-                    (expression
-                      (primary_expression
-                        (literal
-                          (number_literal))))))))))))))
+            (emit_expression
+              (keyword)
+              (operator)
+              (expression
+                (binary_expression
+                  (expression
+                    (primary_expression
+                      (qualified_name
+                        (identifier))))
+                  (operator)
+                  (expression
+                    (primary_expression
+                      (literal
+                        (number_literal)))))))))))))
 
 ==================
 staged continuation and block

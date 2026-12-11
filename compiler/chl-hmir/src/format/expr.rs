@@ -27,7 +27,7 @@ impl Emitter<'_> {
                 let inner = self.comptime_scope(true, |emitter| emitter.atom(*inner));
                 format!("comptime({inner})")
             }
-            HMIRExprKind::Quote { params, body } => {
+            HMIRExprKind::Quote { params, body, .. } => {
                 let decls = params
                     .iter()
                     .map(|param| printer.local_decl(*param))

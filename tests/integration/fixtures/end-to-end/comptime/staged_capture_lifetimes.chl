@@ -22,7 +22,7 @@ comptime ^int fresh() => emit .{
     local += 1;
     yield local;
 };
-comptime ^int repeat(^int value) => emit value + value;
+comptime ^int repeat(^int value) => emit (value + value);
 comptime ^void change(^int& value) => emit .{ value += 5; };
 comptime ^void leave() => emit return 7;
 

@@ -114,13 +114,12 @@ void run() {
                           (identifier)))
                       (argument_list
                         (expression
-                          (primary_expression
-                            (emit_expression
-                              (keyword)
-                              (expression
-                                (primary_expression
-                                  (literal
-                                    (number_literal))))))))
+                          (emit_expression
+                            (keyword)
+                            (expression
+                              (primary_expression
+                                (literal
+                                  (number_literal)))))))
                       (operator))))))))))))
 
 ==================
@@ -156,13 +155,12 @@ void run() {
                       (identifier)))
                   (argument_list
                     (expression
-                      (primary_expression
-                        (emit_expression
-                          (keyword)
-                          (expression
-                            (primary_expression
-                              (qualified_name
-                                (identifier))))))))
+                      (emit_expression
+                        (keyword)
+                        (expression
+                          (primary_expression
+                            (qualified_name
+                              (identifier)))))))
                   (operator)))
               (operator)
               (expression
@@ -192,13 +190,12 @@ void run() {
                     (identifier)))
                 (argument_list
                   (expression
-                    (primary_expression
-                      (emit_expression
-                        (keyword)
-                        (expression
-                          (primary_expression
-                            (qualified_name
-                              (identifier))))))))
+                    (emit_expression
+                      (keyword)
+                      (expression
+                        (primary_expression
+                          (qualified_name
+                            (identifier)))))))
                 (operator)))
             (operator)
             (staged_continuation_lambda
@@ -272,17 +269,18 @@ void run() {
                           (identifier)))
                       (argument_list
                         (expression
-                          (primary_expression
-                            (emit_expression
-                              (keyword)
-                              (staged_block
-                                (compound_statement
-                                  (return_statement
-                                    (keyword)
-                                    (expression
-                                      (primary_expression
-                                        (literal
-                                          (number_literal)))))))))))
+                          (emit_expression
+                            (keyword)
+                            (expression
+                              (primary_expression
+                                (staged_block
+                                  (compound_statement
+                                    (return_statement
+                                      (keyword)
+                                      (expression
+                                        (primary_expression
+                                          (literal
+                                            (number_literal))))))))))))
                       (operator))))))))))))
 
 ==================

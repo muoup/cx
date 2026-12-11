@@ -1,0 +1,5 @@
+/* CHL-ERROR: error[T0081]: an 'emit' expression is used directly as a runtime value */
+
+int twice(int x) => x * 2;
+
+int run(int a, int b) => emit a + b |> twice();

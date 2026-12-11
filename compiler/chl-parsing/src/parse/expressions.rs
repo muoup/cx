@@ -509,6 +509,12 @@ fn compress_one_expr(
     };
 
     match op {
+        PrecOperator::Emit(start) => {
+            let rhs = expr_stack.pop().expect("emit has an operand");
+            let end = data.tokens.index;
+            let range = data.token_range(start, start + 1).cover(&rhs.range);
+            Ok(HIRExprKind::Emit { expr: Box::new(rhs) }.into_expr(start, end, range))
+        }
         PrecOperator::UnOp(un_op) => {
             let rhs = expr_stack.pop().unwrap();
             let range = rhs.range.clone();
@@ -575,8 +581,20 @@ fn parse_expr_val(
     let start_index = data.tokens.index;
 
     let as_target = matches!(position, TypePosition::AsTarget);
-    while let Some(op) = parse_prefix_unop(data, !as_target)? {
-        op_stack.push(PrecOperator::UnOp(op));
+    loop {
+        if peek_kind!(data.tokens, keyword!(Emit))
+            && !matches!(
+                data.tokens.slice.get(data.tokens.index + 1).map(|token| &token.kind),
+                Some(punctuator!(Dollar))
+            )
+        {
+            op_stack.push(PrecOperator::Emit(data.tokens.index));
+            data.tokens.next();
+        } else if let Some(op) = parse_prefix_unop(data, !as_target)? {
+            op_stack.push(PrecOperator::UnOp(op));
+        } else {
+            break;
+        }
     }
 
     // A type in value position, 'opt(int)' as a comptime argument or the head of 'T::member'
@@ -1058,7 +1076,10 @@ pub(crate) fn parse_keyword_expr(
         }
 
         KeywordType::Comptime | KeywordType::Emit => {
-            // 'f(emit a, b)' passes two arguments
+            if keyword_type == KeywordType::Emit {
+                assert_token_matches!(data.tokens, punctuator!(Dollar), "'$' after 'emit'");
+            }
+            // 'f(emit $ a, b)' passes two arguments.
             data.change_comma_mode(false);
             let expr = parse_expr(data);
             data.pop_comma_mode();

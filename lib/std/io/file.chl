@@ -15,7 +15,7 @@ struct file : @nodrop {
 std::opt(file) file::open(const char* path, const char* mode) {
     FILE* handle = fopen(path, mode);
 
-    return std::opt::if_then(emit handle != NULL, emit (file) { .handle = handle });
+    return std::opt::if_then(emit (handle != NULL), emit (file) { .handle = handle });
 }
 
 void file::close(file this) {

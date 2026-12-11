@@ -16,7 +16,10 @@ use chl_hmir::{
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
     unit::function::HMIRFnParam,
 };
-use chl_log::catalogue::{mir, typecheck};
+use chl_log::{
+    catalogue::{mir, typecheck},
+    error::CHLError,
+};
 use chl_mir::expr::instruction::MIRInvalidationKind;
 use chl_tokens::TokenRange;
 
@@ -113,6 +116,13 @@ pub(crate) fn is_code(context: &LocalLoweringContext, ty: HMIRTypeID) -> bool {
     shape(context.env(), context.env().referent(ty)).is_some()
 }
 
+pub(crate) fn direct_emit(span: &TokenRange) -> CHLError {
+    hmir_error(span, &typecheck::DIRECT_EMIT, ()).with_note(
+        "pass the quote to a staged parameter, or remove 'emit' to evaluate the expression here",
+        None,
+    )
+}
+
 pub(crate) fn eta_result(
     env: &HMIREnvironment,
     source: &HMIRFnSignature<HMIRTypeID>,
@@ -184,7 +194,7 @@ pub(crate) fn argument(
     }
     let span = body.expr(operand).span();
     let value = match body.expr(operand).kind() {
-        HMIRExprKind::Quote { params, body: root } if params.is_empty() => {
+        HMIRExprKind::Quote { params, body: root, .. } if params.is_empty() => {
             quote::capture(context, body, params, *root, span)?
         }
         _ if !matches!(context.env().resolve_kind(target), HMIRTypeKind::Staged(_)) => {

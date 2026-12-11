@@ -298,7 +298,7 @@ pub enum HIRBinOp {
     MethodCall,
     ArrayIndex,
     // The piped value becomes the argument at this index
-    Pipe(u32),
+    Pipe { index: u32, emit: bool },
     BackwardPipe,
     As,
 }

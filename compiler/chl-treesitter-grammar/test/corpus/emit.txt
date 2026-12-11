@@ -1,0 +1,125 @@
+==================
+emit precedence and staged pipes
+==================
+void quotes() {
+    emit f().member[i];
+    emit a + b |> twice();
+    emit $ a + b |> twice();
+    x |> emit f() |>(1) emit g(2) <| 7;
+}
+---
+
+(source_file
+  (function_definition
+    (type
+      (builtin_type_sequence
+        (builtin_type)))
+    (function_declarator
+      (callable_name
+        (qualified_name
+          (identifier)))
+      (parameter_list))
+    (function_body
+      (compound_statement
+        (expression_statement
+          (expression
+            (emit_expression
+              (keyword)
+              (expression
+                (postfix_expression
+                  (primary_expression
+                    (qualified_name
+                      (identifier)))
+                  (argument_list)
+                  (identifier)
+                  (expression
+                    (primary_expression
+                      (qualified_name
+                        (identifier)))))))))
+        (expression_statement
+          (expression
+            (binary_expression
+              (expression
+                (emit_expression
+                  (keyword)
+                  (expression
+                    (primary_expression
+                      (qualified_name
+                        (identifier))))))
+              (operator)
+              (expression
+                (binary_expression
+                  (expression
+                    (primary_expression
+                      (qualified_name
+                        (identifier))))
+                  (operator)
+                  (expression
+                    (postfix_expression
+                      (primary_expression
+                        (qualified_name
+                          (identifier)))
+                      (argument_list))))))))
+        (expression_statement
+          (expression
+            (emit_expression
+              (keyword)
+              (operator)
+              (expression
+                (binary_expression
+                  (expression
+                    (primary_expression
+                      (qualified_name
+                        (identifier))))
+                  (operator)
+                  (expression
+                    (binary_expression
+                      (expression
+                        (primary_expression
+                          (qualified_name
+                            (identifier))))
+                      (operator)
+                      (expression
+                        (postfix_expression
+                          (primary_expression
+                            (qualified_name
+                              (identifier)))
+                          (argument_list))))))))))
+        (expression_statement
+          (expression
+            (binary_expression
+              (expression
+                (binary_expression
+                  (expression
+                    (binary_expression
+                      (expression
+                        (primary_expression
+                          (qualified_name
+                            (identifier))))
+                      (emit_pipe
+                        (operator)
+                        (keyword))
+                      (expression
+                        (postfix_expression
+                          (primary_expression
+                            (qualified_name
+                              (identifier)))
+                          (argument_list)))))
+                  (emit_pipe
+                    (indexed_pipe)
+                    (keyword))
+                  (expression
+                    (postfix_expression
+                      (primary_expression
+                        (qualified_name
+                          (identifier)))
+                      (argument_list
+                        (expression
+                          (primary_expression
+                            (literal
+                              (number_literal)))))))))
+              (operator)
+              (expression
+                (primary_expression
+                  (literal
+                    (number_literal)))))))))))

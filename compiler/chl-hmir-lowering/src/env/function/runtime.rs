@@ -145,6 +145,10 @@ impl RuntimeContext {
         self.scopes.controls().any(|(_, scope)| scope.deferred())
     }
 
+    pub(crate) fn in_quote(&self) -> bool {
+        self.scopes.controls().any(|(_, scope)| scope.quote().is_some())
+    }
+
     pub(crate) fn target<T>(
         &self,
         find: impl Fn(&RuntimeScope) -> Option<T>,

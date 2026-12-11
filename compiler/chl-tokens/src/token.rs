@@ -427,6 +427,7 @@ pub enum PunctuatorType {
     Period,
     QuestionMark,
     Hash,
+    Dollar,
 
     Apostrophe,
 
@@ -448,6 +449,7 @@ impl PunctuatorType {
             PunctuatorType::Period => ".",
             PunctuatorType::QuestionMark => "?",
             PunctuatorType::Hash => "#",
+            PunctuatorType::Dollar => "$",
             PunctuatorType::Apostrophe => "'",
             PunctuatorType::ThickArrow => "=>",
         }

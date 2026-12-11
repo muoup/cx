@@ -60,7 +60,17 @@ comptime expr T opt::try(expr opt<T> this) {
 }
 ```
 
-Above also introduces the 'emit' operator. In comptime contexts, the 'emit' operator converts the provided operand into a staged expression. In a runtime function, an rvalue expression passed through a method call to a comptime function expecting a staged expression will handle 'staging' the provided parameter automatically, as such the above function can be invoked like so:
+`emit` quotes its operand as a staged expression. It binds after calls, member access, and indexing, and before infix operators. Use parentheses or `emit $` to quote a larger expression.
+
+```chl
+emit values[index]            // Quote the indexed element
+emit (value + 1)              // Quote the sum
+emit $ value |> f() |> g()    // Quote the whole pipeline
+```
+
+`emit $` extends to the current expression delimiter. For example, `combine(emit $ a + b, emit c)` passes two staged arguments. A quote can be passed to a staged parameter or used inside another quote. Using `emit` directly where ordinary runtime code expects a value is an error.
+
+A pipe to a staged parameter can quote its input automatically. The example above can be invoked like so:
 
 ```chl
 std::opt<int> parse_integer(const str ref* input) { ... }
@@ -96,7 +106,7 @@ stream |> std::pull_stream::map(|auto value| => value * 2);
 The parameter type is inferred from the callback context. Bare `auto` binds a value, and `auto&` binds a reference. Use a lifted annotation when the closure should receive code and control where it is spliced. The arrow returns the result of its body, and `emit` explicitly constructs code.
 
 ```chl
-stream |> std::pull_stream::map(|^auto value| => emit value * 2);
+stream |> std::pull_stream::map(|^auto value| => emit (value * 2));
 ```
 
 ## Continuations with `then`

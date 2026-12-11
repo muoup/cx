@@ -1,6 +1,6 @@
 use chl_hmir::{
     HMIRBinaryOp, HMIRBodyContext, HMIRUnaryOp,
-    expr::HMIRExprID,
+    expr::{HMIRExprID, HMIRExprKind},
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
 use chl_intrinsics::{
@@ -13,7 +13,7 @@ use chl_tokens::TokenRange;
 use crate::{
     emit::{self, intrinsics},
     env::function::{LocalLoweringContext, memory::layout},
-    eval::{EvalResult, coerce, control, eval, expr, flow::Evaluation, types},
+    eval::{EvalResult, coerce, control, eval, expr, flow::Evaluation, staged, types},
     log::hmir_error,
     value::{self, HMIRValue},
 };
@@ -24,6 +24,10 @@ pub(crate) fn eval_operand(
     span: &TokenRange,
     expr: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
+    let operand = body.expr(expr);
+    if matches!(operand.kind(), HMIRExprKind::Quote { explicit: true, .. }) {
+        return Err(staged::direct_emit(operand.span()).into());
+    }
     let span = span.clone();
 
     eval(context, body, expr)?.map(context, move |context, value| {

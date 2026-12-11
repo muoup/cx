@@ -480,7 +480,13 @@ impl Display for HIRBinOp {
             HIRBinOp::BitXor => write!(f, "^"),
             HIRBinOp::LShift => write!(f, "<<"),
             HIRBinOp::RShift => write!(f, ">>"),
-            HIRBinOp::Pipe(index) => write!(f, "|>({index})"),
+            HIRBinOp::Pipe { index, emit } => {
+                write!(f, "|>({index})")?;
+                if *emit {
+                    f.write_str(" emit")?;
+                }
+                Ok(())
+            }
             HIRBinOp::BackwardPipe => write!(f, "<|"),
         }
     }

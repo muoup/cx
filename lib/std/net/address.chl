@@ -27,5 +27,5 @@ std::opt(endpoint) endpoint::ipv4(const str ref* text, u16 port) {
         address = (address << 8) | value;
     }
 
-    return std::opt::if_then(emit bytes[index] == 0, emit (endpoint) { address, port });
+    return std::opt::if_then(emit (bytes[index] == 0), emit (endpoint) { address, port });
 }

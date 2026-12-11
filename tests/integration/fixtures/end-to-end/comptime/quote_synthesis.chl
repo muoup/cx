@@ -7,11 +7,11 @@
 #include <stdio.h>
 
 comptime ^void use(fn f(^int) -> ^int) => emit printf("%d\n", f(emit 2));
-comptime ^int dbl(^int x) => emit x * 2;
+comptime ^int dbl(^int x) => emit (x * 2);
 
 comptime ^void synthesized() {
-    auto q = emit 1 + 2;
-    auto twice = |^int x| => emit x * 2;
+    auto q = emit (1 + 2);
+    auto twice = |^int x| => emit (x * 2);
     auto bump = |^int& x| => emit .{ x += 1; };
     auto feed = |fn sink(^int) -> ^void| => sink(emit 7);
     return emit .{
@@ -23,14 +23,14 @@ comptime ^void synthesized() {
 }
 
 comptime ^void stored() {
-    auto g = |^int x| => emit x + 10;
+    auto g = |^int x| => emit (x + 10);
     auto h = @copy(g);
     return emit .{ use(h); use(dbl); printf("%d\n", g(emit 5)); };
 }
 
 int main() {
     synthesized();
-    auto c = |^int x| => emit x * 3;
+    auto c = |^int x| => emit (x * 3);
     use(c);
     stored();
     return 0;

@@ -4,11 +4,11 @@
 #include <stdio.h>
 
 comptime ^T twice(comptime type T, ^T value) {
-    return emit value * 2;
+    return emit (value * 2);
 }
 
 comptime ^T add_ten(comptime type T, ^T value) {
-    return emit value + 10;
+    return emit (value + 10);
 }
 
 int main() {

@@ -12,7 +12,7 @@ comptime type source(type T) => fn(fn(^T) -> ^void) -> ^void;
 
 comptime source(int) upto(^int count) => |fn sink(^int) -> ^void| => emit .{
     for (int i = 0; i < count; i++) {
-        sink(emit i * 2);
+        sink(emit (i * 2));
     }
 };
 

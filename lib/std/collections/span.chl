@@ -46,7 +46,7 @@ comptime auto span::pull_stream(type T = _, ^span(T) this) -> std::pull_stream(s
     => {
         .initial = this,
         .next = |^@type(span::pull_context(T))& context|
-            => emit context.span 
+            => emit $ context.span
                 |> span::get(context.i++)
                 |> std::opt::map(std::pull_step(T ref*)::value)
                 |> std::opt::unwrap_or(emit std::pull_step::stop()),
