@@ -1,0 +1,18 @@
+comptime type Field(type T) => struct { T value; };
+
+comptime auto make(type T) -> Field(T&) => {};
+
+comptime auto use(type T) -> int {
+    auto data = make(T);
+    return 0;
+}
+
+int main() {
+    return use(int);
+}
+
+/* CHL-ERROR: error[T0017] */
+/* CHL-ERROR: note: while instantiating 'Field(int&)' */
+/* CHL-ERROR: note: while evaluating 'make(T = int)' */
+/* CHL-ERROR: note: while evaluating 'use(T = int)' */
+/* CHL-ERROR: return_type_stack.chl:11:12 */

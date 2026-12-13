@@ -72,6 +72,15 @@ impl<'global, 'hmir> HMIRSymbolEnv<'global, 'hmir> {
             .expect("Definition not found in its owning unit")
     }
 
+    pub fn relative_name(&self, def: HMIRDefID) -> QualifiedName {
+        let mut name = self.resolve_definition(def).name().clone();
+        let namespace = self.loaded_owner(def).namespace();
+        if let Some(scope) = name.namespace.clone().strip_prefix(namespace) {
+            name.namespace = scope;
+        }
+        name
+    }
+
     fn loaded_owner(&self, def_id: HMIRDefID) -> &HMIRUnit {
         if def_id.brand() == self.local_unit.id() {
             return self.local_unit;

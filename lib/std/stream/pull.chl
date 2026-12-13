@@ -2,7 +2,7 @@ import std::optional as std;
 
 public:
 
-comptime !type pull_stream(type S, type T)
+comptime !type pull_stream(?type S, ?type T)
     = @strong struct : @comptime {
         ^S initial;
         fn next(^S&) -> ^pull_step(T);
@@ -11,7 +11,7 @@ comptime !type pull_stream(type S, type T)
         std::opt(fn(^S) -> ^void) state_epilogue;
     };
 
-comptime type pull_step(type T) => enum union : @copy_traits(T) {
+comptime ?type pull_step(?type T) => enum union : @copy_traits(T) {
     stop,
     skip,
     value   :: T
@@ -51,64 +51,49 @@ comptime auto pull_stream::range(comptime type I = _, ^I start, ^I stop, ^I step
         .state_epilogue = _::none()
     };
 
-comptime auto pull_stream::context_map(
-    type U = _, pull_stream(_: S, _: T) base, fn mapping(^S&, ^T) -> ^U
+comptime auto pull_stream::map(
+    type U = _, pull_stream(_: S, _: T) base, fn mapping(^T) -> ^U
 ) -> pull_stream(S, U)
     => pull_stream::map_next(
         base, 
         |^S& state, ^pull_step(T) step| => base.next(state)
-            |>(1) pull_step::map_value(state, mapping)
+            |>(1) pull_step::map_value(state, |^S& state, ^T value| => !emit mapping(value))
     );
 
-comptime auto pull_stream::map(
-    type U = _, pull_stream(_: S, _: T) base, fn mapping(^T) -> ^U
-) -> pull_stream(S, U)
-    => pull_stream::context_map(base, |^S& state, ^T next| => mapping(next));
-
-comptime auto pull_stream::context_filter(
-    pull_stream(_: S, _: T) base, fn condition(^S&, ^T&) -> ^bool
+comptime auto pull_stream::filter(
+    pull_stream(_: S, _: T) base, fn condition(^T&) -> ^bool
 ) -> pull_stream(S, T) => pull_stream::map_next(
     base,
     |^S& state, ^T next| => !emit .{
         T _next = next;
         
-        if (condition(state, _next)) yield _::val(move _next);
+        if (condition(_next)) yield _::val(move _next);
         yield pull_stream::yield_value(state, !emit move _next);
-    }
-);
-
-comptime auto pull_stream::filter(
-    pull_stream(_: S, _: T) base, fn condition(^T&) -> ^bool
-) -> pull_stream(S, T) 
-    => pull_stream::context_filter(base, |^S& state, ^T value| => condition(value));
-
-comptime auto pull_stream::context_filter_map(
-    comptime type U = _, pull_stream(_: S, _: T) base, fn mapping(^S&, ^T) -> std::opt(^U)
-) -> pull_stream(S, U) => pull_stream::map_next(
-    base,
-    |^S& state, ^T next| => !emit .{
-        T _next = next;
-
-        yield match (mapping(state, _next)) {
-            some(auto value) => _::value(move value),
-            none()           => _::skip(),
-        };
     }
 );
 
 comptime auto pull_stream::filter_map(
     comptime type U = _, pull_stream(_: S, _: T) base, fn mapping(^T) -> std::opt(^U)
 ) -> pull_stream(S, U) 
-    => pull_stream::context_filter_map(base, |^S& state, ^T value| => mapping(value));
+    => pull_stream::map_next(
+        base,
+        |^S& state, ^T next| => !emit .{
+            T _next = next;
+    
+            yield match (mapping(_next)) {
+                some(auto value) => _::value(move value),
+                none()           => _::skip(),
+            };
+        }
+    );
 
-comptime auto pull_stream::context_for_each(pull_stream(_: S, _: T) base, fn callback(^S&, ^T) -> ^void)
-    -> ^void
+comptime auto pull_stream::for_each(pull_stream(_: S, _: T) base, fn callback(^T) -> ^void) -> ^void 
     => !emit .{
         S state = base.initial;
 
         while (true) {
             match (base.next(!emit state)) {
-                value(auto value) => callback(!emit state, !emit move value),
+                value(auto value) => callback(!emit move value),
                 skip()            => .{ continue; },
                 stop()            => .{ break; },
             }
@@ -123,9 +108,6 @@ comptime ^void pull_stream::finish(pull_stream(_: S, _) base, ^S state)
         none() => emit (),
     };
 
-comptime auto pull_stream::for_each(pull_stream(_: S, _: T) base, fn callback(^T) -> ^void) -> ^void 
-    => pull_stream::context_for_each(base, |^S& state, ^T value| => callback(value));
-    
 private:
 
 comptime auto pull_stream::map_next(

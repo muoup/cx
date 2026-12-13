@@ -43,7 +43,7 @@ comptime std::stream::push(T) span::stream(type T = _, ^span(T) this)
     };
 
 comptime auto span::pull_stream(type T = _, ^span(T) this) 
-    -> std::pull_stream(span::pull_context(T), T ref*)
+    -> std::pull_stream(span::pull_context(T), T&)
     => {
         .initial = !emit $ {
             .span = this,
@@ -51,7 +51,7 @@ comptime auto span::pull_stream(type T = _, ^span(T) this)
         } as span::pull_context(T),
         .next = |^@type(span::pull_context(T))& context|
             => !emit $ context.span
-                |> !emit span::get(context.i++)
+                |> !emit span::at(context.i++)
                 |> std::opt::map(std::pull_step(T ref*)::value)
                 |> !emit std::opt::unwrap_or(.T = std::pull_step(T ref*), emit std::pull_step(T ref*)::stop()),
 

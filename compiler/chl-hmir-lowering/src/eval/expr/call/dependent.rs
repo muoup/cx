@@ -12,7 +12,6 @@ use chl_hmir::{
 use chl_log::{
     CHLResult,
     catalogue::{analysis, mir, typecheck},
-    error::CHLError,
 };
 use chl_mir::MIRFunctionID;
 use chl_tokens::TokenRange;
@@ -26,8 +25,13 @@ use crate::{
         resolver::demand,
     },
     eval::{
-        EvalResult, coerce, comptime, control,
-        call::{contract, curry, default as default_argument, finish as finish_call, lifted},
+        EvalResult,
+        call::{
+            contract, curry, default as default_argument,
+            diagnostic::{DiagnosticApplication, require_constexpr_error},
+            finish as finish_call, lifted,
+        },
+        coerce, comptime, control,
         deduce::{self, Deduction, Pending},
         eval, eval_expected, eval_type,
         flow::{self, ComptimeStop, EvalExit, Evaluation, StopReason},
@@ -35,7 +39,9 @@ use crate::{
     },
     log::hmir_error,
     lower,
-    value::{self, HMIRApplication, HMIRValue, HMIRValueKind, ValueOrigin, immediate::HMIRImmValue},
+    value::{
+        self, HMIRApplication, HMIRValue, HMIRValueKind, ValueOrigin, immediate::HMIRImmValue,
+    },
 };
 
 // The comptime state of a function as it is called. The arguments of its comptime parameters are bound in it as
@@ -76,8 +82,10 @@ impl<'a> Frame<'a> {
         index: usize,
         actual: HMIRTypeID,
     ) -> HMIRTypeID {
-        if self.function.prototype().is_constexpr() && !self.function.signature().is_comptime_param(index)
-            && let HMIRTypeKind::Staged(inner, independent) = caller.env().resolve_kind(caller.env().referent(actual))
+        if self.function.prototype().is_constexpr()
+            && !self.function.signature().is_comptime_param(index)
+            && let HMIRTypeKind::Staged(inner, independent) =
+                caller.env().resolve_kind(caller.env().referent(actual))
         {
             self.lift = Some(self.lift.unwrap_or(true) && *independent);
             return *inner;
@@ -118,8 +126,9 @@ impl<'a> Frame<'a> {
             Ok(ty)
         })?;
         let ty = match self.lift {
-            Some(independent) if function.signature().params()[index].comptime() =>
-                lifted::callback(caller, ty, independent, span)?,
+            Some(independent) if function.signature().params()[index].comptime() => {
+                lifted::callback(caller, ty, independent, span)?
+            }
             _ => ty,
         };
         self.types[index] = Some(ty);
@@ -148,7 +157,10 @@ impl<'a> Frame<'a> {
         let declared = *self.function.signature().params()[index].ty();
         let ty = if self.function.body().is_polymorphic_type(declared) {
             let ty = caller.env().referent(value.ty());
-            if matches!(caller.env().resolve_kind(ty), HMIRTypeKind::Type | HMIRTypeKind::ContextualType) {
+            if matches!(
+                caller.env().resolve_kind(ty),
+                HMIRTypeKind::Type | HMIRTypeKind::ContextualType
+            ) {
                 self.types[index] = Some(ty);
             }
             self.parameter(caller, index, span)?
@@ -162,7 +174,9 @@ impl<'a> Frame<'a> {
             demand::prepare(caller.env_mut(), ty)?;
         }
         let frozen = self.function.signature().params()[index].comptime();
-        if self.input(caller, index, value.ty()) != value.ty() && let Some(independent) = self.lift {
+        if self.input(caller, index, value.ty()) != value.ty()
+            && let Some(independent) = self.lift
+        {
             let code = staged::code_type(caller.env_mut(), ty, independent, span)?;
             return coerce::implicit::standard(caller, value, code, span);
         }
@@ -217,16 +231,24 @@ impl<'a> Frame<'a> {
         span: &TokenRange,
     ) -> CHLResult<()> {
         let function = self.function;
-        let slots = function.signature().params().iter().enumerate()
+        let slots = function
+            .signature()
+            .params()
+            .iter()
+            .enumerate()
             .filter(|(_, param)| function.body().is_polymorphic_type(*param.ty()))
             .map(|(index, _)| index);
-        let Some(universe) = slots.clone().filter_map(|i| self.types[i])
+        let Some(universe) = slots
+            .clone()
+            .filter_map(|i| self.types[i])
             .find(|&ty| types::contextual(caller.env(), ty))
         else {
             return Ok(());
         };
         for index in slots {
-            if self.types[index] != Some(universe) && let Some(value) = values[index].take() {
+            if self.types[index] != Some(universe)
+                && let Some(value) = values[index].take()
+            {
                 let value = coerce::implicit::standard(caller, value, universe, span)?;
                 values[index] = Some(self.argument(caller, index, value, span)?);
             }
@@ -247,13 +269,21 @@ impl<'a> Frame<'a> {
             let ty = self.parameter(caller, index, span)?;
             params.push(HMIRFnParam::new(param.comptime(), ty));
         }
-        let contextual = declared.params().iter().zip(&params).any(|(param, actual)| {
-            function.body().is_polymorphic_type(*param.ty())
-                && types::contextual(caller.env(), *actual.ty())
-        });
+        let contextual = declared
+            .params()
+            .iter()
+            .zip(&params)
+            .any(|(param, actual)| {
+                function.body().is_polymorphic_type(*param.ty())
+                    && types::contextual(caller.env(), *actual.ty())
+            });
         let return_type = self.enter(caller, span, |child| {
             if function.body().is_polymorphic_type(*declared.return_type()) {
-                let kind = if contextual { HMIRTypeKind::ContextualType } else { HMIRTypeKind::Type };
+                let kind = if contextual {
+                    HMIRTypeKind::ContextualType
+                } else {
+                    HMIRTypeKind::Type
+                };
                 return Ok(types::realize(child.env_mut(), kind, span));
             }
             flow::top(
@@ -263,9 +293,19 @@ impl<'a> Frame<'a> {
         })?;
         if self.runtime && staged::is_code(caller, return_type) {
             let operation = "a staged-expression result".into();
-            return Err(hmir_error(span, &mir::COMPTIME_INVALID_OPERATION, operation));
+            return Err(hmir_error(
+                span,
+                &mir::COMPTIME_INVALID_OPERATION,
+                operation,
+            ));
         }
-        types::check_signature(caller.env(), function.body(), declared, &params, return_type)?;
+        types::check_signature(
+            caller.env(),
+            function.body(),
+            declared,
+            &params,
+            return_type,
+        )?;
         self.return_type = Some(return_type);
         Ok(HMIRFnSignature::new(
             declared.stage(),
@@ -352,7 +392,15 @@ pub(crate) fn specialize_callback(
     else {
         return Ok(None);
     };
-    let signature = frame.signature(context, span)?;
+    let application = DiagnosticApplication {
+        def,
+        function: &function,
+        span,
+        runtime: true,
+    };
+    let signature = frame
+        .signature(context, span)
+        .map_err(|error| error.with_frame(application.frame(context.env(), &args)))?;
     let signature = types::residual(&signature, |index| args[index].is_some());
     let application = HMIRApplication {
         callee: Box::new(callee),
@@ -383,9 +431,18 @@ pub(crate) fn call(
     }
     let spliced = is_spliced(context, function);
     let runtime = context.is_runtime() && !spliced;
+    let application = DiagnosticApplication {
+        def,
+        function,
+        span,
+        runtime,
+    };
     let mut frame = Frame::new(function, def, ComptimeContext::of(def), runtime);
     if function.prototype().is_constexpr() {
-        frame.lift = args.iter().zip(params).filter(|(_, param)| !param.comptime())
+        frame.lift = args
+            .iter()
+            .zip(params)
+            .filter(|(_, param)| !param.comptime())
             .filter_map(|(arg, _)| lifted::quotation(body, (*arg)?))
             .reduce(|a, b| a && b);
     }
@@ -418,7 +475,16 @@ pub(crate) fn call(
         let has_applied = applied.get(index).is_some_and(Option::is_some);
         let omitted = default(index).filter(|_| arg.is_none() && !has_applied);
         if deduce::blocking(&deduction, &deferred, index, omitted).is_some() {
-            deduce::infer(&mut deduction, context, &mut frame, body, args, &mut values, index, span)?;
+            deduce::infer(
+                &mut deduction,
+                context,
+                &mut frame,
+                body,
+                args,
+                &mut values,
+                index,
+                span,
+            )?;
             if let Some(hole) = deduce::blocking(&deduction, &deferred, index, omitted) {
                 if !defer_to_expected {
                     return Err(deduce::undeduced(&deduction, context, hole, span).into());
@@ -438,16 +504,13 @@ pub(crate) fn call(
         }
         let arg_span = arg.map_or(span, |arg| body.expr(arg).span());
         let ty = frame.parameter(context, index, arg_span).map_err(|error| {
-            if error.code() == typecheck::CONTEXTUAL_CODE.code {
-                let declaration = function.body().expr(*params[index].ty()).span();
-                error.with_span(arg_span).with_note("contextual code required here", Some(declaration))
-            } else {
-                error
-            }
+            application.parameter(context.env(), index, arg_span, &values, error)
         })?;
         let given = match arg {
             Some(arg) => body.expr(arg),
-            None => prototype.defaults().expr(omitted.expect("a default is given")),
+            None => prototype
+                .defaults()
+                .expr(omitted.expect("a default is given")),
         };
         if omitted.is_some() && !matches!(given.kind(), HMIRExprKind::Hole(_)) {
             defaults.push(index);
@@ -471,31 +534,7 @@ pub(crate) fn call(
             }),
             None => default_argument(context, def, function, index, ty, &values[..index]),
         }
-        .map_err(|exit| match exit {
-            EvalExit::Diagnostic(error) if error.code() == typecheck::INVALID_CONVERSION.code => {
-                let parameter = function.body().local(function.params()[index]);
-                let name = parameter.name().map_or("<anonymous>", |name| name.as_str());
-                EvalExit::Diagnostic(error.with_note(
-                    format!("parameter '{name}' declared here"),
-                    Some(parameter.span()),
-                ))
-            }
-            EvalExit::Diagnostic(error)
-                if frozen_arg
-                    && !context.detached_from_comptime()
-                    && error.code() == mir::COMPTIME_UNAVAILABLE.code =>
-            {
-                EvalExit::Diagnostic(comptime_argument_error(
-                    context,
-                    def,
-                    function,
-                    index,
-                    callee_span,
-                    error,
-                ))
-            }
-            exit => exit,
-        })?;
+        .map_err(|exit| application.argument(context, index, callee_span, frozen_arg, exit))?;
         let value = match evaluation {
             Evaluation::Incomplete(pending)
                 if matches!(
@@ -567,24 +606,6 @@ pub(crate) fn call(
     )
 }
 
-fn comptime_argument_error(
-    context: &LocalLoweringContext,
-    def: HMIRDefID,
-    function: &HMIRFunction,
-    index: usize,
-    callee_span: &TokenRange,
-    cause: CHLError,
-) -> CHLError {
-    let parameter = function.body().local(function.params()[index]);
-    let callee = symbol::name(context.env(), def);
-    let subject = match parameter.name() {
-        Some(name) => format!("parameter '{name}' of '{callee}'"),
-        None => format!("parameter {} of '{callee}'", index + 1),
-    };
-    let requirement = (subject, "a comptime value".into(), None);
-    hmir_error(callee_span, &mir::ENTITY_REQUIREMENT, requirement).with_cause(cause)
-}
-
 // Applies the function 'def' to the values given for its parameters; one without a value is left open
 pub(crate) fn apply(
     context: &mut LocalLoweringContext,
@@ -615,33 +636,77 @@ fn finish(
     let declared = function.signature();
     let open = declared.params().iter().zip(&values);
     let staged = declared.stage() == HMIRFunctionStage::Comptime;
-    if open.clone().any(|(param, value)| value.is_none() && (staged || param.comptime())) {
+    if open
+        .clone()
+        .any(|(param, value)| value.is_none() && (staged || param.comptime()))
+    {
         let signature = symbol::signature(context.env_mut(), def)?;
-        return Ok(Evaluation::Ready(curried(context, def, &signature, values, span)?));
+        return Ok(Evaluation::Ready(curried(
+            context, def, &signature, values, span,
+        )?));
     }
 
-    let spliced = is_spliced(context, function);
     if function.def().is_none() {
         return Err(match frame.runtime {
             true => {
                 let feature = "specializing a function without a definition".into();
                 hmir_error(span, &typecheck::UNSUPPORTED_FEATURE, feature)
             }
-            false => hmir_error(span, &mir::COMPTIME_NO_BODY, symbol::name(context.env(), def)),
+            false => hmir_error(
+                span,
+                &mir::COMPTIME_NO_BODY,
+                symbol::name(context.env(), def),
+            ),
         }
         .into());
     }
-    frame.concretize(context, &mut values, span)?;
-    let signature = frame.signature(context, span)?;
-    let Some(args) = values.iter().cloned().collect::<Option<Vec<_>>>() else {
-        return Ok(Evaluation::Ready(curried(context, def, &signature, values, span)?));
+    let application = DiagnosticApplication {
+        def,
+        function,
+        span,
+        runtime: frame.runtime,
     };
+    let signature = frame
+        .concretize(context, &mut values, span)
+        .and_then(|()| frame.signature(context, span))
+        .map_err(|error| error.with_frame(application.frame(context.env(), &values)))?;
+    let Some(args) = values.iter().cloned().collect::<Option<Vec<_>>>() else {
+        return Ok(Evaluation::Ready(curried(
+            context, def, &signature, values, span,
+        )?));
+    };
+    application.evaluate(context, &values, |context| {
+        complete(context, frame, signature, args, defaults, span)
+    })
+}
+
+fn complete(
+    context: &mut LocalLoweringContext,
+    mut frame: Frame,
+    signature: HMIRFnSignature<HMIRTypeID>,
+    args: Vec<HMIRValue>,
+    defaults: &[usize],
+    span: &TokenRange,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    let (function, def) = (frame.function, frame.def);
+    let declared = function.signature();
+    let staged = declared.stage() == HMIRFunctionStage::Comptime;
+    let spliced = is_spliced(context, function);
     if let Some(independent) = frame.lift {
-        return lifted::apply(context, def, args, *signature.return_type(), independent, span);
+        return lifted::apply(
+            context,
+            def,
+            args,
+            *signature.return_type(),
+            independent,
+            span,
+        );
     }
     if frame.runtime {
         let bound = declared.params().iter().zip(&args);
-        let bindings = bound.clone().map(|(param, value)| param.comptime().then(|| value.clone()));
+        let bindings = bound
+            .clone()
+            .map(|(param, value)| param.comptime().then(|| value.clone()));
         let callee = curried(context, def, &signature, bindings.collect(), span)?;
         let runtime = bound.filter(|(param, _)| !param.comptime());
         let runtime = runtime.map(|(_, value)| value.clone()).collect::<Vec<_>>();
@@ -660,18 +725,9 @@ fn finish(
             HMIRTypeKind::Type | HMIRTypeKind::ContextualType
         );
     let mut run = |context: &mut LocalLoweringContext, defining| {
-        frame
-            .enter(context, span, |child| {
-                execute(child, function, &signature, &args, def, defining, span)
-            })
-            .map_err(|error| {
-                if error.code() == mir::COMPTIME_INVALID_ACCESS.code && span.source_bounds().is_some() {
-                    let callee = symbol::name(context.env(), def);
-                    error.with_note(format!("while evaluating '{callee}' at compile time"), Some(span))
-                } else {
-                    error
-                }
-            })
+        frame.enter(context, span, |child| {
+            execute(child, function, &signature, &args, def, defining, span)
+        })
     };
     if generator {
         let transparent = function.structural_body().is_some();
@@ -692,8 +748,7 @@ fn finish(
         || matches!(
             value.kind(),
             HMIRValueKind::Immediate(HMIRImmValue::Unit | HMIRImmValue::Type(_))
-        )
-    {
+        ) {
         value
     } else {
         let origin = ValueOrigin::Call {
@@ -707,16 +762,6 @@ fn finish(
         true => staged::splice(context, value, span),
         false => Ok(Evaluation::Ready(value)),
     }
-}
-
-pub(super) fn require_constexpr_error(
-    context: &LocalLoweringContext,
-    def: HMIRDefID,
-    span: &TokenRange,
-) -> CHLError {
-    let subject = format!("runtime function '{}'", symbol::name(context.env(), def));
-    hmir_error(span, &mir::COMPTIME_UNAVAILABLE, subject)
-        .with_note("declare the function 'constexpr' to allow comptime calls", None)
 }
 
 // The function 'def' curried with 'values'. With an argument for each of its comptime parameters, it is the
@@ -754,14 +799,29 @@ pub(crate) fn template(
         let name = types::name(context.env(), function);
         return Err(hmir_error(span, &typecheck::COMPTIME_ONLY_TYPE, name));
     }
-    let comptime_bindings = comptime_bindings
+    let bindings = comptime_bindings
         .iter()
         .flatten()
         .cloned()
         .map(|value| comptime::independent(context, value, "a runtime specialization", span))
         .collect::<CHLResult<_>>()?;
-    let generation = Generation::Template { def, comptime_bindings };
-    lower::declare(context.env_mut(), generation, &signature, span)
+    let generation = Generation::Template {
+        def,
+        comptime_bindings: bindings,
+    };
+    if let Some(function) = context.env().generation().function(&generation) {
+        return Ok(function);
+    }
+    let function = symbol::function(context.env_mut(), def)?;
+    let application = DiagnosticApplication {
+        def,
+        function: &function,
+        span,
+        runtime: true,
+    };
+    application.trace(context, comptime_bindings, |context| {
+        lower::declare(context.env_mut(), generation, &signature, span)
+    })
 }
 
 // The signature that 'function' has for the arguments of its comptime parameters
@@ -799,7 +859,9 @@ fn execute(
     }
     contract::check(context, signature.contract(), args, None, def, span)?;
     let (value, return_span) = match body(context, function) {
-        Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Return { value, span }))) => (value, span),
+        Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Return { value, span }))) => {
+            (value, span)
+        }
         Err(EvalExit::Stop(StopReason::Comptime(_))) => {
             return Err(hmir_error(span, &mir::COMPTIME_CONTROL_ESCAPE, ()));
         }
@@ -812,7 +874,11 @@ fn execute(
             unreachable!("a function body returns or diagnoses fallthrough")
         }
     };
-    let return_span = if return_span.source_bounds().is_some() { &return_span } else { span };
+    let return_span = if return_span.source_bounds().is_some() {
+        &return_span
+    } else {
+        span
+    };
     let value = comptime::converge(context, value, return_span)?.with_escape(false);
     let env = context.env();
     if let Some(slot) = context.comptime().unconsumed(|ty| env.is_nodrop(ty)) {
@@ -829,14 +895,7 @@ fn execute(
         );
         return Err(hmir_error(span, &analysis::VALUE_NOT_CONSUMED, args));
     }
-    contract::check(
-        context,
-        signature.contract(),
-        args,
-        Some(&value),
-        def,
-        span,
-    )?;
+    contract::check(context, signature.contract(), args, Some(&value), def, span)?;
     Ok(value)
 }
 
@@ -866,7 +925,9 @@ pub(crate) fn body(
             }
             HMIRTypeKind::Int(_) if name.as_str() == "main" => {}
             _ => {
-                return Err(hmir_error(root.span(), &mir::FUNCTION_RETURN, name.to_string()).into());
+                return Err(
+                    hmir_error(root.span(), &mir::FUNCTION_RETURN, name.to_string()).into(),
+                );
             }
         }
     }

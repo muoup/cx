@@ -31,22 +31,23 @@ pub fn lower_unit<'hmir>(
 
     while let Some(generation) = env.generation_mut().next() {
         let function = env.generation().function(&generation);
-        match (generation, function) {
-            (Generation::Definition(def), _) => generate(def, env, None)?,
+        let result = match (generation, function) {
+            (Generation::Definition(def), _) => generate(def, env, None),
             (Generation::Template { def, comptime_bindings }, Some(function)) => {
                 let comptime_bindings = comptime_bindings.into_iter().map(Into::into).collect::<Vec<_>>();
-                generate(def, env, Some((function, &comptime_bindings)))?
+                generate(def, env, Some((function, &comptime_bindings)))
             }
             (Generation::Constructor { ty, variant }, Some(function)) => {
-                let lowered = constructor::lower(env, ty, variant, function)?;
-                env.module_mut().define_function(function, lowered);
+                constructor::lower(env, ty, variant, function)
+                    .map(|lowered| env.module_mut().define_function(function, lowered))
             }
             (Generation::Reify { ty, body }, Some(function)) => {
-                let lowered = reify::lower(env, ty, body, function)?;
-                env.module_mut().define_function(function, lowered);
+                reify::lower(env, ty, body, function)
+                    .map(|lowered| env.module_mut().define_function(function, lowered))
             }
             (generation, None) => unreachable!("{generation:?} was requested undeclared"),
-        }
+        };
+        result.map_err(|error| env.generation().trace.annotate(error))?;
     }
 
     Ok(())

@@ -1,5 +1,6 @@
 pub(crate) mod contract;
 pub(crate) mod dependent;
+mod diagnostic;
 pub(crate) mod lifted;
 
 use chl_hmir::{
@@ -604,7 +605,7 @@ fn require_constexpr_callee(
         {
             return Ok(());
         }
-        return Err(dependent::require_constexpr_error(context, def, span));
+        return Err(diagnostic::require_constexpr_error(context, def, span));
     }
     Err(hmir_error(span, &mir::COMPTIME_UNAVAILABLE, "this function".into())
         .with_note("closures must be 'constexpr'; use 'emit' for runtime-only code", None))
