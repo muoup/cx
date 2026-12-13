@@ -2,16 +2,16 @@ import std::optional as std;
 
 public:
 
-comptime !type pull_stream(?type S, ?type T)
+comptime +type pull_stream(type S, type T)
     = @strong struct : @comptime {
         ^S initial;
-        fn next(^S&) -> ^pull_step(T);
+        fn next(+^S&) -> +^pull_step(T);
         
-        std::opt(fn(^S&, ^T) -> ^void) elem_epilogue;
-        std::opt(fn(^S) -> ^void) state_epilogue;
+        std::opt(fn(+^S&, +^T) -> +^void) elem_epilogue;
+        std::opt(fn(+^S) -> +^void) state_epilogue;
     };
 
-comptime ?type pull_step(?type T) => enum union : @copy_traits(T) {
+comptime type pull_step(type T) => enum union : @copy_traits(T) {
     stop,
     skip,
     value   :: T
@@ -27,7 +27,7 @@ comptime type range_state(type I) where pre: (@type.is_int(I))
 comptime auto pull_stream::range(comptime type I = _, ^I start, ^I stop, ^I step) 
     -> pull_stream(range_state(I), I) 
     => {
-        .initial = !emit .{
+        .initial = emit .{
             range_state(I) state = {
                 .value = start,
                 .stop = stop,
@@ -37,7 +37,7 @@ comptime auto pull_stream::range(comptime type I = _, ^I start, ^I stop, ^I step
             @internal.assert(state.value < state.stop);
             yield move state;
         },
-        .next = |^range_state(I)& state| => !emit .{
+        .next = |^range_state(I)& state| => emit .{
             range_state(I) ref* _state = &state;
 
             I snapshot = _state->value;
@@ -52,32 +52,32 @@ comptime auto pull_stream::range(comptime type I = _, ^I start, ^I stop, ^I step
     };
 
 comptime auto pull_stream::map(
-    type U = _, pull_stream(_: S, _: T) base, fn mapping(^T) -> ^U
+    type U = _, pull_stream(_: S, _: T) base, fn mapping(+^T) -> +^U
 ) -> pull_stream(S, U)
     => pull_stream::map_next(
         base, 
         |^S& state, ^pull_step(T) step| => base.next(state)
-            |>(1) pull_step::map_value(state, |^S& state, ^T value| => !emit mapping(value))
+            |>(1) pull_step::map_value(state, |^S& state, ^T value| => emit mapping(value))
     );
 
 comptime auto pull_stream::filter(
-    pull_stream(_: S, _: T) base, fn condition(^T&) -> ^bool
+    pull_stream(_: S, _: T) base, fn condition(+^T&) -> +^bool
 ) -> pull_stream(S, T) => pull_stream::map_next(
     base,
-    |^S& state, ^T next| => !emit .{
+    |^S& state, ^T next| => emit .{
         T _next = next;
         
         if (condition(_next)) yield _::val(move _next);
-        yield pull_stream::yield_value(state, !emit move _next);
+        yield pull_stream::yield_value(state, emit move _next);
     }
 );
 
 comptime auto pull_stream::filter_map(
-    comptime type U = _, pull_stream(_: S, _: T) base, fn mapping(^T) -> std::opt(^U)
+    comptime type U = _, pull_stream(_: S, _: T) base, fn mapping(+^T) -> std::opt(+^U)
 ) -> pull_stream(S, U) 
     => pull_stream::map_next(
         base,
-        |^S& state, ^T next| => !emit .{
+        |^S& state, ^T next| => emit .{
             T _next = next;
     
             yield match (mapping(_next)) {
@@ -87,22 +87,22 @@ comptime auto pull_stream::filter_map(
         }
     );
 
-comptime auto pull_stream::for_each(pull_stream(_: S, _: T) base, fn callback(^T) -> ^void) -> ^void 
-    => !emit .{
+comptime auto pull_stream::for_each(pull_stream(_: S, _: T) base, fn callback(+^T) -> +^void) -> +^void
+    => emit .{
         S state = base.initial;
 
         while (true) {
-            match (base.next(!emit state)) {
-                value(auto value) => callback(!emit move value),
+            match (base.next(emit state)) {
+                value(auto value) => callback(emit move value),
                 skip()            => .{ continue; },
                 stop()            => .{ break; },
             }
         }
 
-        pull_stream::finish(base, !emit move state);
+        pull_stream::finish(base, emit move state);
     };
 
-comptime ^void pull_stream::finish(pull_stream(_: S, _) base, ^S state)
+comptime +^void pull_stream::finish(pull_stream(_: S, _) base, ^S state)
     => match (base.state_epilogue) {
         some(auto epilogue) => epilogue(state),
         none() => emit (),
@@ -113,7 +113,7 @@ private:
 comptime auto pull_stream::map_next(
     comptime type U = _, 
     pull_stream(_: S, _: T) base, 
-    fn mapping(^S& state, ^pull_step(T)) -> ^pull_step(U)
+    fn mapping(+^S& state, +^pull_step(T)) -> +^pull_step(U)
 ) -> pull_stream(S, U) => {
     .initial = base.initial,
     .next = |^S& state| => base.next(state) |>(1) mapping(state),
@@ -124,7 +124,7 @@ comptime auto pull_stream::map_next(
     
 comptime auto pull_stream::yield_value(
     comptime type S = _, comptime type T = _, ^S& state, ^T value
-) -> ^pull_step(T) => !emit .{
+) -> ^pull_step(T) => emit .{
     match (state.elem_epilogue) {
         some(auto& epilogue) => epilogue(state, value),
         none() => ()
@@ -133,9 +133,9 @@ comptime auto pull_stream::yield_value(
 
 comptime auto pull_step::map_value(
     comptime type U = _, comptime type S = _, 
-    ^S& state, ^pull_step(_: T) step, fn mapping(^S&, ^T) -> ^U
+    ^S& state, ^pull_step(_: T) step, fn mapping(+^S&, +^T) -> +^U
 ) -> ^pull_step(U)
-    => !emit match (step) {
+    => emit match (step) {
         value(auto value) => move value
             |>(1) mapping(state)
             |> _::value(),

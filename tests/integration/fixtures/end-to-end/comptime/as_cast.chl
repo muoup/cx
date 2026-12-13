@@ -3,7 +3,7 @@
 typedef @strong int Strong;
 typedef @strong int& StrongRef;
 
-struct Shape : @comptime { type T; };
+struct Shape : @comptime { -type T; };
 comptime Shape shape = { int };
 
 comptime type select(bool wide) => wide ? long : int;

@@ -1,3 +1,4 @@
+use chl_hir::ast::types::Qualifier;
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRDefKind, HMIRFunction,
     body::{HMIRHole, HMIRLocal},
@@ -191,7 +192,7 @@ fn collect_calls(
             }
         }
         HMIRExprKind::Type(ty) => {
-            let _: Result<_, ()> = ty.kind().map(
+            let _: Result<_, ()> = ty.kind().map::<_, _, _, Qualifier, _>(
                 calls,
                 |calls, &inner| {
                     collect_calls(body, inner, true, calls);

@@ -2,8 +2,7 @@ use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRDefKind, HMIRFunction,
     expr::{HMIRExprID, HMIRExprKind, op::HMIRMemberStep},
     ty::{
-        HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
-        aggregate::HMIRFieldDef,
+        HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRFieldDef,
         context::HMIRTypeContext,
     },
 };
@@ -562,8 +561,7 @@ fn resolve_form(
                 HMIRExprTypeKind::PointerTo { .. } | HMIRExprTypeKind::ReferenceTo { .. } => Ok(Some(
                     MIRTypeLayout::new(arch.pointer_size(), arch.pointer_alignment()),
                 )),
-                HMIRExprTypeKind::Type
-                | HMIRExprTypeKind::ContextualType | HMIRExprTypeKind::PolymorphicType
+                HMIRExprTypeKind::Type(_)
                 | HMIRExprTypeKind::Staged(..)
                 | HMIRExprTypeKind::Dependent
                 | HMIRExprTypeKind::Function { .. } => Ok(Some(MIRTypeLayout::new(1, 1))),

@@ -1,10 +1,10 @@
+use chl_hir::ast::types::Qualifier;
 pub(crate) mod call;
 pub(crate) mod control;
 pub(crate) mod intrinsic;
 pub(crate) mod literal;
 pub(crate) mod op;
 pub(crate) mod pattern;
-
 
 use chl_hir::ast::expression::{
     HIRBinOp, HIRBlockKind, HIRClosureParam, HIRExprKind, HIRExpression, HIRInitIndex,
@@ -55,7 +55,7 @@ pub(crate) fn lower_expr<'a>(
                 HMIRExprKind::Quote {
                     params: Vec::new(),
                     body,
-                    independent: None,
+                    qualifier: None,
                 },
                 span,
             )
@@ -194,9 +194,12 @@ pub(crate) fn lower_expr<'a>(
         HIRExprKind::Closure { params, body } => {
             lower_quote(context, params, None, span, |this| lower_expr(this, body))?
         }
-        HIRExprKind::Emit { expr: inner, independent } => {
-            lower_quote(context, &[], Some(*independent), span, |this| lower_expr(this, inner))?
-        }
+        HIRExprKind::Emit {
+            expr: inner,
+            qualifier,
+        } => lower_quote(context, &[], Some(*qualifier), span, |this| {
+            lower_expr(this, inner)
+        })?,
         HIRExprKind::Comptime { expr: inner } => {
             let inner = context.with_stage(true, |context| lower_expr(context, inner))?;
             context.push(HMIRExprKind::Comptime(inner), span)
@@ -404,7 +407,7 @@ fn lower_unpack<'a>(
 pub(crate) fn lower_quote<'a>(
     context: &mut BodyLowering<'a>,
     params: &'a [HIRClosureParam],
-    independent: Option<bool>,
+    qualifier: Option<Qualifier>,
     span: &TokenRange,
     lower_body: impl FnOnce(&mut BodyLowering<'a>) -> CHLResult<HMIRExprID>,
 ) -> CHLResult<HMIRExprID> {
@@ -422,7 +425,14 @@ pub(crate) fn lower_quote<'a>(
                 .collect();
             let body = lower_body(this)?;
 
-            Ok(this.push(HMIRExprKind::Quote { params, body, independent }, span))
+            Ok(this.push(
+                HMIRExprKind::Quote {
+                    params,
+                    body,
+                    qualifier,
+                },
+                span,
+            ))
         })
     })
 }

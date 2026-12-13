@@ -1,0 +1,36 @@
+/* CHL-STDOUT: 86 42 20 0 */
+
+#include <stdio.h>
+
+comptime ^int add(^int a, ^int b) => emit (a + b);
+comptime ^int id(^int x) => x;
+comptime ^int ignore(^int x) => emit 20;
+comptime -^int constant(+^int x) => emit 42;
+comptime ^int zero() => emit 0;
+comptime ^int callback(fn f(^int) -> ^int) => f(emit 2);
+
+comptime -type Pure(-type T) => T;
+comptime type Number = int;
+comptime type Plain = Pure(Number);
+comptime type Pair(type A, type B) = struct { A a; B b; };
+comptime -type P = Pair(int, char);
+
+comptime ^int total(^int x) {
+    ^int y = emit (x + 1);
+    return add(y, emit 20);
+}
+
+comptime int calculate() {
+    ^int y = emit 21;
+    -^int z = total(y);
+    -^int a = callback(id);
+    -^int b = callback(constant);
+    return z + a + b;
+}
+
+int main() {
+    int x = 21;
+    ^int code = emit x;
+    printf("%d %d %d %d\n", calculate(), total(code), ignore(code), zero());
+    return 0;
+}

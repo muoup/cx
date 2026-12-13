@@ -3,7 +3,7 @@
 
 import std::optional as std;
 
-comptime ^void use(^std::opt(_: T) value) => !emit ();
+comptime ^void use(+^std::opt(_: T) value) => emit ();
 
 comptime ^void demo() {
     std::opt(fn(^int) -> ^void) x = _::none();

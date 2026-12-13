@@ -1,6 +1,6 @@
 use chl_hmir::{
     HMIRFunctionStage,
-    ty::{HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext},
+    ty::{Contextuality, HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext},
 };
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
@@ -11,8 +11,7 @@ use crate::{env::HMIREnvironment, log::hmir_error};
 pub(crate) fn opaque_slot(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
     matches!(
         env.resolve_kind(ty),
-        HMIRTypeKind::Type
-            | HMIRTypeKind::ContextualType
+        HMIRTypeKind::Type(_)
             | HMIRTypeKind::Staged(..)
             | HMIRTypeKind::Dependent
             | HMIRTypeKind::Function { .. }
@@ -20,21 +19,26 @@ pub(crate) fn opaque_slot(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
 }
 
 pub(crate) fn contextual(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
-    env.semantics(ty).contextual
-        || match env.resolve_kind(ty) {
-            HMIRTypeKind::ContextualType | HMIRTypeKind::Staged(_, false) => true,
-            HMIRTypeKind::ReferenceTo { inner, .. }
-            | HMIRTypeKind::Array { element: inner, .. }
-            | HMIRTypeKind::Undefined(HMIRUndefined::Array { element: inner }) => {
-                contextual(env, *inner)
-            }
-            HMIRTypeKind::Struct { fields }
-            | HMIRTypeKind::Union { fields }
-            | HMIRTypeKind::TaggedUnion { fields } => {
-                fields.iter().any(|field| contextual(env, *field.ty()))
-            }
-            _ => false,
+    contextuality(env, ty) != Contextuality::Independent
+}
+
+pub(crate) fn contextuality(env: &HMIREnvironment, ty: HMIRTypeID) -> Contextuality {
+    let mode = match env.resolve_kind(ty) {
+        HMIRTypeKind::Type(mode) | HMIRTypeKind::Staged(_, mode) => *mode,
+        HMIRTypeKind::ReferenceTo { inner, .. }
+        | HMIRTypeKind::Array { element: inner, .. }
+        | HMIRTypeKind::Undefined(HMIRUndefined::Array { element: inner }) => {
+            contextuality(env, *inner)
         }
+        HMIRTypeKind::Struct { fields }
+        | HMIRTypeKind::Union { fields }
+        | HMIRTypeKind::TaggedUnion { fields } => fields
+            .iter()
+            .map(|field| contextuality(env, *field.ty()))
+            .fold(Contextuality::Independent, Contextuality::max),
+        _ => Contextuality::Independent,
+    };
+    mode.max(env.semantics(ty).contextual)
 }
 
 pub(crate) fn comptime_only(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {

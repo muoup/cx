@@ -1,3 +1,4 @@
+use crate::ty::Contextuality;
 use chl_util::identifier::CHLIdent;
 
 use crate::expr::HMIRExprID;
@@ -8,7 +9,7 @@ pub struct HMIRTypeSemantics<M = HMIRMoveSemantics> {
     pub volatile: bool,
     pub unsafe_move: bool,
     pub comptime: bool,
-    pub contextual: bool,
+    pub contextual: Contextuality,
     pub move_semantics: M,
 }
 
@@ -58,7 +59,7 @@ impl HMIRTypeSemantics {
             volatile: self.volatile || specifiers.volatile,
             unsafe_move: self.unsafe_move || specifiers.unsafe_move,
             comptime: self.comptime || specifiers.comptime,
-            contextual: self.contextual || specifiers.contextual,
+            contextual: self.contextual.max(specifiers.contextual),
             move_semantics: self.move_semantics.max(specifiers.move_semantics),
         }
     }

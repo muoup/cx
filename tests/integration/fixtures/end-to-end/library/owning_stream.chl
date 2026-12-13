@@ -26,7 +26,7 @@ comptime std::pull_stream(std::vector(item), item) items() => {
         }
         yield move values;
     },
-    .next = |^std::vector(item)& values| => !emit .{
+    .next = |^std::vector(item)& values| => emit .{
         if (++steps == 1) yield _::skip();
         yield match (std::vector::pop(values)) {
             some(auto value) => _::value(move value),
@@ -34,7 +34,7 @@ comptime std::pull_stream(std::vector(item), item) items() => {
         };
     },
     .elem_epilogue = _::none(),
-    .state_epilogue = _::some(|^std::vector(item) values| => !emit .{
+    .state_epilogue = _::some(|^std::vector(item) values| => emit .{
         epilogues++;
         std::vector::drop_with(values, item::drop);
     }),
@@ -48,7 +48,7 @@ void reset() {
 }
 
 int return_from_sink() {
-    items() |> std::stream::to_push() |> std::stream::for_each(|^item value| => !emit .{
+    items() |> std::stream::to_push() |> std::stream::for_each(|^item value| => emit .{
         item::drop(value);
         return 42;
     })!;
@@ -57,9 +57,9 @@ int return_from_sink() {
 
 int main() {
     std::opt(item) found = items()
-        |> std::stream::pull_filter(|^item& value| => !emit (value.value != 3), .drop = _::some(item::drop))
+        |> std::stream::pull_filter(|^item& value| => emit (value.value != 3), .drop = _::some(item::drop))
         |> std::stream::to_push()
-        |> std::stream::find_first(|^item& value| => !emit (value.value == 2), .drop = _::some(item::drop));
+        |> std::stream::find_first(|^item& value| => emit (value.value == 2), .drop = _::some(item::drop));
     printf("first %d %d %d %d\n", initialized, steps, epilogues, dropped);
     item::drop(std::opt::unwrap(move found));
     printf("released %d\n", dropped);

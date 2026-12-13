@@ -21,7 +21,7 @@ struct Raw {
 
 struct Payload : @comptime {
     unsigned char prefix;
-    type value;
+    -type value;
 };
 
 union Overlay : @comptime {

@@ -1,18 +1,17 @@
 use chl_hir::ast::{
+    HIRStmt,
     expression::{HIRBlockKind, HIRExprKind, HIRExpression},
     function::{HIRFunctionBody, HIRFunctionPrototype},
     global_var::HIRGlobalVariable,
     modifiers::{HIRSymbolNameScheme, LinkageMode},
     types::HIRTypeKind,
-    HIRStmt,
 };
-use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
+use chl_log::catalogue::parse::*;
 use chl_preparse_data::VisibilityMode;
 use chl_tokens::{
-    keyword, operator, punctuator, specifier,
+    TokenIter, keyword, operator, punctuator, specifier,
     token::{SpecifierType, Token, TokenKind},
-    TokenIter,
 };
 use chl_util::identifier::CHLIdent;
 
@@ -476,10 +475,7 @@ fn parse_function_body(
     if !data.c_mode
         && prototype.comptime
         && !prototype.noreturn
-        && matches!(
-            prototype.return_type.kind,
-            HIRTypeKind::Universe | HIRTypeKind::ContextualUniverse | HIRTypeKind::PolymorphicUniverse
-        )
+        && matches!(prototype.return_type.kind, HIRTypeKind::Universe(_))
         && try_next!(data.tokens, TokenKind::Assignment(None))
     {
         let ty = parse_abstract_type(data, TagScope::Alias)?;

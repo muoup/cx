@@ -14,7 +14,35 @@ use crate::{
     },
 };
 use chl_hir::ast::types::HIRTagKind;
-pub use chl_hir::ast::types::PointerKind;
+pub use chl_hir::ast::types::{PointerKind, Qualifier};
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Contextuality {
+    #[default]
+    Independent,
+    Polymorphic,
+    Contextual,
+}
+
+impl From<Qualifier> for Contextuality {
+    fn from(qualifier: Qualifier) -> Self {
+        match qualifier {
+            Qualifier::Independent => Self::Independent,
+            Qualifier::Implicit => Self::Polymorphic,
+            Qualifier::Contextual => Self::Contextual,
+        }
+    }
+}
+
+impl std::fmt::Display for Contextuality {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Independent => "-",
+            Self::Polymorphic => "",
+            Self::Contextual => "+",
+        })
+    }
+}
 use chl_tokens::TokenRange;
 use chl_util::dense_id;
 
@@ -23,24 +51,24 @@ dense_id!(HMIRTypeID, "ty");
 pub struct NominalID(pub u64);
 
 // An evaluated type, which refers to the types it is built from by their IDs
-pub type HMIRType = HMIRGenericType<HMIRTypeID, u64, HMIRMoveSemantics>;
-pub type HMIRTypeKind = HMIRGenericTypeKind<HMIRTypeID, u64>;
+pub type HMIRType = HMIRGenericType<HMIRTypeID, u64, HMIRMoveSemantics, Contextuality>;
+pub type HMIRTypeKind = HMIRGenericTypeKind<HMIRTypeID, u64, Contextuality>;
 
 // A declared type, which refers to the types it is built from by the expressions that evaluate to them
-pub type HMIRExprType = HMIRGenericType<HMIRExprID, HMIRExprID, HMIRDeclaredMove>;
-pub type HMIRExprTypeKind = HMIRGenericTypeKind<HMIRExprID, HMIRExprID>;
+pub type HMIRExprType = HMIRGenericType<HMIRExprID, HMIRExprID, HMIRDeclaredMove, Qualifier>;
+pub type HMIRExprTypeKind = HMIRGenericTypeKind<HMIRExprID, HMIRExprID, Qualifier>;
 
 #[derive(Debug, Clone)]
-pub struct HMIRGenericType<T, L, M> {
+pub struct HMIRGenericType<T, L, M, Q> {
     debug_name: Option<String>,
     decl_span: TokenRange,
 
-    kind: HMIRGenericTypeKind<T, L>,
+    kind: HMIRGenericTypeKind<T, L, Q>,
     semantics: HMIRTypeSemantics<M>,
 }
 
 #[derive(Debug, Clone)]
-pub enum HMIRGenericTypeKind<T, L> {
+pub enum HMIRGenericTypeKind<T, L, Q> {
     // U_0
     Void,
     Unreachable,
@@ -60,10 +88,8 @@ pub enum HMIRGenericTypeKind<T, L> {
     Strong { inner: T, binding: Option<HMIRLocalID> },
 
     // U_1
-    Type,
-    ContextualType,
-    PolymorphicType,
-    Staged(T, bool),
+    Type(Q),
+    Staged(T, Q),
     Dependent, // A signature slot whose type is fixed by an earlier comptime argument
 }
 
@@ -75,9 +101,9 @@ pub enum HMIRUndefined<T> {
     Array { element: T },
 }
 
-impl<T, L, M> HMIRGenericType<T, L, M> {
+impl<T, L, M, Q> HMIRGenericType<T, L, M, Q> {
     pub fn new(
-        kind: HMIRGenericTypeKind<T, L>,
+        kind: HMIRGenericTypeKind<T, L, Q>,
         semantics: HMIRTypeSemantics<M>,
         decl_span: TokenRange,
         debug_name: Option<String>,
@@ -98,7 +124,7 @@ impl<T, L, M> HMIRGenericType<T, L, M> {
         self.debug_name = Some(name);
     }
 
-    pub fn kind(&self) -> &HMIRGenericTypeKind<T, L> {
+    pub fn kind(&self) -> &HMIRGenericTypeKind<T, L, Q> {
         &self.kind
     }
 
@@ -133,13 +159,16 @@ impl<T, L, M> HMIRGenericType<T, L, M> {
     }
 
     // 'state' is handed to whichever of them is mapping, as they usually need the same context
-    pub fn map<S, U, K, N, E>(
+    pub fn map<S, U, K, N, R, E>(
         &self,
         state: &mut S,
         ty: impl Fn(&mut S, &T) -> Result<U, E>,
         length: impl Fn(&mut S, &L) -> Result<K, E>,
         move_semantics: impl FnOnce(&mut S, &M) -> Result<N, E>,
-    ) -> Result<HMIRGenericType<U, K, N>, E> {
+    ) -> Result<HMIRGenericType<U, K, N, R>, E>
+    where
+        Q: Copy + Into<R>,
+    {
         let semantics = self
             .semantics
             .map(|declared| move_semantics(state, declared))?;
@@ -153,13 +182,16 @@ impl<T, L, M> HMIRGenericType<T, L, M> {
     }
 }
 
-impl<T, L> HMIRGenericTypeKind<T, L> {
-    pub fn map<S, U, M, E>(
+impl<T, L, Q> HMIRGenericTypeKind<T, L, Q> {
+    pub fn map<S, U, M, R, E>(
         &self,
         state: &mut S,
         ty: impl Fn(&mut S, &T) -> Result<U, E>,
         length: impl Fn(&mut S, &L) -> Result<M, E>,
-    ) -> Result<HMIRGenericTypeKind<U, M>, E> {
+    ) -> Result<HMIRGenericTypeKind<U, M, R>, E>
+    where
+        Q: Copy + Into<R>,
+    {
         let fields = |state: &mut S, fields: &[HMIRFieldDef<T>]| {
             fields
                 .iter()
@@ -170,9 +202,7 @@ impl<T, L> HMIRGenericTypeKind<T, L> {
         Ok(match self {
             Self::Void => HMIRGenericTypeKind::Void,
             Self::Unreachable => HMIRGenericTypeKind::Unreachable,
-            Self::PolymorphicType => HMIRGenericTypeKind::PolymorphicType,
-            Self::ContextualType => HMIRGenericTypeKind::ContextualType,
-            Self::Type => HMIRGenericTypeKind::Type,
+            Self::Type(mode) => HMIRGenericTypeKind::Type((*mode).into()),
             Self::Dependent => HMIRGenericTypeKind::Dependent,
             Self::Str(length) => HMIRGenericTypeKind::Str(*length),
             Self::Int(int) => HMIRGenericTypeKind::Int(*int),
@@ -214,8 +244,8 @@ impl<T, L> HMIRGenericTypeKind<T, L> {
                 signature: signature.map(|param| ty(state, param))?,
                 decays: *decays,
             },
-            Self::Staged(inner, independent) => {
-                HMIRGenericTypeKind::Staged(ty(state, inner)?, *independent)
+            Self::Staged(inner, mode) => {
+                HMIRGenericTypeKind::Staged(ty(state, inner)?, (*mode).into())
             }
 
             Self::Struct { fields: declared } => HMIRGenericTypeKind::Struct {

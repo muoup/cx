@@ -1,3 +1,4 @@
-comptime type invalid(?type T) => int;
+comptime -type invalid(type T) => T;
+comptime type Invalid = invalid(int);
 
 int main() => 0;

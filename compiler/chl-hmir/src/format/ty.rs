@@ -45,18 +45,16 @@ fn write_float_type(f: &mut Formatter<'_>, ty: &HMIRFloatType) -> fmt::Result {
     write!(f, "f{}", ty.width().bytes() * 8)
 }
 
-pub(super) fn write_generic_type<T, L, M>(
+pub(super) fn write_generic_type<T, L, M, Q: fmt::Display>(
     f: &mut Formatter<'_>,
-    ty: &HMIRGenericType<T, L, M>,
+    ty: &HMIRGenericType<T, L, M, Q>,
     write_inner: &impl Fn(&mut Formatter<'_>, &T) -> fmt::Result,
     write_length: &impl Fn(&mut Formatter<'_>, &L) -> fmt::Result,
 ) -> fmt::Result {
     match ty.kind() {
         HMIRGenericTypeKind::Void => f.write_str("void"),
         HMIRGenericTypeKind::Unreachable => f.write_str("never"),
-        HMIRGenericTypeKind::PolymorphicType => f.write_str("?type"),
-        HMIRGenericTypeKind::ContextualType => f.write_str("!type"),
-        HMIRGenericTypeKind::Type => f.write_str("type"),
+        HMIRGenericTypeKind::Type(mode) => write!(f, "{mode}type"),
         HMIRGenericTypeKind::Dependent => f.write_str("_"),
         HMIRGenericTypeKind::Str(Some(length)) => write!(f, "str<{length}>"),
         HMIRGenericTypeKind::Str(None) => f.write_str("str"),
@@ -113,8 +111,8 @@ pub(super) fn write_generic_type<T, L, M>(
         HMIRGenericTypeKind::TaggedUnion { fields } => {
             write_fields(f, "enum union", fields, write_inner)
         }
-        HMIRGenericTypeKind::Staged(inner, independent) => {
-            f.write_str(if *independent { "^^" } else { "^" })?;
+        HMIRGenericTypeKind::Staged(inner, mode) => {
+            write!(f, "{mode}^")?;
             write_inner(f, inner)
         }
         HMIRGenericTypeKind::Builtin { name, .. } => f.write_str(name),

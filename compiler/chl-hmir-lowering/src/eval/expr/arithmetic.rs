@@ -25,7 +25,13 @@ pub(crate) fn eval_operand(
     expr: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let operand = body.expr(expr);
-    if matches!(operand.kind(), HMIRExprKind::Quote { independent: Some(_), .. }) {
+    if matches!(
+        operand.kind(),
+        HMIRExprKind::Quote {
+            qualifier: Some(_),
+            ..
+        }
+    ) {
         return Err(staged::direct_emit(operand.span()).into());
     }
     let span = span.clone();

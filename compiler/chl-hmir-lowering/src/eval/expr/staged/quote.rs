@@ -5,7 +5,7 @@ use chl_hmir::{
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind,
+        Contextuality, HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, Qualifier,
         aggregate::{HMIRDeclaredMove, HMIRTypeSemantics},
         context::HMIRTypeContext,
     },
@@ -39,7 +39,7 @@ pub(crate) fn eval_quote(
     body: &HMIRBodyContext,
     params: &[HMIRLocalID],
     root: HMIRExprID,
-    independent: Option<bool>,
+    qualifier: Option<Qualifier>,
     span: &TokenRange,
     expected: Option<HMIRTypeID>,
 ) -> EvalResult<Evaluation<HMIRValue>> {
@@ -47,14 +47,14 @@ pub(crate) fn eval_quote(
         || !params.is_empty()
         || expected.is_some_and(|ty| super::is_code(context, ty))
     {
-        return capture(context, body, params, root, independent, span);
+        return capture(context, body, params, root, qualifier, span);
     }
-    if independent.is_some() && !context.runtime().in_quote() {
+    if qualifier.is_some() && !context.runtime().in_quote() {
         return Err(super::direct_emit(span).into());
     }
-    if independent == Some(true) {
+    if qualifier == Some(Qualifier::Independent) {
         let code = closure(context, body, params, root)?;
-        check_captures(context, &code, span)?;
+        quote_mode(context, &code, qualifier, span)?;
     }
     // A nested quote at the same runtime stage contributes its body to the outer quote.
     eval_expected(context, body, root, expected)
@@ -65,12 +65,12 @@ pub(super) fn capture(
     body: &HMIRBodyContext,
     params: &[HMIRLocalID],
     root: HMIRExprID,
-    independent: Option<bool>,
+    qualifier: Option<Qualifier>,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let code = closure(context, body, params, root)?;
-    if independent == Some(true) {
-        check_captures(context, &code, span)?;
+    if qualifier == Some(Qualifier::Independent) {
+        quote_mode(context, &code, qualifier, span)?;
     }
     let span = span.clone();
     let pending =
@@ -78,8 +78,8 @@ pub(super) fn capture(
             context,
             &span.clone(),
             move |context, _, expected| match expected {
-                Some(expected) => resolve(context, code, independent, expected, &span),
-                None => synthesized(context, code, independent, &span),
+                Some(expected) => resolve(context, code, qualifier, expected, &span),
+                None => synthesized(context, code, qualifier, &span),
             },
         );
     Ok(Evaluation::Incomplete(pending))
@@ -105,7 +105,7 @@ pub(crate) fn closure(
 fn synthesized(
     context: &mut LocalLoweringContext,
     code: Quote,
-    independent: Option<bool>,
+    qualifier: Option<Qualifier>,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let Some(types) = declared(context, &code, None)?
@@ -116,7 +116,9 @@ fn synthesized(
     };
     let result = synthesize(context, &code, &types, None, span)?.ready()?;
     if code.params().is_empty() {
-        return Ok(Evaluation::Ready(expression(context, code, independent, result, span)?));
+        return Ok(Evaluation::Ready(expression(
+            context, code, qualifier, result, span,
+        )?));
     }
     if ordinary(context, &code, &types)
         && !types::comptime_only(context.env(), context.env().referent(result))
@@ -175,36 +177,60 @@ pub(crate) fn synthesize(
     })
 }
 
-fn check_captures(context: &LocalLoweringContext, code: &Quote, span: &TokenRange) -> CHLResult<()> {
+pub(crate) fn quote_mode(
+    context: &LocalLoweringContext,
+    code: &Quote,
+    qualifier: Option<Qualifier>,
+    span: &TokenRange,
+) -> CHLResult<Contextuality> {
+    let mut mode = Contextuality::Independent;
     for capture in code.captures().values() {
-        if !matches!(capture.kind(), HMIRValueKind::Immediate(_) | HMIRValueKind::Staged(_))
-            || types::contextual(context.env(), capture.ty())
-        {
-            let invalid = ("a contextual capture".into(), "an independent quote".into());
-            return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, invalid)
-                .with_note("use '!emit' to capture the surrounding runtime context", None));
-        }
+        let dependency = match capture.kind() {
+            HMIRValueKind::Immediate(_) | HMIRValueKind::Staged(_) => {
+                types::contextuality(context.env(), capture.ty())
+            }
+            HMIRValueKind::Quote(inner) => types::contextuality(context.env(), capture.ty())
+                .max(quote_mode(context, inner.get(), None, span)?),
+            HMIRValueKind::Application(_)
+                if matches!(
+                    context.env().resolve_kind(capture.ty()),
+                    HMIRTypeKind::Staged(..)
+                ) =>
+            {
+                types::contextuality(context.env(), capture.ty())
+            }
+            _ => Contextuality::Contextual,
+        };
+        mode = mode.max(dependency);
     }
-    Ok(())
+    match qualifier {
+        Some(Qualifier::Independent) if mode != Contextuality::Independent => {
+            let invalid = ("a contextual capture".into(), "an independent quote".into());
+            Err(hmir_error(span, &typecheck::INVALID_CONTEXT, invalid)
+                .with_note("use 'emit' to infer the surrounding context", None))
+        }
+        Some(Qualifier::Contextual) => Ok(Contextuality::Contextual),
+        _ => Ok(mode),
+    }
 }
 
 fn expression(
     context: &mut LocalLoweringContext,
     code: Quote,
-    independent: Option<bool>,
+    qualifier: Option<Qualifier>,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    let mode = quote_mode(context, &code, qualifier, span)?;
     let kind = code.into_kind(context.env());
-    let closed = matches!(kind, HMIRValueKind::Immediate(_));
-    let ty = code_type(context.env_mut(), result, independent.unwrap_or(closed), span)?;
+    let ty = code_type(context.env_mut(), result, mode, span)?;
     Ok(HMIRValue::new(ty, kind))
 }
 
 fn resolve(
     context: &mut LocalLoweringContext,
     code: Quote,
-    independent: Option<bool>,
+    qualifier: Option<Qualifier>,
     expected: HMIRTypeID,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
@@ -218,7 +244,9 @@ fn resolve(
             Some(Shape { result, .. }) => result,
             None => expected,
         };
-        return Ok(Evaluation::Ready(expression(context, code, independent, result, span)?));
+        return Ok(Evaluation::Ready(expression(
+            context, code, qualifier, result, span,
+        )?));
     }
 
     let function = env
@@ -355,13 +383,20 @@ fn parameter_type(
             }));
         }
         HMIRExprKind::Type(ty) => match ty.kind() {
-            HMIRExprTypeKind::Staged(inner, independent) => {
+            HMIRExprTypeKind::Staged(inner, qualifier) => {
+                let mut mode = Contextuality::from(*qualifier);
                 let expected = expected.and_then(|ty| match context.env().resolve_kind(ty) {
-                    HMIRTypeKind::Staged(inner, _) => Some(*inner),
+                    HMIRTypeKind::Staged(inner, actual) => {
+                        if mode == Contextuality::Polymorphic {
+                            mode = *actual;
+                        }
+                        Some(*inner)
+                    }
                     _ => None,
                 });
                 return parameter_type(context, body, *inner, expected, false)?
-                    .map(|inner| code_type(context.env_mut(), inner, *independent, span)).transpose();
+                    .map(|inner| code_type(context.env_mut(), inner, mode, span))
+                    .transpose();
             }
             HMIRExprTypeKind::ReferenceTo { inner, .. } => {
                 let expected = expected.map(|ty| context.env().referent(unlift(context.env(), ty)));

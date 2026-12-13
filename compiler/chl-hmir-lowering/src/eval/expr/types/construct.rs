@@ -17,7 +17,7 @@ use chl_log::{
 use crate::{
     emit::{comptime::int, storage},
     env::{function::LocalLoweringContext, resolver::demand},
-    eval::{eval_comptime, eval_type, flow, name::type_value, staged, types},
+    eval::{eval_annotation, eval_comptime, eval_type, flow, name::type_value, staged, types},
     log::hmir_error,
     value,
 };
@@ -52,10 +52,6 @@ pub(crate) fn construct_type(
     });
     let move_semantics = declared_move(context, body, &ty.semantics().move_semantics)?;
     let complete = match ty.kind() {
-        HMIRExprTypeKind::PolymorphicType => {
-            let invalid = ("'?type'".into(), "a type outside a function prototype".into());
-            return Err(hmir_error(ty.decl_span(), &typecheck::INVALID_CONTEXT, invalid));
-        }
         HMIRExprTypeKind::Function { signature: source, decays } => {
             let complete = evaluate(context, body, ty, move_semantics)?;
             let HMIRTypeKind::Function { signature, .. } = complete.kind() else {
@@ -79,14 +75,10 @@ pub(crate) fn construct_type(
                 None,
             )
         }
-        HMIRExprTypeKind::Staged(inner, independent) => {
-            let inner = flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
-            return staged::code_type(
-                context.env_mut(),
-                inner,
-                *independent,
-                ty.decl_span(),
-            );
+        HMIRExprTypeKind::Staged(inner, mode) => {
+            let inner =
+                flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
+            return staged::code_type(context.env_mut(), inner, (*mode).into(), ty.decl_span());
         }
         HMIRExprTypeKind::Array { element, length } => {
             let element = member(context, body, *element, ty.kind())?;
@@ -246,6 +238,9 @@ fn member(
     expr: HMIRExprID,
     owner: &HMIRExprTypeKind,
 ) -> CHLResult<HMIRTypeID> {
+    if matches!(owner, HMIRExprTypeKind::Function { .. }) {
+        return flow::top(eval_annotation(context, body, expr).and_then(|ty| ty.description()));
+    }
     let ty = flow::top(eval_type(context, body, expr).and_then(|ty| ty.description()))?;
     let subject = match owner {
         HMIRExprTypeKind::Array { .. } => "an array element",

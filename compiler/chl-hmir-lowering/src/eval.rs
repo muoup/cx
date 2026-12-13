@@ -14,7 +14,7 @@ pub(crate) use flow::EvalResult;
 use chl_hmir::{
     HMIRBodyContext, HMIROp,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRExprTypeKind, HMIRTypeID},
+    ty::{Contextuality, HMIRExprTypeKind, HMIRTypeID},
 };
 use chl_log::{CHLResult, catalogue::mir};
 
@@ -79,6 +79,7 @@ pub(crate) fn eval_expected(
         }
         HMIRExprKind::Type(ty) => {
             let ty = types::construct_type(context, body, ty, None)?;
+            let ty = types::instantiate(context.env_mut(), ty, Contextuality::Contextual, span)?;
             deduce::type_result(context, ty, span)
         }
         HMIRExprKind::Local(local) => binding::eval_local(context, body, span, *local),
@@ -181,9 +182,11 @@ pub(crate) fn eval_expected(
 
         HMIRExprKind::Hole(_) => deduce::eval_hole(context, span),
         HMIRExprKind::Comptime(inner) => comptime::explicit(context, body, *inner, span, expected),
-        HMIRExprKind::Quote { params, body: root, independent } => {
-            staged::eval_quote(context, body, params, *root, *independent, span, expected)
-        }
+        HMIRExprKind::Quote {
+            params,
+            body: root,
+            qualifier,
+        } => staged::eval_quote(context, body, params, *root, *qualifier, span, expected),
         HMIRExprKind::Reify { signature, value } => {
             staged::eval_reify(context, body, span, *signature, *value)
         }
@@ -206,6 +209,21 @@ pub(crate) fn eval_expected(
             FnContext::Comptime(_) => Ok(Evaluation::Ready(value)),
         },
     )
+}
+
+pub(crate) fn eval_annotation(
+    context: &mut LocalLoweringContext,
+    body: &HMIRBodyContext,
+    id: HMIRExprID,
+) -> EvalResult<Evaluation<HMIRTypeID>> {
+    if body.is_polymorphic_type(id)
+        && let HMIRExprKind::Type(ty) = body.expr(id).kind()
+    {
+        return Ok(Evaluation::Ready(types::construct_type(
+            context, body, ty, None,
+        )?));
+    }
+    eval_type(context, body, id)
 }
 
 pub(crate) fn eval_type(

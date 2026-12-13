@@ -1,7 +1,7 @@
 use chl_hmir::{
     HMIRBodyContext, HMIRContract, HMIRFnSignature, HMIRFunctionStage,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
+    ty::{Contextuality, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
     unit::function::HMIRFnParam,
 };
 use chl_log::{CHLResult, catalogue::typecheck, error::CHLError};
@@ -98,7 +98,11 @@ fn build(
     let result = code_type(
         context.env_mut(),
         *signature.return_type(),
-        params.is_empty(),
+        if params.is_empty() {
+            Contextuality::Independent
+        } else {
+            Contextuality::Contextual
+        },
         span,
     )?;
     let target = function_signature(context, HMIRFunctionStage::Comptime, params, result, span);

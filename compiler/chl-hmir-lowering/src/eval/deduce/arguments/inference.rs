@@ -4,7 +4,10 @@ use chl_hmir::{
     expr::{HMIRExprID, HMIRExprKind},
     ty::{HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
 };
-use chl_log::{CHLResult, catalogue::{mir, typecheck}};
+use chl_log::{
+    CHLResult,
+    catalogue::{mir, typecheck},
+};
 use chl_tokens::TokenRange;
 
 use crate::{
@@ -288,13 +291,14 @@ fn try_actual_type(
             HMIRExprKind::Quote {
                 params,
                 body: inner,
-                independent
+                qualifier,
             } if params.is_empty() => {
                 let span = body.expr(arg).span();
                 let quote = staged::closure(context, body, params, *inner)?;
                 let result = staged::synthesize(context, &quote, &[], None, span)?;
                 let Some(&ty) = result.standing() else { return Ok(None) };
-                let ty = staged::code_type(context.env_mut(), ty, independent.unwrap_or(false), span)?;
+                let mode = staged::quote_mode(context, &quote, *qualifier, span)?;
+                let ty = staged::code_type(context.env_mut(), ty, mode, span)?;
                 return Ok(Some((ty, None)));
             }
             HMIRExprKind::Hole(_) | HMIRExprKind::Quote { .. } => return Ok(None),

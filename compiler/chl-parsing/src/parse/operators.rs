@@ -3,19 +3,20 @@ use crate::parse::ParserData;
 use crate::{log::parse_point_error, next_kind, try_next};
 use chl_hir::ast::expression::{HIRBinOp, HIRUnOp};
 use chl_hir::ast::types::PointerKind;
-use chl_log::catalogue::parse::*;
+use chl_hir::ast::types::Qualifier;
 use chl_log::CHLResult;
+use chl_log::catalogue::parse::*;
 use chl_tokens::token::{OperatorType, PunctuatorType, TokenKind};
 use chl_tokens::{keyword, operator, punctuator};
 
 use crate::parse::expressions::parse_pattern;
-use crate::parse::types::{parse_abstract_type, starts_type, TypePosition};
+use crate::parse::types::{TypePosition, parse_abstract_type, starts_type};
 
 #[derive(Debug, Clone)]
 pub(crate) enum PrecOperator {
     BinOp(HIRBinOp),
     UnOp(HIRUnOp),
-    Emit(usize, bool),
+    Emit(usize, Qualifier),
 }
 
 impl PrecOperator {
@@ -310,11 +311,21 @@ pub(crate) fn parse_binop(data: &mut ParserData) -> CHLResult<HIRBinOp> {
     })
 }
 
-pub(crate) fn take_emit(data: &mut ParserData) -> Option<bool> {
+pub(super) fn qualifier(data: &mut ParserData) -> Qualifier {
+    if try_next!(data.tokens, operator!(Minus)) {
+        Qualifier::Independent
+    } else if try_next!(data.tokens, operator!(Plus)) {
+        Qualifier::Contextual
+    } else {
+        Qualifier::Implicit
+    }
+}
+
+pub(crate) fn take_emit(data: &mut ParserData) -> Option<Qualifier> {
     let start = data.tokens.index;
-    let independent = !try_next!(data.tokens, operator!(Exclamation));
+    let mode = qualifier(data);
     if try_next!(data.tokens, keyword!(Emit)) {
-        Some(independent)
+        Some(mode)
     } else {
         data.tokens.index = start;
         None

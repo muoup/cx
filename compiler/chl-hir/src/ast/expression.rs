@@ -1,3 +1,4 @@
+use crate::ast::types::Qualifier;
 use chl_namespace::module::QualifiedName;
 use chl_tokens::TokenRange;
 use chl_tokens::token::{FloatSuffix, IntegerBase, IntegerSuffix};
@@ -194,7 +195,7 @@ pub enum HIRExprKind {
         value: Option<Box<HIRExpression>>,
     },
     Emit {
-        independent: bool,
+        qualifier: Qualifier,
         expr: Box<HIRExpression>,
     },
     Comptime {
@@ -299,7 +300,7 @@ pub enum HIRBinOp {
     MethodCall,
     ArrayIndex,
     // The piped value becomes the argument at this index
-    Pipe { index: u32, emit: Option<bool> },
+    Pipe { index: u32, emit: Option<Qualifier> },
     BackwardPipe,
     As,
 }

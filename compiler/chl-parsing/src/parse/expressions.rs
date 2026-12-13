@@ -11,7 +11,7 @@ use chl_hir::ast::expression::{
     HIRUnpackBinding,
 };
 use chl_hir::ast::pattern::{HIRBindingMode, HIRPattern};
-use chl_hir::ast::types::{HIRTypeKind, HIRTypeLookup};
+use chl_hir::ast::types::{HIRTypeKind, HIRTypeLookup, Qualifier};
 use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
 use chl_namespace::module::QualifiedName;
@@ -509,11 +509,11 @@ fn compress_one_expr(
     };
 
     match op {
-        PrecOperator::Emit(start, independent) => {
+        PrecOperator::Emit(start, qualifier) => {
             let rhs = expr_stack.pop().expect("emit has an operand");
             let end = data.tokens.index;
             let range = data.token_range(start, start + 1).cover(&rhs.range);
-            Ok(HIRExprKind::Emit { expr: Box::new(rhs), independent }.into_expr(start, end, range))
+            Ok(HIRExprKind::Emit { expr: Box::new(rhs), qualifier }.into_expr(start, end, range))
         }
         PrecOperator::UnOp(un_op) => {
             let rhs = expr_stack.pop().unwrap();
@@ -581,16 +581,20 @@ fn parse_expr_val(
     let start_index = data.tokens.index;
 
     let as_target = matches!(position, TypePosition::AsTarget);
-    let mut independent_block = true;
+    let mut qualifier_block = Qualifier::Implicit;
     loop {
         let start = data.tokens.index;
-        if let Some(independent) = take_emit(data) {
+        if let Some(qualifier) = take_emit(data) {
             if peek_kind!(data.tokens, punctuator!(Dollar)) {
-                independent_block = independent;
+                qualifier_block = qualifier;
                 data.tokens.back();
                 break;
             }
-            op_stack.push(PrecOperator::Emit(start, independent));
+            op_stack.push(PrecOperator::Emit(start, qualifier));
+        } else if peek_kind!(data.tokens, operator!(Minus) | operator!(Plus))
+            && crate::parse::types::qualified_type(data)
+        {
+            break;
         } else if let Some(op) = parse_prefix_unop(data, !as_target)? {
             op_stack.push(PrecOperator::UnOp(op));
         } else {
@@ -748,8 +752,8 @@ fn parse_expr_val(
         TokenKind::Keyword(keyword) => {
             let keyword = *keyword;
             let mut kind = parse_keyword_expr(data, keyword)?.kind;
-            if let HIRExprKind::Emit { independent, .. } = &mut kind {
-                *independent = independent_block;
+            if let HIRExprKind::Emit { qualifier, .. } = &mut kind {
+                *qualifier = qualifier_block;
             }
             kind
         }
@@ -1092,7 +1096,7 @@ pub(crate) fn parse_keyword_expr(
             let expr = Box::new(expr?);
             Ok(match keyword_type {
                 KeywordType::Comptime => HIRExprKind::Comptime { expr },
-                _ => HIRExprKind::Emit { expr, independent: true },
+                _ => HIRExprKind::Emit { expr, qualifier: Qualifier::Implicit },
             })
         }
         _ => {

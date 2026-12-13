@@ -6,8 +6,8 @@ use chl_hmir::{
     HMIRBinaryOp, HMIRBodyContext, HMIRCoerceMode,
     expr::HMIRExprID,
     ty::{
-        HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind, aggregate::HMIRTypeSemantics,
-        context::HMIRTypeContext, intrinsic::HMIRIntWidth,
+        Contextuality, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
+        aggregate::HMIRTypeSemantics, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
     },
 };
 use chl_intrinsics::{FloatIntrinsic, IntIntrinsic, InternalIntrinsic, PointerIntrinsic};
@@ -363,8 +363,10 @@ fn applied(
             let env = context.env();
             let names = conversion_names(env, source, target);
             let error = hmir_error(span, &typecheck::INVALID_CONVERSION, names);
-            if matches!(env.resolve_kind(target), HMIRTypeKind::Type)
-                && let Some(ty) = value::as_type(&value)
+            if matches!(
+                env.resolve_kind(target),
+                HMIRTypeKind::Type(Contextuality::Independent | Contextuality::Polymorphic)
+            ) && let Some(ty) = value::as_type(&value)
                 && let HMIRTypeKind::Struct { fields }
                 | HMIRTypeKind::Union { fields }
                 | HMIRTypeKind::TaggedUnion { fields } = env.resolve_kind(ty)
@@ -372,7 +374,9 @@ fn applied(
                 && let Some(name) = field.name()
             {
                 let ty = types::name(env, *field.ty());
-                let note = format!("field '{name}' has contextual type '{ty}', so the enclosing type requires '!type'");
+                let note = format!(
+                    "field '{name}' has contextual type '{ty}', so the enclosing type requires '+type'"
+                );
                 return Err(error.with_note(note, None));
             }
             Err(error)

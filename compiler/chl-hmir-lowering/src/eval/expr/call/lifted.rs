@@ -1,7 +1,7 @@
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunctionStage,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
+    ty::{Contextuality, HMIRTypeID, HMIRTypeKind, Qualifier, context::HMIRTypeContext},
     unit::function::HMIRFnParam,
 };
 use chl_log::CHLResult;
@@ -19,12 +19,15 @@ use crate::{
     value::{self, HMIRApplication, HMIRValue, staged::Quote},
 };
 
-pub fn quotation(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<bool> {
+pub fn quotation(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<Contextuality> {
     while let HMIRExprKind::Piped(inner) = body.expr(arg).kind() {
         arg = *inner;
     }
     match body.expr(arg).kind() {
-        HMIRExprKind::Quote { independent, .. } => *independent,
+        HMIRExprKind::Quote { qualifier, .. } => qualifier.map(|q| match q {
+            Qualifier::Contextual => Contextuality::Contextual,
+            _ => Contextuality::Independent,
+        }),
         _ => None,
     }
 }
@@ -32,7 +35,7 @@ pub fn quotation(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<bool> {
 pub fn callback(
     context: &mut LocalLoweringContext,
     ty: HMIRTypeID,
-    independent: bool,
+    mode: Contextuality,
     span: &TokenRange,
 ) -> CHLResult<HMIRTypeID> {
     let HMIRTypeKind::Function { signature, .. } = context.env().resolve_kind(ty) else {
@@ -44,15 +47,10 @@ pub fn callback(
     let signature = signature.clone();
     let mut params = Vec::new();
     for param in signature.params() {
-        let ty = staged::code_type(context.env_mut(), *param.ty(), independent, span)?;
+        let ty = staged::code_type(context.env_mut(), *param.ty(), mode, span)?;
         params.push(HMIRFnParam::new(false, ty));
     }
-    let result = staged::code_type(
-        context.env_mut(),
-        *signature.return_type(),
-        independent,
-        span,
-    )?;
+    let result = staged::code_type(context.env_mut(), *signature.return_type(), mode, span)?;
     let signature = HMIRFnSignature::new(
         HMIRFunctionStage::Comptime,
         params,
@@ -75,17 +73,17 @@ pub fn apply(
     def: HMIRDefID,
     args: Vec<HMIRValue>,
     result: HMIRTypeID,
-    independent: bool,
+    mode: Contextuality,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let ty = staged::code_type(context.env_mut(), result, independent, span)?;
+    let ty = staged::code_type(context.env_mut(), result, mode, span)?;
     let callee = symbol::value(context.env_mut(), def)?;
     let application = HMIRApplication {
         callee: Box::new(callee),
         args: args.into_iter().map(Some).collect(),
     };
     let code = value::application(context.env(), ty, application);
-    let code = if independent {
+    let code = if mode == Contextuality::Independent {
         comptime::independent(context, code, "an independent application", span)?.into()
     } else {
         code

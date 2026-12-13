@@ -1,14 +1,14 @@
+use chl_hir::ast::types::Qualifier;
 use chl_hir::ast::{
     expression::HIRExpression,
     function::{HIRFunctionKind, HIRFunctionPrototype},
     modifiers::{HIRSymbolNameScheme, HIRTypeQualifiers, LinkageMode},
     types::{HIRType, HIRTypeKind, PointerKind},
 };
-use chl_log::{catalogue::parse::*, CHLResult};
+use chl_log::{CHLResult, catalogue::parse::*};
 use chl_tokens::{
-    identifier, keyword, operator, punctuator, specifier,
+    TokenRange, identifier, keyword, operator, punctuator, specifier,
     token::{Token, TokenKind},
-    TokenRange,
 };
 use chl_util::identifier::CHLIdent;
 
@@ -28,7 +28,7 @@ use crate::{
 pub(crate) enum DeclaratorBase {
     Type(HIRType),
     Fn {
-        stages: Vec<(usize, HIRTypeQualifiers, bool)>,
+        stages: Vec<(usize, HIRTypeQualifiers, Qualifier)>,
     },
 }
 
@@ -46,19 +46,25 @@ pub(crate) fn parse_declaration_head(
 ) -> CHLResult<(DeclaratorBase, ParsedSpecifiers)> {
     let mut specifiers = parse_decl_specifiers(&mut data.tokens);
     let start = data.tokens.index;
-    let base = if try_next!(data.tokens, keyword!(Fn)) {
+    let qualifier = if super::qualified_type(data) {
+        crate::parse::operators::qualifier(data)
+    } else {
+        Qualifier::Implicit
+    };
+    let base = if qualifier != Qualifier::Implicit && try_next!(data.tokens, keyword!(Type)) {
+        DeclaratorBase::Type(HIRTypeKind::Universe(qualifier).to_type())
+    } else if try_next!(data.tokens, keyword!(Fn)) {
         DeclaratorBase::Fn { stages: Vec::new() }
     } else if !data.c_mode && try_next!(data.tokens, operator!(Caret)) {
-        let independent = try_next!(data.tokens, operator!(Caret));
         let (inner, _) = parse_declaration_head(data, scope)?;
         match inner {
             DeclaratorBase::Fn { mut stages } => {
-                stages.push((start, specifiers.qualifiers, independent));
+                stages.push((start, specifiers.qualifiers, qualifier));
                 DeclaratorBase::Fn { stages }
             }
             inner => {
                 let (_, inner) = parse_declarator(data, &inner, scope, DeclaratorKind::Abstract)?;
-                DeclaratorBase::Type(HIRTypeKind::Staged(Box::new(inner), independent).to_type())
+                DeclaratorBase::Type(HIRTypeKind::Staged(Box::new(inner), qualifier).to_type())
             }
         }
     } else {
@@ -87,8 +93,8 @@ pub(crate) fn parse_declarator(
         DeclaratorBase::Type(ty) => ty.clone(),
         DeclaratorBase::Fn { stages } => {
             let (name, mut ty) = parse_native_fn(data, scope, named, stages.is_empty())?;
-            for &(start, qualifiers, independent) in stages {
-                ty = HIRTypeKind::Staged(Box::new(ty), independent)
+            for &(start, qualifiers, qualifier) in stages {
+                ty = HIRTypeKind::Staged(Box::new(ty), qualifier)
                     .to_type()
                     .add_specifier(qualifiers)
                     .with_range(data.token_range(start, data.tokens.index));

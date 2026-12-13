@@ -6,14 +6,14 @@ mod reify;
 pub(crate) use captures::references;
 pub(crate) use escape::{materialize, record as record_escape};
 pub(crate) use quote::{
-    closure, declared, eval_quote, expand as expand_quote, ordinary, synthesize,
+    closure, declared, eval_quote, expand as expand_quote, ordinary, quote_mode, synthesize,
 };
 pub(crate) use reify::{call_closure, eval_reify, function as reify_function};
 
 use chl_hmir::{
     HMIRBodyContext, HMIRContract, HMIRFnSignature, HMIRFunctionStage,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
+    ty::{Contextuality, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
     unit::function::HMIRFnParam,
 };
 use chl_log::{
@@ -64,22 +64,59 @@ fn shape(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<Shape> {
 
 // There is no stage above comptime, so staging staged code leaves it as it is
 pub(crate) fn lift(env: &mut HMIREnvironment, inner: HMIRTypeID, span: &TokenRange) -> CHLResult<HMIRTypeID> {
-    code_type(env, inner, false, span)
+    code_type(env, inner, Contextuality::Contextual, span)
 }
 
 pub(crate) fn code_type(
     env: &mut HMIREnvironment,
     inner: HMIRTypeID,
-    independent: bool,
+    mode: Contextuality,
     span: &TokenRange,
 ) -> CHLResult<HMIRTypeID> {
     if shape(env, inner).is_some() {
         return Ok(inner);
     }
-    if !independent && types::comptime_only(env, inner) && !types::runtime_function(env, inner) {
-        return Err(hmir_error(span, &typecheck::CONTEXTUAL_CODE, types::name(env, inner)));
+    if mode == Contextuality::Contextual
+        && types::comptime_only(env, inner)
+        && !types::runtime_function(env, inner)
+    {
+        return Err(hmir_error(
+            span,
+            &typecheck::CONTEXTUAL_CODE,
+            types::name(env, inner),
+        ));
     }
-    Ok(types::realize(env, HMIRTypeKind::Staged(inner, independent), span))
+    Ok(types::realize(env, HMIRTypeKind::Staged(inner, mode), span))
+}
+
+pub(crate) fn specialize(
+    env: &mut HMIREnvironment,
+    value: HMIRValue,
+    mode: Contextuality,
+    span: &TokenRange,
+) -> CHLResult<HMIRValue> {
+    if mode == Contextuality::Polymorphic {
+        return Ok(value);
+    }
+    let ty = types::instantiate(env, value.ty(), mode, span)?;
+    let origin = value.origin().cloned();
+    let escape = value.allows_escape();
+    let kind = match value.take_kind() {
+        HMIRValueKind::Quote(quote) => {
+            let quote = quote
+                .get()
+                .map_captures(|capture| specialize(env, capture.clone(), mode, span))?;
+            quote.into_kind(env)
+        }
+        HMIRValueKind::Application(application) => {
+            let application = application.try_map(|arg| specialize(env, arg, mode, span))?;
+            value::application(env, ty, application).take_kind()
+        }
+        kind => kind,
+    };
+    Ok(HMIRValue::new(ty, kind)
+        .with_origin(origin)
+        .with_escape(escape))
 }
 
 pub(crate) fn unlift(env: &HMIREnvironment, ty: HMIRTypeID) -> HMIRTypeID {
@@ -193,9 +230,11 @@ pub(crate) fn argument(
     }
     let span = body.expr(operand).span();
     let value = match body.expr(operand).kind() {
-        HMIRExprKind::Quote { params, body: root, independent } if params.is_empty() => {
-            quote::capture(context, body, params, *root, *independent, span)?
-        }
+        HMIRExprKind::Quote {
+            params,
+            body: root,
+            qualifier,
+        } if params.is_empty() => quote::capture(context, body, params, *root, *qualifier, span)?,
         _ if !matches!(context.env().resolve_kind(target), HMIRTypeKind::Staged(..)) => {
             eval_expected(context, body, operand, Some(target))?
         }
@@ -215,7 +254,7 @@ pub(crate) fn argument(
         _ if piped => quote::capture(context, body, &[], operand, None, span)?,
         _ => comptime::freeze(context, body, operand, Some(target)).map_err(|exit| match exit {
             EvalExit::Diagnostic(error) => {
-                let hint = "to pass it as runtime code, write '!emit' before it or pipe it in";
+                let hint = "to pass it as runtime code, write 'emit' before it or pipe it in";
                 EvalExit::Diagnostic(error.with_note(hint, None))
             }
             exit => exit,
@@ -225,6 +264,7 @@ pub(crate) fn argument(
     value
         .try_complete(context, body, Some(target))?
         .map(context, move |context, value| {
+            let target = types::infer(context.env_mut(), target, value.ty(), &span)?;
             coerce::implicit::standard(context, value, target, &span)
         })
 }
@@ -251,7 +291,7 @@ pub(crate) fn apply(
         ),
         _ => (HMIRFunctionStage::Comptime, shape(context.env(), code.ty())),
     };
-    let Some(Shape { params, result }) = shape else {
+    let Some(Shape { params, .. }) = shape else {
         let kind = ("applied value".into(), "a staged expression".into());
         return Err(hmir_error(span, &typecheck::UNEXPECTED_KIND, kind).into());
     };
@@ -265,25 +305,34 @@ pub(crate) fn apply(
         HMIRTypeKind::Function { signature, .. } => *signature.return_type(),
         _ => code.ty(),
     };
-    let ty = function_signature(context, stage, remaining, exposed, span);
+    let mut exposed = exposed;
     let value = if args.is_empty() {
-        code.with_ty(ty)
+        code
     } else {
         let opaque = matches!(code.kind(), HMIRValueKind::Immediate(HMIRImmValue::Opaque));
         let mut application = application.unwrap_or_else(|| HMIRApplication {
             callee: Box::new(code),
             args: vec![None; params.len()],
         });
+        let mut mode = Contextuality::Independent;
         let mut slots = application.args.iter_mut().filter(|slot| slot.is_none());
         for (arg, param) in args.iter().zip(params) {
             let value = match is_code(context, param) {
                 true => argument(context, body, *arg, param)?,
                 false => comptime::freeze(context, body, *arg, Some(param))?,
             };
+            let value = value.ready()?;
+            if types::polymorphic(context.env(), param) {
+                mode = mode.max(types::contextuality(context.env(), value.ty()));
+            }
             *slots
                 .next()
-                .expect("the application has a slot for each parameter") = Some(value.ready()?);
+                .expect("the application has a slot for each parameter") = Some(value);
         }
+        if full || mode == Contextuality::Contextual {
+            exposed = types::instantiate(context.env_mut(), exposed, mode, span)?;
+        }
+        let ty = function_signature(context, stage, remaining, exposed, span);
         match opaque {
             true => HMIRValue::new(ty, HMIRImmValue::Opaque),
             false => value::application(context.env(), ty, application),
@@ -293,7 +342,7 @@ pub(crate) fn apply(
         let application =
             value::into_application(value).expect("a parameterized closure has an application");
         let args: Vec<_> = application.args.into_iter().flatten().collect();
-        let value = apply_comptime(context, &application.callee, &args, result, span)?;
+        let value = apply_comptime(context, &application.callee, &args, exposed, span)?;
         if context.is_runtime() {
             let span = span.clone();
             return value.and_then(context, body, move |context, _, value| {

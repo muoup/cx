@@ -12,8 +12,8 @@ use chl_hmir::{
 };
 use chl_mir::{MIRTypeID, MIRTypeLayout};
 use chl_tokens::TokenRange;
-use index_vec::IndexVec;
 use chl_util::identifier::CHLIdent;
+use index_vec::IndexVec;
 
 use crate::value::{self, HMIRValue};
 
@@ -448,7 +448,11 @@ impl HMIRResolver {
             volatile: full.volatile && !own.volatile,
             unsafe_move: full.unsafe_move && !own.unsafe_move,
             comptime: full.comptime && !own.comptime,
-            contextual: full.contextual && !own.contextual,
+            contextual: if full.contextual > own.contextual {
+                full.contextual
+            } else {
+                Default::default()
+            },
             move_semantics: match full.move_semantics > own.move_semantics {
                 true => full.move_semantics,
                 false => HMIRMoveSemantics::POD,

@@ -1,9 +1,9 @@
 #include <stdio.h>
 
 struct Policy {
-    fn apply(^^int) -> ^^int;
-    fn alternate(^^int) -> ^^int;
-    type item;
+    fn apply(-^int) -> -^int;
+    fn alternate(-^int) -> -^int;
+    -type item;
     unsigned int flag : 1;
     int amount;
 };

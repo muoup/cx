@@ -21,9 +21,19 @@ pub(crate) fn evaluate(
     span: &TokenRange,
     run: impl FnOnce(&mut LocalLoweringContext, Option<HMIRTypeID>) -> CHLResult<HMIRValue>,
 ) -> EvalResult<HMIRValue> {
+    let mut key = std::borrow::Cow::Borrowed(args);
+    for (index, arg) in args.iter().enumerate() {
+        if types::polymorphic(context.env(), arg.ty())
+            && let Some(ty) = value::as_type(arg)
+        {
+            let concrete = types::universe(context.env_mut(), ty, span);
+            key.to_mut()[index] = arg.clone().with_ty(concrete);
+        }
+    }
+    let args = key.as_ref();
     let resolver = context.env().resolver();
     if let Some(value) = resolver.generated(def, args) {
-        return Ok(value.clone());
+        return Ok(value.clone().with_ty(universe));
     }
 
     let mut canonical = None;

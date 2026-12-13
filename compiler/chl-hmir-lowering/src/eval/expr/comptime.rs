@@ -139,7 +139,10 @@ fn evaluate(
                 || staged::is_code(context, target)
         });
         let value = match expected {
-            Some(expected) => coerce::implicit::standard(context, value, expected, &span)?,
+            Some(expected) => {
+                let expected = types::infer(context.env_mut(), expected, value.ty(), &span)?;
+                coerce::implicit::standard(context, value, expected, &span)?
+            }
             None => coerce::promotion::std_rvalue(context, value, &span)?,
         };
         Ok(Evaluation::Ready(converge(context, value, &span)?))

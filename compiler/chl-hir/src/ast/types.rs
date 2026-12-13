@@ -1,6 +1,6 @@
 use chl_namespace::module::QualifiedName;
 use chl_tokens::TokenRange;
-use chl_util::{identifier::CHLIdent};
+use chl_util::identifier::CHLIdent;
 
 use crate::ast::{
     expression::HIRExpression, function::HIRFunctionPrototype, modifiers::HIRTypeQualifiers,
@@ -90,6 +90,23 @@ pub struct HIRTaggedVariant {
     pub range: TokenRange,
 }
 
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, speedy::Readable, speedy::Writable)]
+pub enum Qualifier {
+    Independent,
+    Implicit,
+    Contextual,
+}
+
+impl std::fmt::Display for Qualifier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Independent => "-",
+            Self::Implicit => "",
+            Self::Contextual => "+",
+        })
+    }
+}
+
 pub const ANONYMOUS_MEMBER_PREFIX: &str = "__anonymous_member_";
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
@@ -101,13 +118,11 @@ pub enum HIRTypeKind {
         args: Option<Vec<HIRExpression>>,
     },
     // 'type', the type of types
-    Universe,
-    ContextualUniverse,
-    PolymorphicUniverse,
+    Universe(Qualifier),
     Auto,
     Computed(Box<HIRExpression>),
     // '^T', code producing a 'T'
-    Staged(Box<HIRType>, bool),
+    Staged(Box<HIRType>, Qualifier),
     Strong(Box<HIRType>),
     ScopedTag(HIRTagKind, Box<HIRType>),
 

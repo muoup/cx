@@ -114,7 +114,7 @@ impl Locals<'_> {
                 self.references.entry(*local).or_insert(expr);
             }
             HMIRExprKind::Type(ty) => {
-                let _: Result<_, ()> = ty.map(
+                let _: Result<chl_hmir::ty::HMIRExprType, ()> = ty.map(
                     &mut children,
                     |children, id| {
                         children.push(*id);

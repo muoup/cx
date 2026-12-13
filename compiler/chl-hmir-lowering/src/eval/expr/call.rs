@@ -6,7 +6,7 @@ pub(crate) mod lifted;
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunction, HMIRFunctionStage,
     expr::HMIRExprID,
-    ty::{HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext},
+    ty::{Contextuality, HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext},
 };
 use chl_log::{
     CHLResult,
@@ -75,7 +75,7 @@ pub(crate) fn apply_type(
         || signature.is_variadic()
         || !matches!(
             env.resolve_kind(*signature.return_type()),
-            HMIRTypeKind::Type | HMIRTypeKind::ContextualType
+            HMIRTypeKind::Type(_)
         )
     {
         return Ok(Evaluation::Ready(callee));
@@ -164,9 +164,26 @@ fn apply(
     )?;
 
     let referent = context.env().referent(callee.ty());
+    let adapted = context.is_comptime()
+        && signature.stage() == HMIRFunctionStage::Comptime
+        && match def {
+            Some(def) => {
+                let original = symbol::value_type(context.env_mut(), def)?;
+                original != referent
+                    && matches!(context.env().resolve_kind(original),
+                    HMIRTypeKind::Function { signature: supplied, .. }
+                        if types::accepts_callback(context.env(), supplied, &signature))
+            }
+            None => false,
+        };
     if let Some((def, function)) = declared.filter(|(_, function)| {
-        dependent::applies(context, referent)
-            || function.prototype().is_constexpr() && args.iter().flatten().any(|&arg| lifted::quotation(body, arg).is_some())
+        !adapted
+            && (dependent::applies(context, referent)
+                || function.prototype().is_constexpr()
+                    && args
+                        .iter()
+                        .flatten()
+                        .any(|&arg| lifted::quotation(body, arg).is_some()))
     }) {
         if !partial {
             context_require(context, span, signature.contract().is_safe(), false)?;
@@ -286,12 +303,19 @@ fn arguments(
         let param = signature.params().get(index).map(|param| *param.ty());
         values.push(match (applied.next().flatten(), *arg, param) {
             (Some(value), _, _) => Some(value),
+            (None, Some(arg), Some(ty))
+                if signature.stage() == HMIRFunctionStage::Comptime
+                    && staged::is_code(context, ty) =>
+            {
+                Some(staged::argument(context, body, arg, ty)?.ready()?)
+            }
             (None, Some(arg), Some(ty)) => {
                 let value = eval_expected(context, body, arg, Some(ty))?.complete(
                     context,
                     body,
                     Some(ty),
                 )?;
+                let ty = types::infer(context.env_mut(), ty, value.ty(), body.expr(arg).span())?;
                 Some(coerce::implicit::standard(
                     context,
                     value,
@@ -427,7 +451,23 @@ pub(crate) fn hmir_call(
                 let unavailable = "this function".into();
                 return Err(hmir_error(span, &mir::COMPTIME_UNAVAILABLE, unavailable).into());
             };
-            return dependent::apply(context, def, args.into_iter().map(Some).collect(), &[], span);
+            let mode = params
+                .iter()
+                .zip(&args)
+                .filter(|(param, _)| types::polymorphic(context.env(), *param.ty()))
+                .map(|(_, arg)| types::contextuality(context.env(), arg.ty()))
+                .fold(Contextuality::Independent, Contextuality::max);
+            let result =
+                types::instantiate(context.env_mut(), *signature.return_type(), mode, span)?;
+            let values = args.into_iter().map(Some).collect();
+            let value = dependent::apply(context, def, values, &[], span)?;
+            if context.is_runtime() || signature.stage() != HMIRFunctionStage::Comptime {
+                return Ok(value);
+            }
+            let span = span.clone();
+            return value.map(context, move |context, value| {
+                coerce::implicit::standard(context, value, result, &span)
+            });
         }
     }
 

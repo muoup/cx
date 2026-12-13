@@ -1,0 +1,8 @@
+/* CHL-ERROR: error[T0013] */
+comptime ^int ignore(^int x) => emit 1;
+
+int main() {
+    int x = 1;
+    -^int y = ignore(emit x);
+    return y;
+}

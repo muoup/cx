@@ -1,7 +1,7 @@
 ==================
 contextual types and independent code
 ==================
-comptime !type wrap(^^int value) => int;
+comptime +type wrap(-^int value) => int;
 ---
 
 (source_file
@@ -32,15 +32,14 @@ comptime !type wrap(^^int value) => int;
 ==================
 polymorphic types and contextual quotes
 ==================
-comptime ?type identity(?type T) => T;
-comptime ^int add(^int x) => !emit (x + 1);
+comptime type identity(type T) => T;
+comptime +^int add(+^int x) => +emit (x + 1);
 ---
 
 (source_file
   (comptime_function_definition
     (keyword)
     (type
-      (operator)
       (keyword))
     (callable_name
       (qualified_name
@@ -48,7 +47,6 @@ comptime ^int add(^int x) => !emit (x + 1);
     (parameter_list
       (parameter
         (type
-          (operator)
           (keyword))
         (declarator
           (identifier))))

@@ -5,15 +5,16 @@ pub(crate) mod signature;
 pub(crate) use super::flow::{Incomplete, IncompleteReason};
 pub(crate) use super::subject::{detached, placeholder, shadow, shadowed, subject, typed};
 pub(crate) use arguments::{
-    Deduction, Pending, bind, blocking, generated, generates_type, infer, infer_from_types, undeduced,
+    Deduction, Pending, bind, blocking, generated, generates_type, infer, infer_from_types,
+    undeduced,
 };
 
 use chl_hmir::{
     HMIRBodyContext,
     expr::HMIRExprID,
     ty::{
-        HMIRExprType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRTypeSemantics,
-        context::HMIRTypeContext,
+        Contextuality, HMIRExprType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+        aggregate::HMIRTypeSemantics, context::HMIRTypeContext,
     },
 };
 use chl_log::catalogue::typecheck;
@@ -135,12 +136,7 @@ pub(crate) fn complete(
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     match expected {
-        Some(expected)
-            if matches!(
-                context.env().resolve_kind(expected),
-                HMIRTypeKind::Type | HMIRTypeKind::ContextualType
-            ) =>
-        {
+        Some(expected) if matches!(context.env().resolve_kind(expected), HMIRTypeKind::Type(_)) => {
             apply_type(context, body, evaluation, span)
         }
         _ => evaluation.try_complete(context, body, expected),
@@ -179,8 +175,8 @@ pub(crate) fn described_type(
         value::as_type,
         move |context, _, value, _| {
             let value = match *context.env().resolve_kind(context.env().referent(value.ty())) {
-                HMIRTypeKind::Staged(inner, true)
-                    if matches!(context.env().resolve_kind(inner), HMIRTypeKind::Type | HMIRTypeKind::ContextualType) =>
+                HMIRTypeKind::Staged(inner, Contextuality::Independent)
+                    if matches!(context.env().resolve_kind(inner), HMIRTypeKind::Type(_)) =>
                 {
                     coerce::implicit::standard(context, value, inner, &span)?
                 }
@@ -188,11 +184,11 @@ pub(crate) fn described_type(
             };
             let subject = context.env().referent(value.ty());
             let described = match context.env().resolve_kind(subject) {
-                HMIRTypeKind::Type | HMIRTypeKind::ContextualType if subject != value.ty() => {
+                HMIRTypeKind::Type(_) if subject != value.ty() => {
                     let value = coerce::promotion::reference_load(context, value, subject, &span)?;
                     value::as_type(&value)
                 }
-                HMIRTypeKind::Type | HMIRTypeKind::ContextualType => value::as_type(&value),
+                HMIRTypeKind::Type(_) => value::as_type(&value),
                 _ => None,
             };
             let Some(ty) = described else {
@@ -202,14 +198,15 @@ pub(crate) fn described_type(
                 );
                 return Err(hmir_error(&span, &typecheck::EXPECTED_TYPE, found).into());
             };
-            let ty = if matches!(context.env().resolve_kind(subject), HMIRTypeKind::ContextualType)
+            let ty = if let HMIRTypeKind::Type(mode) = *context.env().resolve_kind(subject)
+                && mode == Contextuality::Contextual
                 && !types::contextual(context.env(), ty)
             {
                 types::qualify::specify(
                     context,
                     ty,
                     HMIRTypeSemantics {
-                        contextual: true,
+                        contextual: mode,
                         ..Default::default()
                     },
                     &span,

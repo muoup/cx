@@ -1,16 +1,17 @@
 use crate::parse::{
-    expressions::{parse_argument, parse_expr},
     ParserData,
+    expressions::{parse_argument, parse_expr},
 };
 use crate::{assert_token_matches, log::parse_point_error, peek_kind, try_next};
 use chl_hir::ast::expression::HIRExpression;
+use chl_hir::ast::types::Qualifier;
 use chl_hir::ast::{
-    modifiers::{HIRTypeQualifiers, LinkageMode, HIR_CONST, HIR_RESTRICT, HIR_VOLATILE},
+    modifiers::{HIR_CONST, HIR_RESTRICT, HIR_VOLATILE, HIRTypeQualifiers, LinkageMode},
     types::{HIRType, HIRTypeKind, HIRTypeLookup},
 };
 use chl_hir::intrinsic_types::is_intrinsic_type;
-use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
+use chl_log::catalogue::parse::*;
 use chl_namespace::module::QualifiedName;
 use chl_tokens::token::{AttributeType, SpecifierType, TokenKind};
 use chl_tokens::{identifier, intrinsic, keyword, operator, punctuator, specifier, TokenIter};
@@ -25,14 +26,14 @@ pub(super) enum TypePosition {
     Cast,
 }
 
-fn qualified_universe(data: &ParserData) -> bool {
+pub(super) fn qualified_type(data: &ParserData) -> bool {
     !data.c_mode
         && matches!(
             data.tokens
                 .slice
                 .get(data.tokens.index + 1)
                 .map(|token| &token.kind),
-            Some(keyword!(Type))
+            Some(keyword!(Type) | operator!(Caret))
         )
 }
 
@@ -48,7 +49,7 @@ pub(super) fn starts_type(data: &mut ParserData, position: TypePosition) -> CHLR
         TokenKind::CompilerIdentifier(name) if matches!(name.as_str(), "strong" | "type") => {
             !data.c_mode && !data.in_include()
         }
-        operator!(Exclamation) | punctuator!(QuestionMark) => qualified_universe(data),
+        operator!(Plus) | operator!(Minus) => qualified_type(data),
         operator!(Caret) => !data.c_mode,
 
         identifier!() => {
@@ -281,19 +282,9 @@ fn parse_type_base(data: &mut ParserData, scope: TagScope) -> CHLResult<HIRType>
             Ok(HIRTypeKind::Auto.to_type())
         }
 
-        punctuator!(QuestionMark) if qualified_universe(data) => {
-            data.tokens.next();
-            data.tokens.next();
-            Ok(HIRTypeKind::PolymorphicUniverse.to_type())
-        }
-        operator!(Exclamation) if qualified_universe(data) => {
-            data.tokens.next();
-            data.tokens.next();
-            Ok(HIRTypeKind::ContextualUniverse.to_type())
-        }
         keyword!(Type) => {
             data.tokens.next();
-            Ok(HIRTypeKind::Universe.to_type())
+            Ok(HIRTypeKind::Universe(Qualifier::Implicit).to_type())
         }
 
         TokenKind::CompilerIdentifier(name)

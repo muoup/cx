@@ -1,3 +1,4 @@
+use crate::ty::Qualifier;
 use std::cell::Cell;
 
 use chl_tokens::TokenRange;
@@ -163,14 +164,14 @@ impl HMIRBodyContext {
     }
 
     pub fn is_polymorphic_type(&self, id: HMIRExprID) -> bool {
-        matches!(self.expr(id).kind(), HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::PolymorphicType))
+        matches!(self.expr(id).kind(), HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type(Qualifier::Implicit) | HMIRExprTypeKind::Staged(_, Qualifier::Implicit)))
     }
 
     // Whether the expression is the type 'type' itself
     pub fn is_type_kind(&self, id: HMIRExprID) -> bool {
         matches!(
             self.expr(id).kind(),
-            HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type | HMIRExprTypeKind::ContextualType | HMIRExprTypeKind::PolymorphicType)
+            HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type(_))
         )
     }
 

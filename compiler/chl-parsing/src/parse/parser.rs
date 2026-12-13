@@ -1,14 +1,14 @@
 use rustc_hash::FxHashMap;
 
 use chl_hir::ast::{
+    HIR, HIRDefinition, HIRStmt,
     expression::{HIRExprKind, HIRExpression},
     function::{HIRFunctionKind, HIRParameter},
     modifiers::{HIRSymbolNameScheme, LinkageMode},
     types::HIRTypeKind,
-    HIRDefinition, HIRStmt, HIR,
 };
-use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
+use chl_log::catalogue::parse::*;
 use chl_namespace::lookup::candidates;
 use chl_namespace::module::{ModulePath, NamespacePath, QualifiedName};
 use chl_preparse_data::registry::GlobalPreparseRegistry;
@@ -204,10 +204,7 @@ impl<'a> ParserData<'a> {
 
     pub(super) fn note_parameter(&mut self, parameter: &HIRParameter) {
         if let Some(name) = &parameter.name {
-            let kind = if matches!(
-                parameter.ty.kind,
-                HIRTypeKind::Universe | HIRTypeKind::ContextualUniverse | HIRTypeKind::PolymorphicUniverse
-            ) {
+            let kind = if matches!(parameter.ty.kind, HIRTypeKind::Universe(_)) {
                 LocalName::Type
             } else {
                 LocalName::Value

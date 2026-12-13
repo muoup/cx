@@ -1,7 +1,11 @@
 use chl_hir::ast::types::HIRTagKind;
 use chl_hmir::{
-    HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunctionStage, ty::{
-        HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRFieldDef, context::HMIRTypeContext, intrinsic::{HMIRFloatWidth, HMIRIntWidth},
+    HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunctionStage,
+    ty::{
+        HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+        aggregate::HMIRFieldDef,
+        context::HMIRTypeContext,
+        intrinsic::{HMIRFloatWidth, HMIRIntWidth},
     },
 };
 use chl_log::{
@@ -10,8 +14,8 @@ use chl_log::{
 };
 use chl_mir::{
     MIRField, MIRFloatType, MIRFnParam, MIRFnPrototype, MIRFnSignature, MIRIntType, MIRType,
-    MIRTypeLayout, MIRUndefined,
-    MIRTypeID, MIRTypeKind, MIRTypeMetadata, ty::interface::MTRegistry,
+    MIRTypeID, MIRTypeKind, MIRTypeLayout, MIRTypeMetadata, MIRUndefined,
+    ty::interface::MTRegistry,
 };
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
@@ -209,10 +213,7 @@ fn lower_underlying(
         }
 
         HMIRTypeKind::Void | HMIRTypeKind::Unreachable => MIRTypeKind::Void,
-        HMIRTypeKind::Type
-        | HMIRTypeKind::ContextualType | HMIRTypeKind::PolymorphicType
-        | HMIRTypeKind::Staged(..)
-        | HMIRTypeKind::Dependent => {
+        HMIRTypeKind::Type(_) | HMIRTypeKind::Staged(..) | HMIRTypeKind::Dependent => {
             unreachable!("comptime-only types are not lowered")
         }
         HMIRTypeKind::Str(Some(_)) => {

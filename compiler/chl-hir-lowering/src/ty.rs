@@ -1,3 +1,4 @@
+use chl_hir::ast::types::Qualifier;
 use chl_hir::ast::{
     function::HIRFunctionPrototype,
     modifiers::{HIR_CONST, HIR_VOLATILE},
@@ -57,8 +58,8 @@ pub(crate) fn lower_return_type<'a>(
 
 fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -> CHLResult<HMIRExprID> {
     let span = &ty.range;
-    if let Some((params, result, independent)) = staged_signature(ty) {
-        return lower_staged_type(context, params, result, independent, span);
+    if let Some((params, result, qualifier)) = staged_signature(ty) {
+        return lower_staged_type(context, params, result, qualifier, span);
     }
 
     let kind = match &ty.kind {
@@ -71,9 +72,7 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
             let (args, named) = lower_arguments(context, args)?;
             return Ok(context.push(HMIRExprKind::Call { callee, args, named }, span));
         }
-        HIRTypeKind::PolymorphicUniverse => HMIRExprTypeKind::PolymorphicType,
-        HIRTypeKind::ContextualUniverse => HMIRExprTypeKind::ContextualType,
-        HIRTypeKind::Universe => return Ok(context.type_of_types(span)),
+        HIRTypeKind::Universe(q) => HMIRExprTypeKind::Type(*q),
         HIRTypeKind::Auto => return Ok(context.hole(span)),
         HIRTypeKind::Computed(expr) => {
             let operand = lower_expr(context, expr)?;
@@ -182,17 +181,17 @@ fn lower_type_name(
 
 // The shape of a staged value: '^T', or a comptime function over code such as 'fn(^A) -> ^T'.
 // The result is listed by the type of code it carries; parameters are as declared.
-fn staged_signature(ty: &HIRType) -> Option<(Vec<&HIRType>, &HIRType, bool)> {
+fn staged_signature(ty: &HIRType) -> Option<(Vec<&HIRType>, &HIRType, Qualifier)> {
     match &ty.kind {
-        HIRTypeKind::Staged(result, independent) => Some((Vec::new(), result, *independent)),
+        HIRTypeKind::Staged(result, qualifier) => Some((Vec::new(), result, *qualifier)),
         HIRTypeKind::Function { prototype, .. } if !prototype.noreturn => {
-            let HIRTypeKind::Staged(result, independent) = &prototype.return_type.kind else {
+            let HIRTypeKind::Staged(result, qualifier) = &prototype.return_type.kind else {
                 return None;
             };
             Some((
                 prototype.params.iter().map(|param| &param.ty).collect(),
                 result,
-                *independent,
+                *qualifier,
             ))
         }
         _ => None,
@@ -203,10 +202,10 @@ fn lower_staged_type<'a>(
     context: &mut BodyLowering<'a>,
     params: Vec<&'a HIRType>,
     result: &'a HIRType,
-    independent: bool,
+    qualifier: Qualifier,
     span: &TokenRange,
 ) -> CHLResult<HMIRExprID> {
-    let kind = HMIRExprTypeKind::Staged(lower_type(context, result)?, independent);
+    let kind = HMIRExprTypeKind::Staged(lower_type(context, result)?, qualifier);
     let result = context.expr_type(kind, HMIRTypeSemantics::default(), None, span);
     if params.is_empty() {
         return Ok(result);
@@ -309,7 +308,7 @@ fn lower_aggregate_type(
         volatile: false,
         unsafe_move: attributes.unsafe_move,
         comptime: attributes.comptime,
-        contextual: false,
+        contextual: Default::default(),
         move_semantics,
     };
 

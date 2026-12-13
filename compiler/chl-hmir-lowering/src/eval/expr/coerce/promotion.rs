@@ -1,3 +1,4 @@
+use chl_hmir::ty::Contextuality;
 use chl_hmir::ty::{
     HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
     context::HMIRTypeContext,
@@ -50,7 +51,7 @@ pub(crate) fn operand(
     if context.is_comptime()
         && matches!(
             context.env().resolve_kind(value.ty()),
-            HMIRTypeKind::Staged(_, true)
+            HMIRTypeKind::Staged(_, Contextuality::Independent)
         )
     {
         let value = flow::top(staged::materialize(context, value, span))?;

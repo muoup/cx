@@ -2,6 +2,7 @@ use chl_util::identifier::CHLIdent;
 use std::fmt::{Debug, Display, Formatter, Result};
 
 use crate::ast::{
+    HIR, HIRDefinition, HIRStmt,
     expression::{
         HIRBinOp, HIRBlockKind, HIRExprKind, HIRExpression, HIRInitIndex, HIRMemberDesignator,
     },
@@ -9,7 +10,6 @@ use crate::ast::{
     global_var::{HIREnumVariant, HIRGlobalVariable},
     pattern::{HIRBindingMode, HIRPattern},
     types::{HIRAggregateAttributes, HIRField, HIRMoveSemantics, HIRType, HIRTypeKind},
-    HIRDefinition, HIRStmt, HIR,
 };
 
 // Helper struct for indented formatting of CHLExpr
@@ -261,8 +261,8 @@ impl<'a> Display for HIRExprFormatter<'a> {
                 }
                 Ok(())
             }
-            HIRExprKind::Emit { expr, independent } => {
-                writeln!(f, "{}Emit", if *independent { "" } else { "!" })?;
+            HIRExprKind::Emit { expr, qualifier } => {
+                writeln!(f, "{qualifier}Emit")?;
                 HIRExprFormatter::new(expr, self.depth + 1).fmt(f)
             }
             HIRExprKind::Comptime { expr } => {
@@ -482,8 +482,8 @@ impl Display for HIRBinOp {
             HIRBinOp::RShift => write!(f, ">>"),
             HIRBinOp::Pipe { index, emit } => {
                 write!(f, "|>({index})")?;
-                if let Some(independent) = emit {
-                    f.write_str(if *independent { " emit" } else { " !emit" })?;
+                if let Some(qualifier) = emit {
+                    write!(f, " {qualifier}emit")?;
                 }
                 Ok(())
             }
@@ -539,13 +539,11 @@ impl Display for HIRTypeKind {
                 }
                 Ok(())
             }
-            HIRTypeKind::ContextualUniverse => write!(f, "!type"),
-            HIRTypeKind::PolymorphicUniverse => write!(f, "?type"),
-            HIRTypeKind::Universe => write!(f, "type"),
+            HIRTypeKind::Universe(q) => write!(f, "{q}type"),
             HIRTypeKind::Auto => write!(f, "auto"),
             HIRTypeKind::Computed(expr) => write!(f, "@type({expr})"),
-            HIRTypeKind::Staged(inner, independent) => {
-                write!(f, "{}{inner}", if *independent { "^^" } else { "^" })
+            HIRTypeKind::Staged(inner, qualifier) => {
+                write!(f, "{qualifier}^{inner}")
             }
             HIRTypeKind::Strong(inner) => write!(f, "@strong {inner}"),
             HIRTypeKind::ScopedTag(_, inner) => write!(f, "{inner}"),

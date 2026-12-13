@@ -1,4 +1,5 @@
 use chl_hir::ast::types::HIRTagKind;
+use chl_hir::ast::types::Qualifier;
 use chl_intrinsics::Intrinsic;
 use chl_namespace::module::QualifiedName;
 use chl_tokens::TokenRange;
@@ -52,7 +53,7 @@ pub enum HMIRExprKind {
     Quote {
         params: Vec<HMIRLocalID>,
         body: HMIRExprID,
-        independent: Option<bool>,
+        qualifier: Option<Qualifier>,
     },
     Reify {
         signature: HMIRExprID,

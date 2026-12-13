@@ -360,15 +360,24 @@ fn comptime_value(
     global: &HMIRComptimeGlobal,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let declared =
-        flow::top(flow::boundary(eval_type(context, global.body(), global.ty()))?.description())?;
-    if !matches!(
-        context.env().resolve_kind(declared),
-        HMIRTypeKind::Type | HMIRTypeKind::ContextualType
-    ) {
-        types::require_nonreference(context.env(), declared, "a global variable declaration", span)?;
-        let value = eval::eval_comptime(context, global.body(), global.initializer(), Some(declared))?;
-        types::require_nonreference(context.env(), value.ty(), "a global variable declaration", span)?;
+    let declared = flow::top(
+        flow::boundary(eval::eval_annotation(context, global.body(), global.ty()))?.description(),
+    )?;
+    if !matches!(context.env().resolve_kind(declared), HMIRTypeKind::Type(_)) {
+        types::require_nonreference(
+            context.env(),
+            declared,
+            "a global variable declaration",
+            span,
+        )?;
+        let value =
+            eval::eval_comptime(context, global.body(), global.initializer(), Some(declared))?;
+        types::require_nonreference(
+            context.env(),
+            value.ty(),
+            "a global variable declaration",
+            span,
+        )?;
         let value: HMIRValue =
             comptime::independent(context, value, "a comptime global initializer", span)?.into();
         let origin = (!matches!(
@@ -402,6 +411,7 @@ fn comptime_value(
                 ),
             },
         )?;
+    let declared = types::infer(context.env_mut(), declared, value.ty(), span)?;
     eval::coerce::implicit::standard(context, value, declared, span)
 }
 

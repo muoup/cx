@@ -1,3 +1,4 @@
+use chl_hir::ast::types::Qualifier;
 use rustc_hash::FxHashSet;
 
 use chl_hmir::{
@@ -232,7 +233,7 @@ fn validate_expr(
                 HMIRDeclaredMove::CopyTraits(_)
             ) =>
         {
-            ty.kind().map(
+            ty.kind().map::<_, _, _, Qualifier, _>(
                 &mut (validation, context),
                 |(validation, context), expr| {
                     validate_expr(validation, context, function, *expr, true)

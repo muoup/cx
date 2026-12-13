@@ -1,0 +1,5 @@
+/* CHL-ERROR: error[T0013] */
+comptime -^int only(-^int x) => x;
+comptime ^int cb(fn f(^int) -> ^int) => f(emit 1);
+
+int main() => cb(only);

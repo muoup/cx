@@ -1,17 +1,18 @@
 use crate::{
     assert_token_matches,
     log::{parse_point_error, parse_underline_error},
-    next_kind, parse::try_parse_qualified_name, try_next,
+    next_kind,
+    parse::try_parse_qualified_name,
+    try_next,
 };
-use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
+use chl_log::catalogue::parse::*;
 use chl_namespace::module::{NamespacePath, QualifiedName};
 use chl_namespace::scope::ImportScope;
 use chl_preparse_data::{Import, ImportPath, PreparseContents};
 use chl_tokens::{
-    identifier, intrinsic, keyword, operator, punctuator, specifier,
+    TokenIter, TokenRange, identifier, intrinsic, keyword, operator, punctuator, specifier,
     token::{KeywordType, PunctuatorType, SpecifierType, Token, TokenKind},
-    TokenIter, TokenRange,
 };
 use chl_util::identifier::CHLIdent;
 
@@ -200,12 +201,14 @@ fn scan_comptime_type(
     let mut tokens = tokens.clone();
     let trailing = match &tokens.next()?.kind {
         intrinsic!(Auto) => true,
-        operator!(Exclamation) | punctuator!(QuestionMark) if matches!(&tokens.next()?.kind, keyword!(Type)) => false,
+        operator!(Plus) | operator!(Minus) if matches!(&tokens.next()?.kind, keyword!(Type)) => {
+            false
+        }
         keyword!(Type) => false,
         _ => return None,
     };
     let universe = |tokens: &mut TokenIter| {
-        try_next!(tokens, operator!(Exclamation) | punctuator!(QuestionMark));
+        try_next!(tokens, operator!(Plus) | operator!(Minus));
         try_next!(tokens, keyword!(Type))
     };
     let name = try_parse_qualified_name(&mut tokens).ok()??;

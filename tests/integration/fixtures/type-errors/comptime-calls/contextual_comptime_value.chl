@@ -1,4 +1,4 @@
-comptime ^type invalid() => !emit int;
+comptime ^type invalid() => emit int;
 
 int main() {
     invalid();

@@ -1,3 +1,4 @@
+use chl_hir::ast::types::Qualifier;
 use rustc_hash::FxHashMap;
 use std::mem;
 
@@ -398,7 +399,7 @@ impl<'a> BodyLowering<'a> {
     }
 
     pub(crate) fn type_of_types(&mut self, span: &TokenRange) -> HMIRExprID {
-        self.type_ref(HMIRExprTypeKind::Type, span)
+        self.type_ref(HMIRExprTypeKind::Type(Qualifier::Implicit), span)
     }
 
     pub(crate) fn type_op(&mut self, op: HMIRTypeOp, span: &TokenRange) -> HMIRExprID {

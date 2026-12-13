@@ -63,23 +63,35 @@ pub(super) fn convert(
     if same_identity
         && matches!(
             (env.resolve_kind(source), env.resolve_kind(target)),
-            (HMIRTypeKind::Type, HMIRTypeKind::ContextualType)
+            (HMIRTypeKind::Type(from), HMIRTypeKind::Type(to)) if from <= to
         )
     {
         return Ok(Coercion::Applied(value.with_ty(target)));
     }
-    if let (HMIRTypeKind::Staged(from, true), HMIRTypeKind::Staged(to, false)) =
+    if let (HMIRTypeKind::Staged(from, a), HMIRTypeKind::Staged(to, b)) =
         (env.resolve_kind(source), env.resolve_kind(target))
         && same_identity
+        && a <= b
         && compatible(env, *from, *to)
         && qualified(env, *from, *to)
+    {
+        return Ok(Coercion::Applied(value.with_ty(target)));
+    }
+    if same_identity
+        && let (
+            HMIRTypeKind::Function {
+                signature: from, ..
+            },
+            HMIRTypeKind::Function { signature: to, .. },
+        ) = (env.resolve_kind(source), env.resolve_kind(target))
+        && types::accepts_callback(env, from, to)
     {
         return Ok(Coercion::Applied(value.with_ty(target)));
     }
     let staged_unreachable = same_identity
         && matches!(
             (env.resolve_kind(source), env.resolve_kind(target)),
-            (HMIRTypeKind::Staged(inner, x), HMIRTypeKind::Staged(_, y)) if (*x || !*y) && unreachable(*inner)
+            (HMIRTypeKind::Staged(inner, x), HMIRTypeKind::Staged(_, y)) if x <= y && unreachable(*inner)
         );
     if unreachable(source)
         || staged_unreachable
@@ -397,7 +409,7 @@ fn eta(
     span: &TokenRange,
 ) -> CHLResult<Coercion> {
     let env = context.env();
-    let HMIRTypeKind::Staged(result, independent) = *env.resolve_kind(*to.return_type()) else {
+    let HMIRTypeKind::Staged(result, result_mode) = *env.resolve_kind(*to.return_type()) else {
         return Ok(Coercion::Unapplied(value));
     };
     if from.is_variadic() {
@@ -432,11 +444,11 @@ fn eta(
     let mut params = Vec::with_capacity(from.params().len());
     for (param, expected) in from.params().iter().zip(to.params()) {
         let ty = match *context.env().resolve_kind(*expected.ty()) {
-            HMIRTypeKind::Staged(_, iwf) => {
-                if independent && !iwf {
+            HMIRTypeKind::Staged(_, input_mode) => {
+                if input_mode > result_mode {
                     return Ok(Coercion::Unapplied(value));
                 }
-                staged::code_type(context.env_mut(), *param.ty(), iwf, span)?
+                staged::code_type(context.env_mut(), *param.ty(), input_mode, span)?
             }
             _ => *param.ty(),
         };
@@ -445,7 +457,7 @@ fn eta(
     let result = staged::code_type(
         context.env_mut(),
         if discarding { result } else { returned },
-        independent,
+        result_mode,
         span,
     )?;
     let lifted = HMIRFnSignature::new(

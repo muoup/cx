@@ -2,7 +2,7 @@ use chl_hmir::{
     HMIRBodyContext,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
+    ty::{Contextuality, HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
 };
 use chl_log::{
     CHLResult,
@@ -20,7 +20,7 @@ use crate::{
     eval::{
         EvalResult, coerce,
         control::{self, closing},
-        deduce, eval_expected, eval_type,
+        deduce, eval_annotation, eval_expected,
         expr::place,
         flow::{self, ComptimeStop, EvalExit, Evaluation, RuntimeStop, StopReason},
         staged, storage, types,
@@ -116,7 +116,7 @@ pub(crate) fn eval_let(
         let kind = ("a reference".into(), "a local variable declaration".into());
         return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, kind).into());
     }
-    let declared = eval_type(context, body, local.ty())?;
+    let declared = eval_annotation(context, body, local.ty())?;
     if let Some(ty) = declared.known().copied()
         && context.is_runtime()
         && staged::is_code(context, ty)
@@ -138,7 +138,8 @@ pub(crate) fn eval_let(
     if let Some((operand, unsafe_)) = adoption {
         return place::adopt(context, body, span, local_id, declared, operand, unsafe_);
     }
-    let storage = match declared.known().copied() {
+    let infer_mode = body.is_polymorphic_type(local.ty()) && initializer.is_some();
+    let storage = match declared.known().copied().filter(|_| !infer_mode) {
         Some(ty) if demand::complete(context.env_mut(), ty)? => {
             Some(declare(context, body, local_id, ty, span)?)
         }
@@ -154,6 +155,7 @@ pub(crate) fn eval_let(
 
     let Some(initializer) = initializer else {
         let ty = declared.complete(context, body, None)?;
+        let ty = types::instantiate(context.env_mut(), ty, Contextuality::Contextual, span)?;
         let storage = match storage {
             Some(storage) => storage,
             None => declare(context, body, local_id, ty, span)?,
@@ -171,6 +173,12 @@ pub(crate) fn eval_let(
     let span = span.clone();
     let inferred_whole = matches!(body.expr(local.ty()).kind(), HMIRExprKind::Hole(_));
     value.and_then(context, body, move |context, body, value| {
+        let declared = match declared.known() {
+            Some(&ty) if infer_mode => {
+                Evaluation::Ready(types::infer(context.env_mut(), ty, value.ty(), &span)?)
+            }
+            _ => declared,
+        };
         let value = match declared.known() {
             Some(ty) => coerce::implicit::standard(context, value, *ty, &span)?,
             None => value,
