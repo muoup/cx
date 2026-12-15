@@ -81,9 +81,9 @@ type Spring = {
 
 // Per level (tier, clump, leaf): natural frequency range in Hz, damping ratio, and lean in degrees at full wind.
 const levels = [
-    {hz: [0.9, 1.2], ratio: 0.2, reach: 0.4},
-    {hz: [1.5, 2.4], ratio: 0.14, reach: 2.4},
-    {hz: [2.6, 4], ratio: 0.1, reach: 6},
+    {hz: [0.9, 1.2], ratio: 0.28, reach: 0.3},
+    {hz: [1.5, 2.4], ratio: 0.22, reach: 1.6},
+    {hz: [2.6, 4], ratio: 0.18, reach: 4},
 ];
 
 function hash(n: number) {

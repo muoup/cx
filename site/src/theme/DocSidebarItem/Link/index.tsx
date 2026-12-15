@@ -15,5 +15,5 @@ export default function LinkWrapper(props: Props): ReactNode {
         return <Link {...props} />;
     }
 
-    return <Link {...props} item={{...props.item, label: chapter.title}} data-chapter={chapter.number} />;
+    return <Link {...props} item={{...props.item, label: chapter.title}} data-chapter={String(chapter.number).padStart(2, "0")} />;
 }

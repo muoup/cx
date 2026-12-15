@@ -19,7 +19,7 @@ export default function ChapterList(): ReactNode {
             {chapters.map(({number, title, href, docId}) => (
                 <li key={href}>
                     <Link className={styles.chapter} to={href}>
-                        <span className={styles.number}>{number}</span>
+                        <span className={styles.number}>{String(number).padStart(2, "0")}</span>
                         <span>
                             <span className={styles.title}>{title}</span>
                             {docId && docs[docId]?.description && (

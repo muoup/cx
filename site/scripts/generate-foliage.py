@@ -70,6 +70,52 @@ def tier(rng, R, lobe, leaf_len, leaf_share, cls, px, ids):
         out.append(part(2, (x, y), leaf(rng, x, y, b + rng.uniform(-0.35, 0.35), L, cls), f' data-parent="{cid}"'))
     return out
 
+def along(stem, t):
+    start, control, end = stem
+    return (1 - t) ** 2 * start + 2 * (1 - t) * t * control + t ** 2 * end
+
+
+def branch(rng, stem, length, count):
+    start, control, end = stem
+
+    def point(z):
+        return f"{f(z.real)},{f(z.imag)}"
+
+    normal = 1j * (control - start) / abs(control - start) * length * 0.074
+    path = f"M{point(start - normal)} Q{point(control - normal * 0.5)} {point(end)} Q{point(control + normal * 0.5)} {point(start + normal)}Z"
+    out = [f'<path d="{path}"/>']
+    for i in range(count + 1):
+        tip = i == count
+        t = 0.99 if tip else (i + rng.uniform(0.3, 0.85)) / (count + 0.5)
+        p = along(stem, t)
+        v = along(stem, t + 0.01) - p
+        direction = v / abs(v)
+        if not tip:
+            angle = (-1) ** i * rng.uniform(0.62, 1.17)
+            direction *= complex(math.cos(angle), math.sin(angle))
+        d = direction * length * rng.uniform(0.66, 1.05)
+        ps = [p, p + d * (0.37 - 0.18j), p + d * (0.63 - 0.15j), p + d, p + d * (0.47 + 0.21j)]
+        out.append(f'<polygon points="{" ".join(map(point, ps))}"/>')
+    return "".join(out)
+
+
+def branches(rng, flip):
+    top = (135 + 80j, 265 + 210j, 508 + 105j)
+    side = (95 + 130j, 200 + 288j, 68 + 482j)
+    middle = (145 + 135j, 175 + 254j, 319 + 307j)
+    stems = [
+        (top, 49, 13),
+        ((along(top, 0.53), 368 + 155j, 468 + 246j), 37, 7),
+        ((along(top, 0.74), 434 + 100j, 445 + 38j), 34, 5),
+        (side, 50, 14),
+        ((along(side, 0.66), 130 + 404j, 198 + 468j), 33, 6),
+        (middle, 38, 10),
+        ((along(middle, 0.62), 251 + 307j, 227 + 365j), 32, 5),
+    ]
+    transform = "matrix(0 1 1 0 0 0)" if flip else "scale(1)"
+    return f'<g class="branches" transform="{transform}">' + "".join(branch(rng, *stem) for stem in stems) + "</g>"
+
+
 def bush(seed, scale, px):
     rng = random.Random(seed)
     ids = iter(range(1000))
@@ -82,7 +128,7 @@ def bush(seed, scale, px):
         bx, by = 88 * scale * math.cos(a), 88 * scale * math.sin(a)
         for dx, dy in ((0, 0), (12, 5), (4, 13)):
             tiers[2].append(polygon("berry", poly(rng, bx + dx / px, by + dy / px, 6.2 / px, 5)))
-    return "".join(part(0, (0, 0), body) for body in tiers)
+    return branches(rng, scale < 1) + "".join(part(0, (0, 0), body) for body in tiers)
 
 # a is drawn up to 560px wide and b up to 430px, both across 320 units.
 bushes = {sid: bush(seed, scale, px) for seed, scale, px, sid in ((7, 1.0, 1.72, "a"), (21, 0.82, 1.3, "b"))}

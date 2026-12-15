@@ -1,5 +1,5 @@
 .page {
-  max-width: 1180px;
+  max-width: 1240px;
   margin: 0 auto;
   padding-inline: var(--ifm-navbar-padding-horizontal);
 }
@@ -11,13 +11,13 @@
   flex-direction: column;
   justify-content: center;
   min-height: min(calc(100svh - 64px), 960px);
-  padding-block: 32px 96px;
+  padding-block: 48px 96px;
 }
 
 .hero::before {
   content: "";
   position: absolute;
-  inset: -64px -14% 0;
+  inset: -64px 0 0;
   z-index: -1;
   background: radial-gradient(ellipse 58% 52% at 50% 46%, color-mix(in srgb, var(--chl-sheet) 55%, transparent), transparent 72%);
   pointer-events: none;
@@ -25,28 +25,30 @@
 
 .heroGrid {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 56px;
-  align-items: start;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: clamp(32px, 4vw, 64px);
+  align-items: center;
 }
 
 .title {
   margin: 0 0 18px;
-  font-size: clamp(2rem, 1.4rem + 2vw, 2.8rem);
+  font-size: clamp(3.5rem, 5.8vw, 5.25rem);
   line-height: 1.12;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.04em;
   text-wrap: balance;
 }
-
 
 .lede {
   max-width: 34em;
   margin: 0 0 28px;
   color: var(--chl-muted);
-  font-size: 17px;
+  font-size: 18px;
+  line-height: 1.6;
 }
 
 .install {
+  overflow: hidden;
+  border: 1px solid var(--chl-rule);
   border-radius: var(--ifm-global-radius);
   background: var(--chl-sheet);
 }
@@ -72,20 +74,6 @@
 .prompt {
   color: var(--chl-faint);
   user-select: none;
-}
-
-.copyButton {
-  padding: 3px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--chl-inset);
-  color: var(--chl-muted);
-  font: 500 12px var(--ifm-font-family-base);
-  cursor: pointer;
-}
-
-.copyButton:hover {
-  color: var(--chl-ink);
 }
 
 .actions {
@@ -120,96 +108,6 @@
 .actions .button:hover {
   background: color-mix(in srgb, var(--chl-moss) 88%, var(--chl-ink));
   color: var(--chl-on-moss);
-}
-
-/* Example */
-.example {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-}
-
-.frame {
-  min-width: 0;
-  overflow: hidden;
-  border-radius: var(--ifm-global-radius);
-  background: var(--chl-sheet);
-}
-
-.frame .code {
-  background: transparent;
-}
-
-.frameHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 36px;
-  padding: 8px 8px 0 16px;
-  color: var(--chl-muted);
-  font: 500 12.5px var(--ifm-font-family-monospace);
-}
-
-.pills {
-  display: inline-flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--chl-inset);
-}
-
-.pills button {
-  padding: 3px 12px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--chl-muted);
-  font: 500 12.5px var(--ifm-font-family-base);
-  cursor: pointer;
-}
-
-.pills button[aria-pressed='true'] {
-  background: var(--chl-sheet);
-  box-shadow: 0 0 0 1px var(--chl-rule);
-  color: var(--chl-ink);
-}
-
-.code :global(.chl-line-error .chl-token-keyword) {
-  text-decoration: underline wavy var(--chl-error);
-  text-decoration-skip-ink: none;
-  text-underline-offset: 0.25em;
-}
-
-.diagnostic {
-  overflow-x: auto;
-  padding: 12px 16px;
-  border-left: 3px solid var(--chl-error);
-  border-radius: 0 var(--ifm-global-radius) var(--ifm-global-radius) 0;
-  background: var(--chl-sheet);
-  color: var(--chl-ink);
-  font: 12.5px/1.6 var(--ifm-font-family-monospace);
-  font-variant-ligatures: none;
-  white-space: pre;
-}
-
-.diagnostic.ok {
-  border-left-color: var(--chl-moss);
-}
-
-.error {
-  color: var(--chl-error);
-  font-weight: 600;
-}
-
-.help {
-  color: var(--chl-moss);
-  font-weight: 600;
-}
-
-.gutter {
-  color: var(--chl-muted);
 }
 
 .scrollHint {
@@ -324,8 +222,8 @@
   font-size: 0.86em;
 }
 
-.principleCode .frame {
-  background: var(--chl-inset);
+.principleCode :global(.theme-code-block) {
+  margin: 0;
 }
 
 .principleCode {
@@ -333,12 +231,6 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
-}
-
-.placeholder .principleText {
-  padding: 16px 20px;
-  border: 1px dashed var(--chl-rule);
-  border-radius: var(--ifm-global-radius);
 }
 
 .standingSection {
@@ -416,7 +308,7 @@
 @media (max-width: 1000px) {
   .hero {
     min-height: 0;
-    padding-bottom: 48px;
+    padding-block: 32px 48px;
   }
 
   .heroGrid,

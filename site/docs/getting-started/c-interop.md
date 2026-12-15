@@ -51,12 +51,11 @@ Request headers explicitly in `chl.lua`:
 package("mathlib")
 stdlib("std")
 
-local lib = target("mathlib", "library")
-lib:match("mathlib.chl")
+local lib = target("mathlib", "ffi-lib")
 lib:headers("mathlib.chl")
 ```
 
-Run `chl build mathlib`. With the default debug profile, the output is `.internal/debug/mathlib.o` and `.internal/debug/include/mathlib/mathlib.h`.
+Run `chloro build mathlib`. With the default debug profile, the output is `.internal/debug/mathlib.o` and `.internal/debug/include/mathlib/mathlib/mathlib.h`.
 
 Header selection controls the C interface. The object also retains ordinary namespaced symbols from the library target's source modules.
 
@@ -75,7 +74,7 @@ int main(void) {
 ```
 
 ```bash
-cc main.c .internal/debug/mathlib.o -I.internal/debug/include/mathlib -o main
+cc main.c .internal/debug/mathlib.o -I.internal/debug/include/mathlib/mathlib -o main
 ```
 
 Generated headers include the types they need and guard function and variable declarations with `extern "C"` when compiled as C++.

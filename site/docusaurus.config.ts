@@ -47,6 +47,7 @@ const config: Config = {
       {
         docs: {
           sidebarPath: './sidebars.ts',
+          exclude: ['manual/**'],
           sidebarCollapsible: false,
           // A generated directory's index page becomes the parent of the pages beside it
           async sidebarItemsGenerator({defaultSidebarItemsGenerator, ...args}) {
@@ -85,7 +86,13 @@ const config: Config = {
         },
         {
           type: 'docSidebar',
-          sidebarId: 'manualSidebar',
+          sidebarId: 'specSidebar',
+          position: 'left',
+          label: 'Language Spec',
+        },
+        {
+          type: 'doc',
+          docId: 'manual',
           position: 'left',
           label: 'Manual',
         },
@@ -106,6 +113,7 @@ const config: Config = {
       style: 'light',
       links: [
         {label: 'Guides', to: '/docs/getting-started'},
+        {label: 'Language Spec', to: '/docs/spec/overview'},
         {label: 'Manual', to: '/docs/manual/overview'},
         {label: 'Standard Library', to: '/docs/stdlib'},
         {label: 'GitHub', href: 'https://github.com/muoup/cx'},

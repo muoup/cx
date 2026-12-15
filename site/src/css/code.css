@@ -1,0 +1,210 @@
+.theme-code-block {
+  overflow: hidden;
+  border-radius: var(--ifm-global-radius);
+  background: var(--chl-inset);
+  box-shadow: none;
+  scrollbar-color: var(--chl-rule) transparent;
+}
+
+.theme-code-block pre.prism-code,
+.theme-code-block [class*='codeBlockTitle'] {
+  background: var(--chl-inset) !important;
+  color: var(--chl-ink) !important;
+}
+
+.theme-code-block pre.prism-code {
+  margin: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.theme-code-block [class*='codeBlockTitle'],
+.chl-code-block-title {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--chl-rule);
+  color: var(--chl-muted);
+  font: 500 12.5px var(--ifm-font-family-monospace);
+}
+
+.theme-code-block .token.comment,
+.theme-code-block .token.prolog,
+.theme-code-block .token.doctype,
+.theme-code-block .token.cdata {
+  color: var(--chl-code-com) !important;
+  font-style: italic;
+}
+
+.theme-code-block .token.keyword,
+.theme-code-block .token.control,
+.theme-code-block .token.directive,
+.theme-code-block .token.important,
+.theme-code-block .token.operator {
+  color: var(--chl-code-kw) !important;
+}
+
+.theme-code-block .token.class-name,
+.theme-code-block .token.builtin,
+.theme-code-block .token.constant,
+.theme-code-block .token.function,
+.theme-code-block .token.table,
+.theme-code-block .token.property {
+  color: var(--chl-code-ty) !important;
+}
+
+.theme-code-block .token.string,
+.theme-code-block .token.char,
+.theme-code-block .token.attr-value,
+.theme-code-block .token.number,
+.theme-code-block .token.boolean {
+  color: var(--chl-code-str) !important;
+}
+
+.theme-code-block .token.punctuation,
+.theme-code-block .token.plain {
+  color: var(--chl-ink) !important;
+}
+
+.chl-token-comment {
+  color: var(--chl-code-com);
+  font-style: italic;
+}
+
+.chl-token-keyword,
+.chl-token-operator {
+  color: var(--chl-code-kw);
+  font-weight: 600;
+}
+
+.chl-token-type {
+  color: var(--chl-code-ty);
+  font-weight: 500;
+}
+
+.chl-token-string,
+.chl-token-number,
+.chl-token-constant {
+  color: var(--chl-code-str);
+}
+
+.chl-code-block {
+  overflow-x: auto;
+  margin: 0;
+  padding: 14px 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--chl-ink);
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre;
+}
+
+.chl-code-lines {
+  display: inline-block;
+  min-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+}
+
+.chl-line {
+  display: block;
+  padding-right: 20px;
+}
+
+.chl-line::before {
+  content: attr(data-n);
+  display: inline-block;
+  width: 3.2em;
+  padding-right: 1.3em;
+  color: var(--chl-faint);
+  text-align: right;
+  user-select: none;
+}
+
+.chl-code-block--single .chl-line {
+  padding-left: 16px;
+}
+
+.chl-code-block--single .chl-line::before {
+  display: none;
+}
+
+.chl-line-error {
+  background: color-mix(in srgb, var(--chl-error) 12%, transparent);
+  box-shadow: inset 3px 0 var(--chl-error);
+}
+
+.chl-line-fix {
+  background: color-mix(in srgb, var(--chl-moss) 12%, transparent);
+  box-shadow: inset 3px 0 var(--chl-moss);
+}
+
+.chl-code-block-container {
+  margin: 0 0 var(--ifm-leading);
+  border: 1px solid color-mix(in srgb, var(--chl-rule) 50%, transparent);
+}
+
+.chl-code-block-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.chl-code-block-title > span {
+  margin-right: auto;
+}
+
+.chl-code-block-content {
+  position: relative;
+}
+
+.chl-code-copy {
+  padding: 3px 9px;
+  border-radius: 5px;
+  color: var(--chl-muted);
+  font: 500 12px/1.5 var(--ifm-font-family-base);
+}
+
+.chl-code-copy:hover,
+.chl-code-copy:focus-visible {
+  background: var(--chl-band);
+  color: var(--chl-ink);
+}
+
+.chl-code-block-content .chl-code-copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: var(--chl-sheet);
+}
+
+@media (hover: hover) {
+  .chl-code-block-content .chl-code-copy {
+    opacity: 0;
+  }
+
+  .chl-code-block-content:hover .chl-code-copy,
+  .chl-code-block-content .chl-code-copy:focus-visible {
+    opacity: 1;
+  }
+}
+
+@media (hover: none) {
+  .chl-code-block-content:has(.chl-code-copy) {
+    padding-right: 58px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chl-code-block-content .chl-code-copy {
+    transition: opacity 160ms ease;
+  }
+
+  .chl-line {
+    transition: background-color 200ms ease, box-shadow 200ms ease;
+  }
+}

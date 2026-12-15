@@ -30,7 +30,7 @@ export default function LayoutWrapper(props: Props): ReactNode {
         return layout;
     }
 
-    const style: CSSProperties = {counterReset: `chl-chapter ${chapter} chl-sec chl-toc`};
+    const style: CSSProperties = {counterReset: `chl-chapter ${chapter} chl-sec`};
 
     return (
         <div className="chl-chapter" style={style}>
