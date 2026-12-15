@@ -37,7 +37,7 @@ void bounded(comptime type A = int[_], A* array);
 
 `_` in a default or type application is a deduction hole. The compiler can infer a type or a component from a compatible argument. Use a [named argument](functions.md#arguments) to override a default.
 
-:::caution[Compiler behavior]
+:::caution[Known limitation]
 Unused polymorphic compile-time function bodies are not universally checked at definition time. Some errors are reported when a body is elaborated for a call.
 :::
 

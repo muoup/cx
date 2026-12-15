@@ -8,6 +8,7 @@ import Foliage from "../components/Foliage";
 import CodeBlock from "@theme/CodeBlock";
 import {CopyButton} from "../components/ChlCode";
 import ServerExample from "../components/ServerExample";
+import {useBreezeReveal} from "../lib/breeze";
 import styles from "./index.module.css";
 
 type Principle = {
@@ -23,10 +24,10 @@ const principles: Principle[] = [
         body: (
             <>
                 <p>
-                    Mark a resource <code>@nodrop</code> and the compiler checks that every path consumes it, including early returns and loop exits.
+                    Chloro gives the tools to write safe code with no hidden behavior, no destructors, no garbage collector, everything is manually handled but rules are well-enforced.
                 </p>
                 <p>
-                    The caller hands ownership to <code>drop</code> with <code>move</code>. After freeing the buffer, <code>@leak</code> consumes the remaining wrapper.
+                    Use <code>@nodrop</code> to define a resource that must be cleaned up before they are dropped, requiring an explicit leak. All cleanup is done through standard explicit methods, and the compiler enforced that resources are never leaked unexpectedly.
                 </p>
             </>
         ),
@@ -55,14 +56,14 @@ usize take_length(string s) {
         link: {to: "/docs/spec/ownership", label: "Ownership and cleanup"},
     },
     {
-        title: "Tagged unions",
+        title: "Modern features",
         body: (
             <>
                 <p>
-                    Each variant carries its own payload. A circle stores a radius, a rectangle stores two dimensions, and a point needs no data.
+                    Chloro takes a modest set of modern language syntax including modules, tagged unions, and pattern matching to enable safe and expressive programming with a smaller language core in favor of an extensive comptime for type-safe meta code generation.
                 </p>
                 <p>
-                    A <code>match</code> must cover every variant. Adding another shape makes the compiler flag the missing case.
+                    Features like member functions, operator overloading, and template specialization are intentionally excluded, every symbol corresponds to a single well-defined meaning, and hidden behavior is avoided in favor of explicit and readable idioms.
                 </p>
             </>
         ),
@@ -85,14 +86,14 @@ f64 get_area(shape& s) => match (s) {
         link: {to: "/docs/spec/patterns", label: "Patterns and tagged unions"},
     },
     {
-        title: "C compatibility",
+        title: "C Compatibility",
         body: (
             <>
                 <p>
-                    Include C headers directly in a Chloro module. To call Chloro from C, export functions with <code>public extern "C"</code>.
+                    The Chloro compiler is an in-progress drop-in replacement for compilers like gcc and clang, and due to the backward compatibility of the language, any Chloro file can directly include a C header and call C functions without any wrappers or bindings.
                 </p>
                 <p>
-                    Select the modules in <code>chl.lua</code> to generate their C headers. Other Chloro code can still import the modules directly.
+                    The build system of the compiler is also designed with first-class support for C interoperability. Ordinary <code>.chl</code> modules can expose public extern C definitions through generated C headers, while remaining available through normal module imports. Library targets select their header modules in <code>chl.lua</code>.
                 </p>
             </>
         ),
@@ -174,12 +175,12 @@ function Hero() {
     return (
         <section className={styles.hero}>
             <div className={styles.heroGrid}>
-                <div>
+                <div className={styles.heroCopy}>
                     <Heading as="h1" className={styles.title}>
-                        Chloro
+                        Low-level control for safe, traceable, and performant systems.
                     </Heading>
                     <p className={styles.lede}>
-                        An experimental systems language that extends C with explicit resource ownership, pattern matching, and compile-time programming.
+                        Chloro is an experimental systems language taking an alternative approach to modernizing C. All code is explicit, every reference is easily traced to its definition, and the compiler provides safety measures you can gradually adopt to ensure your codebase does what you expect.
                     </p>
                     <Install />
                     <div className={styles.actions}>
@@ -190,7 +191,9 @@ function Hero() {
                         <Link to="https://github.com/muoup/cx">GitHub</Link>
                     </div>
                 </div>
-                <ServerExample />
+                <div className={styles.heroDemo}>
+                    <ServerExample />
+                </div>
             </div>
             <a className={styles.scrollHint} href="#principles">
                 Principles
@@ -216,13 +219,13 @@ function Principles() {
         <section className={styles.section} id="principles">
             <Eyebrow>Principles</Eyebrow>
             {principles.map(({title, body, files, link}) => (
-                <article className={styles.principle} key={title}>
+                <article className={styles.principle} key={title} data-breeze="">
                     <div className={styles.principleText}>
                         <h3>{title}</h3>
                         {body}
                         {link && (
                             <Link className={styles.more} to={link.to}>
-                                {link.label} →
+                                {link.label} <span className={styles.moreArrow} aria-hidden="true">→</span>
                             </Link>
                         )}
                     </div>
@@ -241,13 +244,16 @@ function Principles() {
 
 function Standing() {
     return (
-        <section className={clsx(styles.section, styles.standingSection)} id="status">
+        <section className={clsx(styles.section, styles.standingSection)} id="status" data-breeze="">
             <div className={styles.standingIntro}>
                 <Eyebrow>Where it stands</Eyebrow>
                 <p>
                     Chloro is a research preview. The compiler builds working programs, but the language and
                     standard library are still changing.
                 </p>
+                <Link className={styles.more} to="/docs/getting-started/status">
+                    Project status <span className={styles.moreArrow} aria-hidden="true">→</span>
+                </Link>
             </div>
             <div className={styles.standing}>
                 {standing.map(({title, items}) => (
@@ -266,19 +272,19 @@ function Standing() {
 }
 
 export default function Home(): ReactNode {
+    const pageRef = useBreezeReveal();
+
     return (
         <Layout
-            title="Chloro"
+            title="The Chloro Programming Language"
             description="An experimental systems language built as a superset of C, with linear resources and no hidden control flow."
             wrapperClassName="landing-page"
         >
             <Foliage full />
-            <main className={styles.page}>
+            <main className={styles.page} ref={pageRef}>
                 <Hero />
-                <div className={styles.sheet}>
-                    <Principles />
-                    <Standing />
-                </div>
+                <Principles />
+                <Standing />
             </main>
         </Layout>
     );

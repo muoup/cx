@@ -14,7 +14,7 @@ i32 count = 3;
 usize length = sizeof(count);
 ```
 
-:::caution[Compiler behavior]
+:::caution[Known limitation]
 `i64`, `u64` and `f64` are available only when the target pointer size is at least eight bytes.
 :::
 
@@ -63,6 +63,6 @@ Color color = Color::Red;
 
 A strong enum has a distinct type and qualified enumerators. Cast explicitly to its underlying integer type. The base must be `int`.
 
-:::caution[Compiler behavior]
+:::caution[Known limitation]
 The compiler rejects `enum Color : @strong unsigned int` even when all enumerators fit.
 :::

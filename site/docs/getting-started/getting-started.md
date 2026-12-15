@@ -54,7 +54,7 @@ chloro main.c
 
 ## Additional Resources
 
-With the compiler built, see [Build System](./build-system.md) for information on 
+With the compiler built, see [Build System](./build-system.md) for project configuration with `chl.lua`, or [Project Status](./status.md) for what is implemented today.
 
 ## Current Status
 

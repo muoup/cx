@@ -32,7 +32,7 @@ enum Color { RED, GREEN };
 int code = match (RED) { RED => 1, GREEN => 2, _ => 0 };
 ```
 
-:::caution[Compiler behavior]
+:::caution[Known limitation]
 Matching every named constant of a plain C enum still requires a catch-all arm.
 :::
 
@@ -60,6 +60,6 @@ int value = match (shape) {
 };
 ```
 
-:::caution[Compiler behavior]
+:::caution[Known limitation]
 A pointer is not a tagged-union subject. Dereference it before matching or testing a variant.
 :::

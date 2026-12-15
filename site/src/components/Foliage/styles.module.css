@@ -27,7 +27,6 @@
 :global(.b1) { fill: var(--chl-bush-1); }
 :global(.b2) { fill: var(--chl-bush-2); }
 :global(.b3) { fill: var(--chl-bush-3); }
-.foliage :global(.branches) { fill: var(--chl-moss); opacity: 0.09; }
 :global(.berry) { fill: var(--chl-berry); }
 :global(.fh) { fill: var(--chl-facet-hi); }
 :global(.fl) { fill: var(--chl-facet-lo); }
@@ -47,7 +46,7 @@
 .topRight > g { transform: scaleX(-1); }
 .bottomLeft > g { transform: scaleY(-1); }
 .bottomRight > g { transform: scale(-1); }
-.bottomLeft.small { width: 184px; opacity: 0.68; }
+.bottomLeft.small { width: min(170px, 14vw); opacity: 0.52; }
 
 .wind {
   position: absolute;

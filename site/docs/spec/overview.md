@@ -7,7 +7,7 @@ import ChapterList from "@site/src/components/ChapterList";
 
 # Language specification
 
-Notes marked **Compiler behavior** describe limitations and surprising cases in the current compiler.
+Notes marked **Known limitation** describe limitations and surprising cases in the current compiler.
 
 <ChapterList />
 

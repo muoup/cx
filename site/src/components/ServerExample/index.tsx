@@ -47,12 +47,14 @@ export default function ServerExample() {
                 highlight={{line, kind: fixed ? "fix" : "error"}}
             />
             <div className={clsx(styles.diagnostic, fixed && styles.ok)} role="status" aria-atomic="true">
-                <strong>{fixed ? "Compiled" : "error[A0003]"}</strong>
-                <span>server.chl · {line}</span>
-                <p>{fixed
-                    ? <>Both paths consume <code>client</code> before the next iteration.</>
-                    : <><code>continue</code> leaves the loop body without consuming <code>client</code>, an <code>@nodrop</code> value.</>}
-                </p>
+                <div key={fixed ? "ok" : "err"} className={styles.diagnosticBody}>
+                    <strong>{fixed ? "Compiled" : "error[A0003]"}</strong>
+                    <span>server.chl:{line}</span>
+                    <p>{fixed
+                        ? <>Both paths consume <code>client</code> before the next iteration.</>
+                        : <><code>continue</code> leaves the loop body without consuming <code>client</code>, an <code>@nodrop</code> value.</>}
+                    </p>
+                </div>
             </div>
         </div>
     );

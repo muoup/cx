@@ -47,6 +47,7 @@ const config: Config = {
       {
         docs: {
           sidebarPath: './sidebars.ts',
+          docsRootComponent: "@site/src/components/DocsRoot",
           exclude: ['manual/**'],
           sidebarCollapsible: false,
           // A generated directory's index page becomes the parent of the pages beside it
@@ -58,7 +59,8 @@ const config: Config = {
               return items;
             }
             const rest = items.filter((item) => !(item.type === 'doc' && item.id === id));
-            return [{type: 'category', label: index.title, link: {type: 'doc', id}, items: rest}];
+            const className = args.item.dirName === 'stdlib' ? 'chl-stdlib-tree' : undefined;
+            return [{type: 'category', label: index.title, className, link: {type: 'doc', id}, items: rest}];
           },
           editUrl:
             'https://github.com/muoup/cx/tree/docs/site/',
@@ -91,8 +93,8 @@ const config: Config = {
           label: 'Language Spec',
         },
         {
-          type: 'doc',
-          docId: 'manual',
+          type: 'docSidebar',
+          sidebarId: 'manualSidebar',
           position: 'left',
           label: 'Manual',
         },

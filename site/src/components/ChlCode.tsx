@@ -1,10 +1,20 @@
-import {useState, type ReactNode} from "react";
+import {useEffect, useState, type ReactNode} from "react";
+import IconCopy from "@theme/Icon/Copy";
+import IconSuccess from "@theme/Icon/Success";
 import clsx from "clsx";
 
 import {chlLines} from "../lib/chl-lines";
 
 export function CopyButton({source}: {source: string}) {
     const [status, setStatus] = useState("Copy");
+
+    useEffect(() => {
+        if (status === "Copy") {
+            return;
+        }
+        const timer = window.setTimeout(() => setStatus("Copy"), 1600);
+        return () => window.clearTimeout(timer);
+    }, [status]);
 
     async function copy() {
         try {
@@ -13,12 +23,11 @@ export function CopyButton({source}: {source: string}) {
         } catch {
             setStatus("Copy failed");
         }
-        window.setTimeout(() => setStatus("Copy"), 1600);
     }
 
     return (
-        <button className="chl-code-copy clean-btn" onClick={copy} type="button" aria-live="polite">
-            {status}
+        <button className="chl-code-copy clean-btn" onClick={copy} type="button" title={status} aria-label={status} aria-live="polite">
+            {status === "Copied" ? <IconSuccess aria-hidden /> : status === "Copy failed" ? "!" : <IconCopy aria-hidden />}
         </button>
     );
 }

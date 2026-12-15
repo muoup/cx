@@ -35,7 +35,7 @@ Operator groups, tightest first
 
 Binary operators associate left to right, except assignment, which associates right to left. `^` is bitwise XOR in an expression and marks staged code in a type.
 
-:::caution[Compiler behavior]
+:::caution[Known limitation]
 Bitwise `&` and `^` bind more tightly than equality. Bitwise `|` and equality have the same precedence. These differ from C.
 :::
 

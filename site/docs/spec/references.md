@@ -20,7 +20,7 @@ int example() {
 
 `T&` binds to an object. Assignment through an initialized reference writes its referent. A reference parameter can bind to an argument, and a reference result can designate the original object.
 
-:::caution[Compiler behavior]
+:::caution[Known limitation]
 Local variables and stored fields of reference type are rejected. Use a `ref*` pointer when a borrow must be stored.
 :::
 

@@ -119,7 +119,7 @@ function chlTokenKind(token) {
     }
 
     if (operators.includes(token)) {
-        return "operator";
+        return token === "|>" || token === "<|" ? "pipe" : "operator";
     }
 
     if (token.startsWith("@") || chlKeywords.has(token)) {

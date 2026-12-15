@@ -9,8 +9,8 @@ One may compile without Chloro's built-in build system just as one would use `gc
 experimental drop-in replacement for said compilers if desired, as the compiler can compile directly `.c` files.
 
 ```bash
-chl main.chl -o main
-chl -c library.chl -o library.o
+chloro main.chl -o main
+chloro -c library.chl -o library.o
 ```
 
 Imports in this mode are restricted to compiler-owned libraries. Use project mode for ordinary module imports. `-I <directory>` adds a header search path and `-D <name>[=value]` defines a preprocessor macro.
@@ -42,9 +42,9 @@ main:match("main.chl")
 The compiler searches the current directory and its parents for `chl.lua`. Build all targets or select them by name:
 
 ```bash
-chl build
-chl build mathlib
-chl build --profile release --backend-llvm -O3
+chloro build
+chloro build mathlib
+chloro build --profile release --backend-llvm -O3
 ```
 
 Build artifacts live under `.internal/<profile>/`. An executable is named after its target. A library produces `<target>.o`, with generated headers under `include/<target>/`, preserving source paths relative to the package source root.
@@ -79,7 +79,7 @@ link("GL", "m", "pthread", "dl", "rt", "X11")
 
 ## Profiles
 
-A profile defines the compiler flags used to compile a project. While the build system allows for extra flags to be provided per-compilation, e.g. `cx build -O3`, it is recommended to prefer compiling based on profiles, as they allow for incremental compilation -- i.e. the reuse of compiled modules that have been unchanged since last compilation (to be implemented).
+A profile defines the compiler flags used to compile a project. While the build system allows for extra flags to be provided per-compilation, e.g. `chloro build -O3`, it is recommended to prefer compiling based on profiles, as they allow for incremental compilation -- i.e. the reuse of compiled modules that have been unchanged since last compilation (to be implemented).
 
 By default, every project has a defined `debug` profile. If no profile is provided at compilation time, `debug` will be chosen. If one wants to override the debug profile, it may be accessed via the `debug_profile()` function. You can also create a new custom profile using the `profile(name)` method. Any parameter not explicitly set will default to the base state of `debug`, note that modifying the `debug` profile will NOT change the default values used for other profiles.
 
@@ -111,8 +111,8 @@ new_profile:define("symbol", "value")
 Example:
 
 ```lua
-local debug = debug_profile();
-release:backend("cranelift")
+local debug = debug_profile()
+debug:backend("cranelift")
 
 local release = profile("release")
 release:backend("llvm")
@@ -191,9 +191,9 @@ lib:match("*.chl")
 
 ```
 
-Assuming the above script is in a subdirectory inner_lib/chl.lua, an outer script can depend on the package using the `dep(path, prefix)` method, making the publically visible modules (as defined above) importable by using the `prefix::` module prefix. 
+Assuming the above script is in a subdirectory inner_lib/chl.lua, an outer script can depend on the package using the `dep(path, prefix)` method, making the publicly visible modules (as defined above) importable by using the `prefix::` module prefix. 
 
-```lua title="chl.lua
+```lua title="chl.lua"
 package("base")
 stdlib("std")
 

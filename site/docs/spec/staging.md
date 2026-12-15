@@ -36,7 +36,7 @@ comptime int answer = force(literal());
 
 Forcing also requires the quoted computation to be evaluable at compile time. A contextual signature does not promise that property.
 
-:::caution[Compiler behavior]
+:::caution[Known limitation]
 `comptime -^int narrow(^int code) => code;` is rejected because the signature permits contextual code. `comptime int force(^int code) => code;` is likewise rejected even when a caller passes `emit 7`. `-emit` cannot capture a contextual staged parameter.
 :::
 
