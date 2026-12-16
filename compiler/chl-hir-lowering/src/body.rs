@@ -443,6 +443,7 @@ pub(crate) fn lower_static(
     ty: &HIRType,
     initializer: Option<&HIRExpression>,
     linkage: LinkageMode,
+    section: Option<String>,
     span: &TokenRange,
 ) -> CHLResult<()> {
     let id = context.unit.next_static();
@@ -467,6 +468,7 @@ pub(crate) fn lower_static(
         linkage,
         link_name,
         false,
+        section,
     );
 
     let qualified = QualifiedName::new(context.namespace.clone(), name.clone());

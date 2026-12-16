@@ -355,6 +355,7 @@ pub fn internal(
             let condition = runtime::value(context, condition, span)?;
             emit(context, MIRInternalIntrinsic::Assume { condition }, unit, span)
         }
+        InternalIntrinsic::Trap => emit(context, MIRInternalIntrinsic::Trap, unit, span),
     }
 }
 

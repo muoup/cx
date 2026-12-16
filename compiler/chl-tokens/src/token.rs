@@ -489,6 +489,7 @@ pub enum KeywordType {
 
     Sizeof,
     Alignof,
+    Alignas,
     Offsetof,
 
     // Chloro Specific
@@ -552,29 +553,19 @@ impl IntrinsicType {
 /// A declaration attribute the compiler understands. The lexer condenses GNU
 /// `__attribute__((...))` lists and C keywords such as `_Noreturn` into these,
 /// dropping any attribute it does not recognize.
-#[derive(Debug, PartialEq, Copy, Clone)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum AttributeType {
     Noreturn,
+    Packed,
+    Section(String),
 }
 
 impl AttributeType {
-    /// Resolves a GNU attribute name, accepting both the plain and the
-    /// reserved `__name__` spelling.
-    pub fn from_gnu_name(name: &str) -> Option<Self> {
-        let name = name
-            .strip_prefix("__")
-            .and_then(|name| name.strip_suffix("__"))
-            .unwrap_or(name);
-
-        match name {
-            "noreturn" => Some(AttributeType::Noreturn),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(&self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             AttributeType::Noreturn => "noreturn",
+            AttributeType::Packed => "packed",
+            AttributeType::Section(name) => name.as_str(),
         }
     }
 }
@@ -670,7 +661,8 @@ impl TokenKind {
             "signed" => TokenKind::Intrinsic(IntrinsicType::Signed),
             "register" => TokenKind::Keyword(KeywordType::Register),
             "sizeof" => TokenKind::Keyword(KeywordType::Sizeof),
-            "alignof" => TokenKind::Keyword(KeywordType::Alignof),
+            "alignof" | "_Alignof" => TokenKind::Keyword(KeywordType::Alignof),
+            "alignas" | "_Alignas" => TokenKind::Keyword(KeywordType::Alignas),
             "__builtin_offsetof" => TokenKind::Keyword(KeywordType::Offsetof),
 
             "public" => TokenKind::Specifier(SpecifierType::Public),

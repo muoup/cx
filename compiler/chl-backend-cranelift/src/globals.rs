@@ -68,6 +68,10 @@ pub(crate) fn define_global(
             }
 
             let mut data = DataDescription::new();
+            data.set_align(u64::from(ty.alignment()));
+            if let Some(section) = variable.section.as_deref() {
+                data.set_custom_section(section);
+            }
             match global_state {
                 LMIRGlobalState::ZeroInitialized => {
                     data.define_zeroinit(usize::from(ty.size()));
@@ -209,10 +213,6 @@ fn aggregate_field(ty: &LMIRType, index: usize) -> Option<(LMIRType, usize)> {
         LMIRTypeKind::Struct { fields, .. } if index < fields.len() => {
             let mut offset = 0usize;
             for (field_index, (_, field_type)) in fields.iter().enumerate() {
-                let alignment = usize::from(field_type.alignment());
-                if !offset.is_multiple_of(alignment) {
-                    offset += alignment - offset % alignment;
-                }
                 if field_index == index {
                     return Some((field_type.clone(), offset));
                 }

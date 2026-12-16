@@ -1,0 +1,71 @@
+/* CHL-STDOUT: 1 1 1 1 4 64 4096 4096 4096 4096 64 64 0 4 8 4 4 4 16 8 64 42 7 */
+#include <stdio.h>
+#include <stddef.h>
+
+alignas(64) u32 g_aligned = 42;
+alignas(4096) u8 g_page[4096];
+
+comptime type Page = alignas(4096) u8[4096];
+Page g_page2;
+
+comptime type Aligned64(type T) {
+    return alignas(64) T;
+}
+
+struct S {
+    alignas(64) u32 a;
+    u32 b;
+};
+
+struct ByType {
+    alignas(u64) u32 x;
+};
+
+struct Noop {
+    alignas(0) u32 x;
+};
+
+struct Compat {
+    _Alignas(16) u32 a;
+    __attribute__((aligned(16))) u32 b;
+};
+
+int main() {
+    alignas(16) u32 local16 = 7;
+    struct ByType bt = { 0 };
+    u32* p = &g_aligned;
+    u32 loaded = *p;
+
+    int g_ok = (((usize)&g_aligned) % 64) == 0;
+    int p1_ok = (((usize)&g_page) % 4096) == 0;
+    int p2_ok = (((usize)&g_page2) % 4096) == 0;
+    int l_ok = (((usize)&local16) % 16) == 0;
+
+    printf(
+        "%d %d %d %d %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %u %u\n",
+        g_ok,
+        p1_ok,
+        p2_ok,
+        l_ok,
+        sizeof(g_aligned),
+        alignof(alignas(64) u32),
+        sizeof(g_page),
+        alignof(alignas(4096) u8[4096]),
+        sizeof(Page),
+        alignof(Page),
+        sizeof(struct S),
+        alignof(struct S),
+        offsetof(struct S, a),
+        offsetof(struct S, b),
+        alignof(struct ByType),
+        sizeof(bt.x),
+        alignof(struct Noop),
+        sizeof(struct Noop),
+        alignof(struct Compat),
+        _Alignof(u64),
+        alignof(Aligned64(u32)),
+        loaded,
+        local16
+    );
+    return 0;
+}

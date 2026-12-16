@@ -19,7 +19,10 @@ use chl_util::identifier::CHLIdent;
 use crate::parse::{
     expressions::parse_expr,
     parser::ParserData,
-    types::{parse_abstract_type, parse_noreturn, parse_typed_declarator, ParsedSpecifiers, TagScope},
+    types::{
+        parse_abstract_type, parse_trailing_decl_attrs, parse_typed_declarator, ParsedSpecifiers,
+        TagScope,
+    },
 };
 
 pub(crate) mod linkage;
@@ -63,12 +66,22 @@ pub fn try_function_parse(
         return Ok(None);
     };
 
-    let (params, var_args, return_type, contract, noreturn) = data.with_name_scope(|data| {
+    if !specifiers.alignments.is_empty() {
+        let range = data.token_range(declaration_start, data.tokens.index);
+        return crate::log::parse_underline_error(
+            &INVALID_CONTEXT,
+            ("'alignas'".into(), "a function declaration".into()),
+            &range,
+        );
+    }
+
+    let (params, var_args, return_type, contract, noreturn, section) = data.with_name_scope(|data| {
         let (params, var_args) = parse_params(data, TagScope::Module)?;
         let mut noreturn = specifiers.noreturn;
+        let mut section = specifiers.section.clone();
         let trailing = !data.c_mode && matches!(return_type.kind, HIRTypeKind::Auto);
         if trailing {
-            parse_c_decl_modifiers(data, &mut noreturn)?;
+            parse_c_decl_modifiers(data, &mut noreturn, &mut section)?;
         }
         let safe = trailing && try_next!(data.tokens, keyword!(Safe));
         let return_type = if trailing && try_next!(data.tokens, operator!(Arrow)) {
@@ -76,8 +89,8 @@ pub fn try_function_parse(
         } else {
             return_type
         };
-        let contract = parse_function_contract(data, &mut noreturn, safe)?;
-        Ok((params, var_args, return_type, contract, noreturn))
+        let contract = parse_function_contract(data, &mut noreturn, &mut section, safe)?;
+        Ok((params, var_args, return_type, contract, noreturn, section))
     })?;
 
     Ok(Some(HIRFunctionPrototype {
@@ -88,6 +101,7 @@ pub fn try_function_parse(
         constexpr: false,
         contract,
         linkage: specifiers.linkage,
+        section,
         symbol_naming,
 
         params,
@@ -100,9 +114,10 @@ pub fn try_function_parse(
 pub(crate) fn parse_function_contract(
     data: &mut ParserData,
     noreturn: &mut bool,
+    section: &mut Option<String>,
     safe: bool,
 ) -> CHLResult<HIRFunctionContract> {
-    parse_c_decl_modifiers(data, noreturn)?;
+    parse_c_decl_modifiers(data, noreturn, section)?;
 
     let safe = safe || try_next!(data.tokens, keyword!(Safe));
 
@@ -169,16 +184,18 @@ pub(crate) fn parse_function_contract(
         }
     }
 
-    parse_c_decl_modifiers(data, noreturn)?;
+    parse_c_decl_modifiers(data, noreturn, section)?;
     Ok(contract)
 }
 
 fn parse_c_decl_modifiers(
     data: &mut ParserData,
     noreturn: &mut bool,
+    section: &mut Option<String>,
 ) -> CHLResult<()> {
+    let mut ignored_alignments = Vec::new();
     loop {
-        *noreturn |= parse_noreturn(&mut data.tokens);
+        parse_trailing_decl_attrs(data, noreturn, section, &mut ignored_alignments)?;
 
         let Some(token) = data.tokens.peek() else {
             return Ok(());

@@ -1,0 +1,30 @@
+/* CHL-STDOUT: 25 11 22 5 3 */
+#include <stdio.h>
+
+struct Pair {
+    u32 a;
+    u32 b;
+};
+
+struct Bits {
+    u32 low : 4;
+    u32 high : 4;
+};
+
+int main() {
+    volatile u32 x = 10;
+    volatile u32* p = &x;
+    *p = 25;
+    u32 y = *p;
+
+    volatile struct Pair pair = { 11, 22 };
+    u32 pa = pair.a;
+    u32 pb = pair.b;
+
+    volatile struct Bits bits = { 5, 3 };
+    u32 bl = bits.low;
+    u32 bh = bits.high;
+
+    printf("%u %u %u %u %u\n", y, pa, pb, bl, bh);
+    return 0;
+}

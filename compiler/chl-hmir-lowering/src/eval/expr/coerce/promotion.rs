@@ -102,8 +102,17 @@ pub(crate) fn step(
         | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. })
             if !strong && (decay_comptime_arrays || !types::comptime_only(env, subject)) =>
         {
+            if types::is_unaligned(env, value.ty()) {
+                let usage = "take the address of".into();
+                return Err(hmir_error(span, &typecheck::PACKED_FIELD_REFERENCE, usage));
+            }
             let element =
                 types::element(context, subject, span).expect("an array has an element type");
+            let strip_align = chl_hmir::ty::aggregate::HMIRTypeSemantics {
+                alignment: Some(1),
+                ..Default::default()
+            };
+            let element = types::qualify::remove(context, element, strip_align, span);
             let value = match context.env().is_reference(value.ty()) {
                 true => value,
                 false => super::temporary(context, &value, span)?,

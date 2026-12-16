@@ -84,11 +84,16 @@ fn compiler_config_with_dirs(
         .iter()
         .map(|path| IncludeRoot::directory(resolve_invocation_path(&working_directory, path), None))
         .collect();
-    let (packages, package) =
-        Packages::standalone(working_directory, includes, args.predefined_macros.clone());
+    let core_adapter_path = args.core_adapter.and_then(|adapter| adapter.builtin_path());
+    let (packages, package) = Packages::standalone(
+        working_directory,
+        includes,
+        args.predefined_macros.clone(),
+        core_adapter_path,
+    );
 
     let config = CompilerConfig {
-        architecture: ArchitectureConfig::native(),
+        architecture: ArchitectureConfig::native().with_codegen(args.flags.codegen_options()),
         backend: args.backend,
         optimization_level: args.optimization_level,
         output,
@@ -105,6 +110,8 @@ fn compiler_config_with_dirs(
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
+        core_adapter: args.core_adapter,
+        flags: args.flags.clone(),
     };
     (config, package)
 }
@@ -170,7 +177,7 @@ fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
         object_files.push(object_output);
     }
 
-    link_object_files(&output, &object_files)?;
+    link_object_files(&output, &object_files, args.flags.nostdlib)?;
 
     Ok(())
 }

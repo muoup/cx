@@ -36,14 +36,16 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
         unit: &'hmir HMIRUnit,
         settings: HMIRSettings<'global>,
     ) -> Self {
+        let architecture = settings.architecture().clone();
+        let recorder = settings.lsp_data().map(LspDatabase::recorder);
         Self {
             settings,
 
-            module: MIRModuleBuilder::new(*settings.architecture()),
+            module: MIRModuleBuilder::new(architecture),
             symbols: HMIRSymbolEnv::new(&global.hmir, unit),
             resolver: HMIRResolver::new(),
             generation: GenerationQueue::new(),
-            recorder: settings.lsp_data().map(LspDatabase::recorder),
+            recorder,
         }
     }
 
@@ -82,12 +84,14 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
                 HMIRTypeKind::ReferenceTo {
                     inner: a,
                     bitfield: a_bitfield,
+                    unaligned: a_unaligned,
                 },
                 HMIRTypeKind::ReferenceTo {
                     inner: b,
                     bitfield: b_bitfield,
+                    unaligned: b_unaligned,
                 },
-            ) => a_bitfield == b_bitfield && self.same_type(*a, *b),
+            ) => a_bitfield == b_bitfield && a_unaligned == b_unaligned && self.same_type(*a, *b),
 
             (
                 HMIRTypeKind::Array {

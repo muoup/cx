@@ -1,0 +1,9 @@
+/* CHL-ERROR: T0087 */
+struct BadBits {
+    alignas(8) u32 x : 4;
+};
+
+int main() {
+    struct BadBits b;
+    return (int)b.x;
+}

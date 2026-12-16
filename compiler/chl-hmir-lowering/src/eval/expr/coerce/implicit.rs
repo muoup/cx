@@ -145,9 +145,23 @@ fn step(
         (_, HMIRTypeKind::Staged(result, _)) => {
             to_staged(context, value, source, result, target, span, explicit)
         }
-        (HMIRTypeKind::ReferenceTo { inner, bitfield }, to) => {
-            from_reference(context, value, inner, bitfield.is_some(), to, target, span)
-        }
+        (
+            HMIRTypeKind::ReferenceTo {
+                inner,
+                bitfield,
+                unaligned,
+            },
+            to,
+        ) => from_reference(
+            context,
+            value,
+            inner,
+            bitfield.is_some(),
+            unaligned,
+            to,
+            target,
+            span,
+        ),
         (HMIRTypeKind::Staged(..), _) if !staged::is_code(context, target) => {
             match context.is_comptime() {
                 true => Ok(Coercion::Applied(flow::top(staged::materialize(
@@ -300,6 +314,7 @@ fn from_reference(
     value: HMIRValue,
     inner: HMIRTypeID,
     bitfield: bool,
+    unaligned: bool,
     to: HMIRTypeKind,
     target: HMIRTypeID,
     span: &TokenRange,
@@ -308,6 +323,7 @@ fn from_reference(
     if let HMIRTypeKind::ReferenceTo {
         inner: to_inner,
         bitfield: to_bitfield,
+        unaligned: to_unaligned,
     } = to
     {
         if env.is_reference(inner) {
@@ -316,6 +332,10 @@ fn from_reference(
         if bitfield && to_bitfield.is_none() && compatible(env, inner, to_inner) {
             let usage = "bind a reference to".into();
             return Err(hmir_error(span, &typecheck::BITFIELD_REFERENCE, usage));
+        }
+        if unaligned && !to_unaligned && compatible(env, inner, to_inner) {
+            let usage = "bind a reference to".into();
+            return Err(hmir_error(span, &typecheck::PACKED_FIELD_REFERENCE, usage));
         }
         return Ok(Coercion::Unapplied(value));
     }

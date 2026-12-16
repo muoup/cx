@@ -190,7 +190,25 @@ pub(crate) fn field(
         Some(_) => member_layout(context.env_mut(), owner, index, span)?.1,
         None => None,
     };
-    let reference = types::reference(context.env_mut(), ty, bitfield, span);
+    let owner_packed = matches!(
+        context.env().resolve_kind(owner),
+        HMIRTypeKind::Struct { packed: true, .. } | HMIRTypeKind::Union { packed: true, .. }
+    );
+    let base_unaligned = types::is_unaligned(context.env(), base.ty());
+    let maybe_unaligned = base_unaligned
+        || (owner_packed && context.env().semantics(ty).alignment.is_none());
+    let unaligned = maybe_unaligned
+        && types::is_complete(context.env(), ty)
+        && crate::env::function::memory::layout(context.env_mut(), ty, span)?.alignment() > 1;
+    let reference = types::realize(
+        context.env_mut(),
+        HMIRTypeKind::ReferenceTo {
+            inner: ty,
+            bitfield,
+            unaligned,
+        },
+        span,
+    );
     let base = base.clone();
     let projection = match context.env().resolve_kind(owner) {
         HMIRTypeKind::TaggedUnion { .. } => AggregateIntrinsic::SumVariant {
@@ -225,7 +243,7 @@ pub(crate) fn eval_unpack(
     let source = (eval(context, body, value))?.ready()?;
     let source_ty = source.ty();
     let fields = match context.env().resolve_kind(source_ty) {
-        HMIRTypeKind::Struct { fields } if !context.env().is_reference(source_ty) => fields.clone(),
+        HMIRTypeKind::Struct { fields, .. } if !context.env().is_reference(source_ty) => fields.clone(),
         _ => {
             let mismatch = (
                 "@unpack".into(),
@@ -311,7 +329,7 @@ pub(crate) fn member_fields<'a>(
     ty: HMIRTypeID,
 ) -> &'a [HMIRFieldDef<HMIRTypeID>] {
     match env.resolve_kind(ty) {
-        HMIRTypeKind::Struct { fields } | HMIRTypeKind::Union { fields } => fields,
+        HMIRTypeKind::Struct { fields, .. } | HMIRTypeKind::Union { fields, .. } => fields,
         _ => &[],
     }
 }

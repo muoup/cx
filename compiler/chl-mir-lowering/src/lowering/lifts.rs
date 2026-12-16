@@ -31,6 +31,7 @@ pub(super) fn lower(context: &mut FunctionContext<'_, '_>, out: MIRRegister, sou
             LMIRInstructionKind::Load {
                 memory: address,
                 ty: context.ty(ty),
+                volatile: context.is_volatile(ty),
             },
         );
     }

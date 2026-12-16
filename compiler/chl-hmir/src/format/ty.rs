@@ -64,9 +64,12 @@ pub(super) fn write_generic_type<T, L, M, Q: fmt::Display>(
             write_inner(f, inner)?;
             f.write_str(kind.spelling())
         }
-        HMIRGenericTypeKind::ReferenceTo { inner, bitfield } => {
+        HMIRGenericTypeKind::ReferenceTo { inner, bitfield, unaligned } => {
             write_inner(f, inner)?;
             f.write_str("&")?;
+            if *unaligned {
+                f.write_str(" unaligned")?;
+            }
             match bitfield {
                 Some(bitfield) => write!(f, "[{}:{}]", bitfield.offset, bitfield.width),
                 None => Ok(()),
@@ -106,8 +109,12 @@ pub(super) fn write_generic_type<T, L, M, Q: fmt::Display>(
             f.write_str(") -> ")?;
             write_inner(f, signature.return_type())
         }
-        HMIRGenericTypeKind::Struct { fields } => write_fields(f, "struct", fields, write_inner),
-        HMIRGenericTypeKind::Union { fields } => write_fields(f, "union", fields, write_inner),
+        HMIRGenericTypeKind::Struct { fields, packed } => {
+            write_fields(f, if *packed { "packed struct" } else { "struct" }, fields, write_inner)
+        }
+        HMIRGenericTypeKind::Union { fields, packed } => {
+            write_fields(f, if *packed { "packed union" } else { "union" }, fields, write_inner)
+        }
         HMIRGenericTypeKind::TaggedUnion { fields } => {
             write_fields(f, "enum union", fields, write_inner)
         }
@@ -122,7 +129,16 @@ pub(super) fn write_generic_type<T, L, M, Q: fmt::Display>(
             }
             write_inner(f, inner)
         }
+        HMIRGenericTypeKind::Aligned { inner, alignment } => {
+            f.write_str("alignas(")?;
+            write_length(f, alignment)?;
+            f.write_str(") ")?;
+            write_inner(f, inner)
+        }
         HMIRGenericTypeKind::Nominal { inner, .. } => {
+            if let Some(alignment) = ty.semantics().alignment {
+                write!(f, "alignas({alignment}) ")?;
+            }
             if ty.semantics().constant {
                 f.write_str("const ")?;
             }

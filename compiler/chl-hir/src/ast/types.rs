@@ -60,6 +60,13 @@ pub struct HIRAggregateAttributes {
     pub copy_traits: Option<String>,
     pub unsafe_move: bool,
     pub comptime: bool,
+    pub packed: bool,
+}
+
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+pub enum HIRAlignment {
+    Expr(Box<HIRExpression>),
+    Type(Box<HIRType>),
 }
 
 #[derive(Debug, Default, Clone, Hash, PartialEq, Eq)]
@@ -124,6 +131,10 @@ pub enum HIRTypeKind {
     // '^T', code producing a 'T'
     Staged(Box<HIRType>, Qualifier),
     Strong(Box<HIRType>),
+    Aligned {
+        inner: Box<HIRType>,
+        alignment: HIRAlignment,
+    },
     ScopedTag(HIRTagKind, Box<HIRType>),
 
     ExplicitSizedArray(Box<HIRType>, Box<HIRExpression>),

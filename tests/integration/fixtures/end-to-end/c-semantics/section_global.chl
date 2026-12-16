@@ -1,0 +1,11 @@
+/* CHL-STDOUT: 305419896 14 */
+#include <stdio.h>
+
+@section(".custom_ro") const u32 magic = 0x12345678;
+__attribute__((section(".custom_rw"))) u32 counter = 9;
+
+int main() {
+    counter = counter + 5;
+    printf("%u %u\n", magic, counter);
+    return 0;
+}

@@ -457,6 +457,10 @@ impl HMIRResolver {
                 true => full.move_semantics,
                 false => HMIRMoveSemantics::POD,
             },
+            alignment: match full.alignment > own.alignment {
+                true => full.alignment,
+                false => None,
+            },
         };
         if added == HMIRTypeSemantics::default() {
             return base;

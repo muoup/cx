@@ -76,16 +76,17 @@ pub enum HMIRGenericTypeKind<T, L, Q> {
     Int(HMIRIntType),
     Float(HMIRFloatType),
     PointerTo { inner: T, kind: PointerKind },
-    ReferenceTo { inner: T, bitfield: Option<HMIRBitfield> },
+    ReferenceTo { inner: T, bitfield: Option<HMIRBitfield>, unaligned: bool },
     Array { element: T, length: L },
     Function { signature: HMIRFnSignature<T>, decays: bool },
-    Struct { fields: Vec<HMIRFieldDef<T>> },
-    Union { fields: Vec<HMIRFieldDef<T>> },
+    Struct { fields: Vec<HMIRFieldDef<T>>, packed: bool },
+    Union { fields: Vec<HMIRFieldDef<T>>, packed: bool },
     TaggedUnion { fields: Vec<HMIRFieldDef<T>> },
     Undefined(HMIRUndefined<T>),
     Builtin { name: String, size: usize, alignment: usize }, // A complete type whose structure only intrinsics interpret
     Nominal { inner: T, strong_identifier: Option<NominalID> },
     Strong { inner: T, binding: Option<HMIRLocalID> },
+    Aligned { inner: T, alignment: L },
 
     // U_1
     Type(Q),
@@ -221,9 +222,10 @@ impl<T, L, Q> HMIRGenericTypeKind<T, L, Q> {
                 inner: ty(state, inner)?,
                 kind: *kind,
             },
-            Self::ReferenceTo { inner, bitfield } => HMIRGenericTypeKind::ReferenceTo {
+            Self::ReferenceTo { inner, bitfield, unaligned } => HMIRGenericTypeKind::ReferenceTo {
                 inner: ty(state, inner)?,
                 bitfield: *bitfield,
+                unaligned: *unaligned,
             },
             Self::Nominal { inner, strong_identifier } => HMIRGenericTypeKind::Nominal {
                 inner: ty(state, inner)?,
@@ -232,6 +234,10 @@ impl<T, L, Q> HMIRGenericTypeKind<T, L, Q> {
             Self::Strong { inner, binding } => HMIRGenericTypeKind::Strong {
                 inner: ty(state, inner)?,
                 binding: *binding,
+            },
+            Self::Aligned { inner, alignment } => HMIRGenericTypeKind::Aligned {
+                inner: ty(state, inner)?,
+                alignment: length(state, alignment)?,
             },
             Self::Array {
                 element,
@@ -248,11 +254,13 @@ impl<T, L, Q> HMIRGenericTypeKind<T, L, Q> {
                 HMIRGenericTypeKind::Staged(ty(state, inner)?, (*mode).into())
             }
 
-            Self::Struct { fields: declared } => HMIRGenericTypeKind::Struct {
+            Self::Struct { fields: declared, packed } => HMIRGenericTypeKind::Struct {
                 fields: fields(state, declared)?,
+                packed: *packed,
             },
-            Self::Union { fields: declared } => HMIRGenericTypeKind::Union {
+            Self::Union { fields: declared, packed } => HMIRGenericTypeKind::Union {
                 fields: fields(state, declared)?,
+                packed: *packed,
             },
             Self::TaggedUnion { fields: declared } => HMIRGenericTypeKind::TaggedUnion {
                 fields: fields(state, declared)?,

@@ -344,7 +344,22 @@ pub(crate) fn reference(
     bitfield: Option<HMIRBitfield>,
     span: &TokenRange,
 ) -> HMIRTypeID {
-    realize(env, HMIRTypeKind::ReferenceTo { inner, bitfield }, span)
+    realize(
+        env,
+        HMIRTypeKind::ReferenceTo {
+            inner,
+            bitfield,
+            unaligned: false,
+        },
+        span,
+    )
+}
+
+pub(crate) fn is_unaligned(env: &HMIREnvironment, reference: HMIRTypeID) -> bool {
+    matches!(
+        env.resolve_kind(reference),
+        HMIRTypeKind::ReferenceTo { unaligned: true, .. }
+    )
 }
 
 // The type of a function value: a reference to the function, which only a pointer conversion takes the address of
@@ -409,8 +424,8 @@ pub(crate) fn is_aggregate(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
 pub(crate) fn member(env: &HMIREnvironment, ty: HMIRTypeID, index: usize) -> HMIRTypeID {
     match env.resolve_kind(ty) {
         HMIRTypeKind::Array { element, .. } => *element,
-        HMIRTypeKind::Struct { fields }
-        | HMIRTypeKind::Union { fields }
+        HMIRTypeKind::Struct { fields, .. }
+        | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => *fields[index].ty(),
         _ => unreachable!("only an aggregate has members"),
     }
@@ -432,13 +447,13 @@ pub(crate) fn zero(env: &HMIREnvironment, ty: HMIRTypeID) -> Option<HMIRImmValue
         HMIRTypeKind::Array { element, length } => HMIRImmValue::Aggregate {
             fields: vec![zero(env, *element)?; *length as usize],
         },
-        HMIRTypeKind::Struct { fields } => HMIRImmValue::Aggregate {
+        HMIRTypeKind::Struct { fields, .. } => HMIRImmValue::Aggregate {
             fields: fields
                 .iter()
                 .map(|field| zero(env, *field.ty()))
                 .collect::<Option<_>>()?,
         },
-        HMIRTypeKind::Union { fields } | HMIRTypeKind::TaggedUnion { fields } => HMIRImmValue::Union {
+        HMIRTypeKind::Union { fields, .. } | HMIRTypeKind::TaggedUnion { fields } => HMIRImmValue::Union {
             variant: 0,
             payload: Box::new(zero(env, *fields.first()?.ty())?),
         },
@@ -457,10 +472,10 @@ pub(crate) fn is_zero_initializable(env: &HMIREnvironment, ty: HMIRTypeID) -> bo
             *length == 0 || is_zero_initializable(env, *element)
         }
         HMIRTypeKind::Undefined(HMIRUndefined::Array { .. }) => true,
-        HMIRTypeKind::Struct { fields } => fields
+        HMIRTypeKind::Struct { fields, .. } => fields
             .iter()
             .all(|field| is_zero_initializable(env, *field.ty())),
-        HMIRTypeKind::Union { fields } | HMIRTypeKind::TaggedUnion { fields } => fields
+        HMIRTypeKind::Union { fields, .. } | HMIRTypeKind::TaggedUnion { fields } => fields
             .first()
             .is_some_and(|field| is_zero_initializable(env, *field.ty())),
         _ => false,
@@ -472,8 +487,8 @@ pub(crate) fn contains_nonnull_pointer(env: &HMIREnvironment, ty: HMIRTypeID) ->
     match env.resolve_kind(ty) {
         HMIRTypeKind::PointerTo { kind, .. } => *kind != PointerKind::Standard,
         HMIRTypeKind::Array { element, length } => *length != 0 && contains(*element),
-        HMIRTypeKind::Struct { fields }
-        | HMIRTypeKind::Union { fields }
+        HMIRTypeKind::Struct { fields, .. }
+        | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => fields
             .iter()
             .any(|field| contains(*field.ty())),
@@ -496,6 +511,8 @@ pub(crate) fn alike(env: &HMIREnvironment, a: HMIRTypeID, b: HMIRTypeID, qualifi
     if !qualified {
         left.constant = false;
         right.constant = false;
+        left.alignment = None;
+        right.alignment = None;
     }
     left == right && env.resolver().base_identity(a) == env.resolver().base_identity(b)
 }
@@ -548,8 +565,8 @@ pub(crate) fn require_nonreference(
 pub(crate) fn validate(env: &HMIREnvironment, ty: &HMIRType) -> CHLResult<()> {
     flexible::validate(env, ty)?;
     let fields = match ty.kind() {
-        HMIRTypeKind::Struct { fields }
-        | HMIRTypeKind::Union { fields }
+        HMIRTypeKind::Struct { fields, .. }
+        | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => fields,
         HMIRTypeKind::PointerTo { inner, .. }
             if matches!(env.resolve_kind(*inner), HMIRTypeKind::Unreachable) =>
@@ -565,6 +582,13 @@ pub(crate) fn validate(env: &HMIREnvironment, ty: &HMIRType) -> CHLResult<()> {
     };
     let semantics = ty.semantics();
     for field in fields {
+        if field.bit_width().is_some() && env.semantics(*field.ty()).alignment.is_some() {
+            return Err(hmir_error(
+                ty.decl_span(),
+                &typecheck::BITFIELD_ALIGNMENT,
+                (),
+            ));
+        }
         let owned = owned_semantics(env, *field.ty());
         let required = if owned.move_semantics.is_nodrop() && !semantics.move_semantics.is_nodrop()
         {

@@ -3,8 +3,8 @@ use chl_hir::ast::{
     function::HIRFunctionPrototype,
     modifiers::{HIR_CONST, HIR_VOLATILE},
     types::{
-        ANONYMOUS_MEMBER_PREFIX, HIRAggregateAttributes, HIRField, HIRMoveSemantics, HIRTagKind,
-        HIRType, HIRTypeKind,
+        ANONYMOUS_MEMBER_PREFIX, HIRAggregateAttributes, HIRAlignment, HIRField, HIRMoveSemantics,
+        HIRTagKind, HIRType, HIRTypeKind,
     },
 };
 use chl_hmir::{
@@ -107,7 +107,16 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
         HIRTypeKind::MemoryReference { inner_type, .. } => HMIRExprTypeKind::ReferenceTo {
             inner: lower_type(context, inner_type)?,
             bitfield: None,
+            unaligned: false,
         },
+        HIRTypeKind::Aligned { inner, alignment } => {
+            let inner = lower_type(context, inner)?;
+            let alignment = match alignment {
+                HIRAlignment::Expr(expr) => lower_expr(context, expr)?,
+                HIRAlignment::Type(ty) => lower_type(context, ty)?,
+            };
+            HMIRExprTypeKind::Aligned { inner, alignment }
+        }
         HIRTypeKind::PointerTo { inner_type, kind } => HMIRExprTypeKind::PointerTo {
             inner: lower_type(context, inner_type)?,
             kind: *kind,
@@ -118,7 +127,10 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
             fields,
         } => {
             let fields = lower_fields(context, fields)?;
-            let kind = HMIRExprTypeKind::Struct { fields };
+            let kind = HMIRExprTypeKind::Struct {
+                fields,
+                packed: attributes.packed,
+            };
             return lower_aggregate_type(context, name.as_ref(), kind, attributes, span);
         }
         HIRTypeKind::Union {
@@ -127,7 +139,10 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
             attributes,
         } => {
             let fields = lower_fields(context, fields)?;
-            let kind = HMIRExprTypeKind::Union { fields };
+            let kind = HMIRExprTypeKind::Union {
+                fields,
+                packed: attributes.packed,
+            };
             return lower_aggregate_type(context, name.as_ref(), kind, attributes, span);
         }
         HIRTypeKind::TaggedUnion {
@@ -310,6 +325,7 @@ fn lower_aggregate_type(
         comptime: attributes.comptime,
         contextual: Default::default(),
         move_semantics,
+        alignment: None,
     };
 
     Ok(context.expr_type(kind, semantics, name, span))

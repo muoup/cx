@@ -7,13 +7,14 @@ use chl_lmir::types::LMIRType;
 use chl_log::catalogue::backend as catalogue;
 use chl_util::identifier::CHLIdent;
 use inkwell::AddressSpace;
-use inkwell::types::AnyTypeEnum;
+use inkwell::intrinsics::Intrinsic;
+use inkwell::types::{AnyTypeEnum, BasicType};
 use inkwell::values::{AnyValue, AnyValueEnum, BasicValue};
 
 pub(super) fn generate_allocate<'a, 'b>(
     function_state: &FunctionState<'a, 'b>,
     ty: &LMIRType,
-    alignment: u8,
+    alignment: u32,
 ) -> LLVMResult<CodegenValue<'a>> {
     let basic_ty = function_state
         .context
@@ -38,7 +39,7 @@ pub(super) fn generate_allocate<'a, 'b>(
     value
         .as_instruction()
         .unwrap_or_else(|| unreachable!("LLVM alloca did not produce an instruction"))
-        .set_alignment(alignment as u32)
+        .set_alignment(alignment)
         .map_err(LLVMError::from_error)?;
     function_state.builder.position_at_end(previous_block);
 
@@ -86,6 +87,7 @@ pub(super) fn generate_store<'a, 'b>(
     memory: &LMIRValue,
     value: &LMIRValue,
     ty: &LMIRType,
+    volatile: bool,
 ) -> LLVMResult<CodegenValue<'a>> {
     let codegen_value = function_state.get_value(value)?;
     let memory = function_state
@@ -119,8 +121,11 @@ pub(super) fn generate_store<'a, 'b>(
                     .build_store(field_ptr, value)
                     .map_err(LLVMError::from_error)?;
                 store
-                    .set_alignment(slot.ty.alignment() as u32)
+                    .set_alignment(slot.ty.alignment().min(ty.alignment()).max(1))
                     .map_err(LLVMError::from_error)?;
+                if volatile {
+                    store.set_volatile(true).map_err(LLVMError::from_error)?;
+                }
             }
         }
         CodegenValue::Value(any_value) => {
@@ -130,8 +135,11 @@ pub(super) fn generate_store<'a, 'b>(
                 .build_store(memory, basic_value)
                 .map_err(LLVMError::from_error)?;
             store
-                .set_alignment(ty.alignment() as u32)
+                .set_alignment(ty.alignment())
                 .map_err(LLVMError::from_error)?;
+            if volatile {
+                store.set_volatile(true).map_err(LLVMError::from_error)?;
+            }
         }
         CodegenValue::Null => {}
     }
@@ -140,11 +148,13 @@ pub(super) fn generate_store<'a, 'b>(
 }
 
 pub(super) fn generate_memcpy<'a, 'b>(
+    global_state: &GlobalState<'a>,
     function_state: &FunctionState<'a, 'b>,
     dest: &LMIRValue,
     src: &LMIRValue,
     size: &LMIRValue,
-    alignment: u8,
+    alignment: u32,
+    volatile: bool,
 ) -> LLVMResult<CodegenValue<'a>> {
     let AnyValueEnum::PointerValue(src) = function_state.get_value(src)?.get_value()? else {
         return Err(LLVMError::new(
@@ -160,10 +170,41 @@ pub(super) fn generate_memcpy<'a, 'b>(
         .get_value(size)?
         .get_value()?
         .into_int_value();
-    function_state
-        .builder
-        .build_memcpy(dest, alignment as u32, src, alignment as u32, size)
-        .map_err(LLVMError::from_error)?;
+    if volatile {
+        let ptr_ty = global_state
+            .context
+            .ptr_type(AddressSpace::from(0))
+            .as_basic_type_enum();
+        let len_ty = size.get_type().as_basic_type_enum();
+        let intrinsic = Intrinsic::find("llvm.memcpy").ok_or_else(|| {
+            LLVMError::new(
+                &catalogue::MISSING_ENTITY,
+                ("llvm.memcpy intrinsic".into(), "LLVM".into()),
+            )
+        })?;
+        let decl = intrinsic
+            .get_declaration(&global_state.module, &[ptr_ty, ptr_ty, len_ty])
+            .ok_or_else(|| {
+                LLVMError::new(
+                    &catalogue::MISSING_ENTITY,
+                    ("llvm.memcpy declaration".into(), "LLVM module".into()),
+                )
+            })?;
+        let is_volatile = global_state.context.bool_type().const_int(1, false);
+        function_state
+            .builder
+            .build_call(
+                decl,
+                &[dest.into(), src.into(), size.into(), is_volatile.into()],
+                "",
+            )
+            .map_err(LLVMError::from_error)?;
+    } else {
+        function_state
+            .builder
+            .build_memcpy(dest, alignment, src, alignment, size)
+            .map_err(LLVMError::from_error)?;
+    }
     Ok(CodegenValue::Null)
 }
 
@@ -172,6 +213,7 @@ pub(super) fn generate_load<'a, 'b>(
     function_state: &FunctionState<'a, 'b>,
     memory: &LMIRValue,
     ty: &LMIRType,
+    volatile: bool,
 ) -> LLVMResult<CodegenValue<'a>> {
     let memory = function_state
         .get_value(memory)?
@@ -185,11 +227,14 @@ pub(super) fn generate_load<'a, 'b>(
             inst_num().as_str(),
         )
         .map_err(LLVMError::from_error)?;
-    loaded
+    let inst = loaded
         .as_instruction_value()
-        .unwrap_or_else(|| unreachable!("LLVM load did not produce an instruction"))
-        .set_alignment(ty.alignment() as u32)
+        .unwrap_or_else(|| unreachable!("LLVM load did not produce an instruction"));
+    inst.set_alignment(ty.alignment())
         .map_err(LLVMError::from_error)?;
+    if volatile {
+        inst.set_volatile(true).map_err(LLVMError::from_error)?;
+    }
     Ok(CodegenValue::Value(loaded.as_any_value_enum()))
 }
 
@@ -198,6 +243,7 @@ pub(super) fn generate_zero_memory<'a, 'b>(
     function_state: &FunctionState<'a, 'b>,
     memory: &LMIRValue,
     ty: &LMIRType,
+    volatile: bool,
 ) -> LLVMResult<CodegenValue<'a>> {
     let memory = function_state
         .get_value(memory)?
@@ -207,9 +253,40 @@ pub(super) fn generate_zero_memory<'a, 'b>(
     let size = global_state
         .pointer_int_type
         .const_int(usize::from(ty.size()) as u64, false);
-    function_state
-        .builder
-        .build_memset(memory, ty.alignment() as u32, zero, size)
-        .map_err(LLVMError::from_error)?;
+    if volatile {
+        let ptr_ty = global_state
+            .context
+            .ptr_type(AddressSpace::from(0))
+            .as_basic_type_enum();
+        let len_ty = global_state.pointer_int_type.as_basic_type_enum();
+        let intrinsic = Intrinsic::find("llvm.memset").ok_or_else(|| {
+            LLVMError::new(
+                &catalogue::MISSING_ENTITY,
+                ("llvm.memset intrinsic".into(), "LLVM".into()),
+            )
+        })?;
+        let decl = intrinsic
+            .get_declaration(&global_state.module, &[ptr_ty, len_ty])
+            .ok_or_else(|| {
+                LLVMError::new(
+                    &catalogue::MISSING_ENTITY,
+                    ("llvm.memset declaration".into(), "LLVM module".into()),
+                )
+            })?;
+        let is_volatile = global_state.context.bool_type().const_int(1, false);
+        function_state
+            .builder
+            .build_call(
+                decl,
+                &[memory.into(), zero.into(), size.into(), is_volatile.into()],
+                "",
+            )
+            .map_err(LLVMError::from_error)?;
+    } else {
+        function_state
+            .builder
+            .build_memset(memory, ty.alignment(), zero, size)
+            .map_err(LLVMError::from_error)?;
+    }
     Ok(CodegenValue::Null)
 }

@@ -102,6 +102,7 @@ fn immediate(
                     .collect::<Vec<_>>(),
                 HMIRTypeKind::Struct {
                     fields: declarations,
+                    ..
                 } => fields
                     .iter()
                     .zip(declarations)
@@ -156,7 +157,7 @@ fn variant_field<'a>(
     index: usize,
 ) -> Option<&'a HMIRFieldDef<HMIRTypeID>> {
     match env.resolve_kind(ty) {
-        HMIRTypeKind::Union { fields } | HMIRTypeKind::TaggedUnion { fields } => fields.get(index),
+        HMIRTypeKind::Union { fields, .. } | HMIRTypeKind::TaggedUnion { fields } => fields.get(index),
         _ => None,
     }
 }

@@ -260,7 +260,10 @@ fn parse_declaration(data: &mut ParserData) -> CHLResult<HIRExpression> {
                     ty.clone(),
                     name.clone(),
                     false,
-                    super::types::ParsedSpecifiers { linkage, ..specifiers },
+                    super::types::ParsedSpecifiers {
+                        linkage,
+                        ..specifiers.clone()
+                    },
                     data.symbol_naming,
                 )? {
                     data.note_local_name(name, LocalName::Value);
@@ -279,6 +282,24 @@ fn parse_declaration(data: &mut ParserData) -> CHLResult<HIRExpression> {
                 }
             }
 
+            let mut noreturn = specifiers.noreturn;
+            let mut section = specifiers.section.clone();
+            let mut trailing_alignments = Vec::new();
+            super::types::parse_trailing_decl_attrs(
+                data,
+                &mut noreturn,
+                &mut section,
+                &mut trailing_alignments,
+            )?;
+            let ty = super::types::apply_alignments(ty, &trailing_alignments);
+            if section.is_some() && specifiers.linkage != LinkageMode::Static {
+                let range = data.token_range(start_index, data.tokens.index);
+                return crate::log::parse_underline_error(
+                    &INVALID_CONTEXT,
+                    ("section attribute".into(), "a non-static local variable".into()),
+                    &range,
+                );
+            }
             data.note_local_name(name.clone(), LocalName::Value);
             let initial_value = parse_variable_initializer(data)?.map(Box::new);
 
@@ -288,6 +309,7 @@ fn parse_declaration(data: &mut ParserData) -> CHLResult<HIRExpression> {
                     name,
                     initial_value,
                     linkage: specifiers.linkage,
+                    section,
                 }
                 .into_expr(
                     start_index,

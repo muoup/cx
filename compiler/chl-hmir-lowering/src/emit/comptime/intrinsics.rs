@@ -323,7 +323,7 @@ fn init(
     let selected = fields.last().map_or(0, |(index, _)| *index);
     let (members, initial) = match context.env().resolve_kind(ty) {
         HMIRTypeKind::Array { length, .. } => (0..*length as usize, HMIRImmValue::Unit),
-        HMIRTypeKind::Struct { fields } => (0..fields.len(), HMIRImmValue::Unit),
+        HMIRTypeKind::Struct { fields, .. } => (0..fields.len(), HMIRImmValue::Unit),
         HMIRTypeKind::Union { .. } => (selected..selected + 1, HMIRImmValue::Unit),
         HMIRTypeKind::TaggedUnion { .. } => (
             selected..selected + 1,
@@ -386,6 +386,7 @@ pub fn internal(
             _ => Ok(HMIRValue::new(result, HMIRImmValue::Unit)),
         },
         InternalIntrinsic::Assume { .. } => Ok(HMIRValue::new(result, HMIRImmValue::Unit)),
+        InternalIntrinsic::Trap => unsupported(span, intrinsic.path()),
     }
 }
 

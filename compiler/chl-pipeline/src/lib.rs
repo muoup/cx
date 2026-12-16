@@ -31,8 +31,8 @@ use std::path::{Path, PathBuf};
 // Compilation recurses over source structure, so it runs on threads with a generous stack
 pub const COMPILER_STACK_SIZE: usize = 256 * 1024 * 1024;
 
-pub fn link_object_files(output: &Path, object_files: &[PathBuf]) -> CHLResult<()> {
-    link_executable(output, object_files, &[])
+pub fn link_object_files(output: &Path, object_files: &[PathBuf], nostdlib: bool) -> CHLResult<()> {
+    link_executable(output, object_files, &[], nostdlib)
 }
 
 pub fn compile(config: CompilerConfig, package: PackageId, sources: &[PathBuf]) -> CHLResult<()> {
@@ -113,7 +113,7 @@ fn finish_artifact(
         CompilationMode::Executable => {
             reporter.link_status("Linking");
             let objects = objects.into_iter().chain(config.native_objects.iter().cloned()).collect::<Vec<_>>();
-            link_executable(&config.output, &objects, &config.link_entries)
+            link_executable(&config.output, &objects, &config.link_entries, config.flags.nostdlib)
         }
         CompilationMode::Object => match units {
             [unit] => copy_object(context, unit),

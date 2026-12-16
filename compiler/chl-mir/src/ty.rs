@@ -15,6 +15,7 @@ dense_id!(MIRTypeID, "t");
 pub struct MIRType {
     kind: MIRTypeKind,
     metadata: MIRTypeMetadata,
+    alignment: Option<u32>,
 }
 
 impl MIRType {
@@ -23,7 +24,16 @@ impl MIRType {
     }
 
     pub fn qualified(kind: MIRTypeKind, metadata: MIRTypeMetadata) -> Self {
-        Self { kind, metadata }
+        Self {
+            kind,
+            metadata,
+            alignment: None,
+        }
+    }
+
+    pub fn with_alignment(mut self, alignment: Option<u32>) -> Self {
+        self.alignment = alignment;
+        self
     }
 
     pub fn kind(&self) -> &MIRTypeKind {
@@ -32,6 +42,10 @@ impl MIRType {
 
     pub fn metadata(&self) -> MIRTypeMetadata {
         self.metadata
+    }
+
+    pub fn alignment(&self) -> Option<u32> {
+        self.alignment
     }
 }
 
@@ -44,6 +58,7 @@ impl MIRTypeMetadata {
     pub const CONST: Self = Self(1);
     pub const VOLATILE: Self = Self(1 << 1);
     pub const RESTRICT: Self = Self(1 << 2);
+    pub const UNALIGNED: Self = Self(1 << 3);
 
     pub const fn with(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -195,8 +210,8 @@ pub enum MIRTypeKind {
     Integer { ty: MIRIntType },
     Float { ty: MIRFloatType },
 
-    Structured { fields: Vec<MIRField> },
-    Union { variants: Vec<MIRField> },
+    Structured { fields: Vec<MIRField>, packed: bool },
+    Union { variants: Vec<MIRField>, packed: bool },
     TaggedUnion { variants: Vec<MIRField> },
 
     PointerTo { inner: MIRTypeID },

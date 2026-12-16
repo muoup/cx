@@ -24,8 +24,9 @@ use crate::{
         parser::{LocalName, ParserData},
         statement::parse_block_item,
         types::{
-            parse_abstract_type, parse_declaration_head, parse_declarator, parse_typedef_declarator,
-            parse_variable_initializer, DeclaratorKind, TagScope,
+            apply_alignments, parse_abstract_type, parse_declaration_head, parse_declarator,
+            parse_trailing_decl_attrs, parse_typedef_declarator, parse_variable_initializer,
+            DeclaratorKind, TagScope,
         },
     },
     peek_next_kind, try_next,
@@ -330,7 +331,7 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
 
     let mut declarator_start = start;
     loop {
-        let (name, ty) = parse_declarator(data, &base, TagScope::Module, DeclaratorKind::Named)?;
+        let (name, mut ty) = parse_declarator(data, &base, TagScope::Module, DeclaratorKind::Named)?;
         let range = data.token_range(declarator_start, data.tokens.index);
         let Some(name) = name else {
             if declarator_start == start && !overwrite && !constexpr {
@@ -360,7 +361,7 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
                 ty.clone(),
                 name.clone(),
                 comptime,
-                specifiers,
+                specifiers.clone(),
                 symbol_naming,
             )? {
                 prototype.constexpr = constexpr;
@@ -375,6 +376,11 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
                 &range,
             );
         }
+        let mut noreturn = specifiers.noreturn;
+        let mut section = specifiers.section.clone();
+        let mut trailing_alignments = Vec::new();
+        parse_trailing_decl_attrs(data, &mut noreturn, &mut section, &mut trailing_alignments)?;
+        ty = apply_alignments(ty, &trailing_alignments);
         let initializer = parse_variable_initializer(data)?;
         let explicit_extern = linkage == LinkageMode::Extern && !specifiers.thread_local;
         if overwrite && !explicit_extern {
@@ -401,6 +407,7 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
                     } else {
                         linkage
                     },
+                    section,
                     symbol_name_scheme: symbol_naming,
                     initializer,
                     range,

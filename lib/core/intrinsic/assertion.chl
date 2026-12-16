@@ -1,0 +1,9 @@
+import core_adapter::panic;
+
+public:
+
+void __compiler_assert(bool condition, const char* message) {
+    if (!condition) {
+        core_adapter::panic::panic(message);
+    }
+}

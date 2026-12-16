@@ -147,7 +147,7 @@ pub(crate) fn aggregate(
     span: &TokenRange
 ) -> CHLResult<HMIRValue> {
     let coerced = match context.env().resolve_kind(value.ty()) {
-        HMIRTypeKind::ReferenceTo { inner, bitfield: _ } => {
+        HMIRTypeKind::ReferenceTo { inner, .. } => {
             let env = context.env();
             match *inner {
                 inner if env.is_reference(inner) => {
@@ -285,12 +285,18 @@ fn compatible(env: &HMIREnvironment, lhs: HMIRTypeID, rhs: HMIRTypeID) -> bool {
             HMIRTypeKind::ReferenceTo {
                 inner: lhs,
                 bitfield: lhs_bitfield,
+                unaligned: lhs_unaligned,
             },
             HMIRTypeKind::ReferenceTo {
                 inner: rhs,
                 bitfield: rhs_bitfield,
+                unaligned: rhs_unaligned,
             },
-        ) => lhs_bitfield == rhs_bitfield && compatible_pointees(env, *lhs, *rhs),
+        ) => {
+            lhs_bitfield == rhs_bitfield
+                && (!*lhs_unaligned || *rhs_unaligned)
+                && compatible_pointees(env, *lhs, *rhs)
+        }
         (
             HMIRTypeKind::Array {
                 element: lhs,
@@ -367,8 +373,8 @@ fn applied(
                 env.resolve_kind(target),
                 HMIRTypeKind::Type(Contextuality::Independent | Contextuality::Polymorphic)
             ) && let Some(ty) = value::as_type(&value)
-                && let HMIRTypeKind::Struct { fields }
-                | HMIRTypeKind::Union { fields }
+                && let HMIRTypeKind::Struct { fields, .. }
+                | HMIRTypeKind::Union { fields, .. }
                 | HMIRTypeKind::TaggedUnion { fields } = env.resolve_kind(ty)
                 && let Some(field) = fields.iter().find(|field| types::contextual(env, *field.ty()))
                 && let Some(name) = field.name()

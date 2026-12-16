@@ -1,0 +1,5 @@
+/* CHL-ERROR: T0083 */
+int main() {
+    alignas(6) u32 x = 0;
+    return (int)x;
+}

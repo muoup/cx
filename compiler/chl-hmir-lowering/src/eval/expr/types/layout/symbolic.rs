@@ -230,24 +230,25 @@ fn resolve_offset_form(
 
     match form.body.expr(form.expr).kind() {
         HMIRExprKind::Type(ty) => match ty.kind() {
-            HMIRExprTypeKind::Nominal { inner, .. } | HMIRExprTypeKind::Strong { inner, .. } => {
-                resolve_offset_form(
-                    context,
-                    caller_body,
-                    form.at(*inner),
-                    member,
-                    size_type,
-                    offset,
-                    span,
-                )
-            }
-            HMIRExprTypeKind::Struct { fields } | HMIRExprTypeKind::Union { fields } => {
+            HMIRExprTypeKind::Nominal { inner, .. }
+            | HMIRExprTypeKind::Strong { inner, .. }
+            | HMIRExprTypeKind::Aligned { inner, .. } => resolve_offset_form(
+                context,
+                caller_body,
+                form.at(*inner),
+                member,
+                size_type,
+                offset,
+                span,
+            ),
+            HMIRExprTypeKind::Struct { fields, packed }
+            | HMIRExprTypeKind::Union { fields, packed } => {
                 let is_union = matches!(ty.kind(), HMIRExprTypeKind::Union { .. });
                 let HMIRMemberStep::Field(name) = &member[0] else {
                     return Ok(None);
                 };
                 let Some((field_index, field_offset, nested)) =
-                    find_field_offset(context, form, fields, is_union, name, span)?
+                    find_field_offset(context, form, fields, is_union, *packed, name, span)?
                 else {
                     return Ok(None);
                 };
@@ -372,6 +373,7 @@ fn find_field_offset(
     form: Form<'_>,
     fields: &[HMIRFieldDef<HMIRExprID>],
     is_union: bool,
+    packed: bool,
     name: &CHLIdent,
     span: &TokenRange,
 ) -> CHLResult<Option<(usize, usize, bool)>> {
@@ -420,12 +422,13 @@ fn find_field_offset(
         input.push((
             i,
             storage,
+            None,
             field
                 .bit_width()
                 .map(|width| (width, field.name().is_some())),
         ));
     }
-    let (layouts, _) = layout_fields(input.into_iter(), is_union);
+    let (layouts, _) = layout_fields(input.into_iter(), is_union, packed);
     Ok(Some((index, layouts[index].offset(), nested)))
 }
 
@@ -447,10 +450,12 @@ fn form_has_member(
     };
     match form.body.expr(form.expr).kind() {
         HMIRExprKind::Type(ty) => match ty.kind() {
-            HMIRExprTypeKind::Nominal { inner, .. } | HMIRExprTypeKind::Strong { inner, .. } => {
+            HMIRExprTypeKind::Nominal { inner, .. }
+            | HMIRExprTypeKind::Strong { inner, .. }
+            | HMIRExprTypeKind::Aligned { inner, .. } => {
                 form_has_member(context, form.at(*inner), name, span)
             }
-            HMIRExprTypeKind::Struct { fields } | HMIRExprTypeKind::Union { fields } => {
+            HMIRExprTypeKind::Struct { fields, .. } | HMIRExprTypeKind::Union { fields, .. } => {
                 for field in fields {
                     if field.name() == Some(name) {
                         return Ok(true);
@@ -572,6 +577,7 @@ fn resolve_form(
                 | HMIRExprTypeKind::Strong { inner, .. } => {
                     resolve_form(context, form.at(*inner), demand, span)
                 }
+                HMIRExprTypeKind::Aligned { .. } => Ok(None),
                 HMIRExprTypeKind::Array { element, length } => match demand {
                     LayoutDemand::AlignOnly => {
                         let Some(elem) = resolve_form(
@@ -603,14 +609,33 @@ fn resolve_form(
                         Ok(Some(MIRTypeLayout::new(size, elem.alignment())))
                     }
                 },
-                HMIRExprTypeKind::Struct { fields }
-                | HMIRExprTypeKind::Union { fields }
-                | HMIRExprTypeKind::TaggedUnion { fields } => {
+                HMIRExprTypeKind::Struct { fields, packed }
+                | HMIRExprTypeKind::Union { fields, packed } => {
                     let is_struct = matches!(ty.kind(), HMIRExprTypeKind::Struct { .. });
                     let is_union = !is_struct;
-                    let is_tagged = matches!(ty.kind(), HMIRExprTypeKind::TaggedUnion { .. });
-                    resolve_aggregate(context, form, fields, is_struct, is_union, is_tagged, demand, span)
+                    resolve_aggregate(
+                        context,
+                        form,
+                        fields,
+                        is_struct,
+                        is_union,
+                        false,
+                        *packed,
+                        demand,
+                        span,
+                    )
                 }
+                HMIRExprTypeKind::TaggedUnion { fields } => resolve_aggregate(
+                    context,
+                    form,
+                    fields,
+                    false,
+                    true,
+                    true,
+                    false,
+                    demand,
+                    span,
+                ),
                 HMIRExprTypeKind::Undefined(_) => Ok(None),
             }
         }
@@ -671,10 +696,14 @@ fn resolve_aggregate(
     is_struct: bool,
     is_union: bool,
     is_tagged: bool,
+    packed: bool,
     demand: LayoutDemand,
     span: &TokenRange,
 ) -> CHLResult<Option<MIRTypeLayout>> {
     if demand == LayoutDemand::AlignOnly {
+        if packed {
+            return Ok(None);
+        }
         let mut alignment = 1usize;
         for field in fields {
             if !field.has_payload() {
@@ -720,12 +749,13 @@ fn resolve_aggregate(
         input.push((
             index,
             storage,
+            None,
             field
                 .bit_width()
                 .map(|width| (width, field.name().is_some())),
         ));
     }
-    let (_, payload) = layout_fields(input.into_iter(), is_union);
+    let (_, payload) = layout_fields(input.into_iter(), is_union, packed);
     Ok(Some(if is_tagged {
         payload.with_tag()
     } else {

@@ -1,0 +1,11 @@
+/* CHL-ERROR: T0086 */
+struct Packed : @packed {
+    u8 a;
+    u32 b;
+};
+
+int main() {
+    struct Packed p = { 1, 2 };
+    u32* ptr = &p.b;
+    return (int)*ptr;
+}

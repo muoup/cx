@@ -78,8 +78,8 @@ fn walk(
             .map(|param| *param.ty())
             .chain(std::iter::once(*signature.return_type()))
             .collect(),
-        HMIRTypeKind::Struct { fields }
-        | HMIRTypeKind::Union { fields }
+        HMIRTypeKind::Struct { fields, .. }
+        | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => fields.iter().map(|field| *field.ty()).collect(),
         _ => Vec::new(),
     };

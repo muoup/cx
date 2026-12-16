@@ -26,6 +26,7 @@ pub(super) fn lower_globals(context: &mut GlobalContext<'_>) {
                 state: LMIRGlobalState::External,
             },
             linkage: convert_linkage(global.linkage()),
+            section: global.section().map(str::to_owned),
         });
     }
     for (index, id) in context.unit.global_order().iter().copied().enumerate() {
@@ -56,6 +57,7 @@ fn lower_global(context: &mut GlobalContext<'_>, global: &MIRGlobalVariable) -> 
             state,
         },
         linkage,
+        section: global.section().map(str::to_owned),
     }
 }
 
@@ -114,7 +116,7 @@ fn lower_initializer(
                     fields: vec![(0, data), (1, tag)],
                 };
             }
-            if let MIRTypeKind::Structured { fields: members } = &destination_kind {
+            if let MIRTypeKind::Structured { fields: members, .. } = &destination_kind {
                 return lower_struct_initializer(context, fields, destination_ty, members);
             }
             LMIRGlobalInitializer::Aggregate {
@@ -263,11 +265,11 @@ fn aggregate_field_type(
             assert!(index < *length, "array initializer index is out of bounds");
             *inner
         }
-        MIRTypeKind::Structured { fields } => fields
+        MIRTypeKind::Structured { fields, .. } => fields
             .get(index)
             .expect("struct initializer index is out of bounds")
             .ty(),
-        MIRTypeKind::Union { variants } | MIRTypeKind::TaggedUnion { variants } => variants
+        MIRTypeKind::Union { variants, .. } | MIRTypeKind::TaggedUnion { variants } => variants
             .get(index)
             .expect("union initializer index is out of bounds")
             .ty(),

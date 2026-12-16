@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use chl_lexer::{IncludeRoot, IncludeSource};
 use chl_log::CHLResult;
 use chl_pipeline_data::config::{
-    IncludeSpec, IncludeSpecSource, MountTarget, ProfileSettings, ProjectConfig, TargetKind,
+    CoreAdapter, IncludeSpec, IncludeSpecSource, MountTarget, ProfileSettings, ProjectConfig,
+    TargetKind,
 };
 use chl_pipeline_data::package::{Package, PackageId, Packages};
 use chl_util::identifier::CHLIdent;
@@ -21,8 +22,9 @@ impl ProjectPackages {
         project: &ProjectConfig,
         profile: &ProfileSettings,
         profile_directory: &Path,
+        core_adapter: CoreAdapter,
     ) -> CHLResult<Self> {
-        let mut packages = Packages::new(profile.defines.clone());
+        let mut packages = Packages::new(profile.defines.clone(), core_adapter.builtin_path());
         let mut ids = Vec::new();
         for (index, package) in project.packages.iter().enumerate() {
             let includes = package.includes.iter().map(include_root).collect::<CHLResult<Vec<_>>>()?;
@@ -35,7 +37,7 @@ impl ProjectPackages {
             }));
         }
         for (package, id) in project.packages.iter().zip(&ids) {
-            packages.get_mut(*id).mounts = package
+            let mut mounts = package
                 .mounts
                 .iter()
                 .map(|mount| {
@@ -45,7 +47,15 @@ impl ProjectPackages {
                     };
                     (CHLIdent::new(mount.prefix.as_str()), target)
                 })
-                .collect();
+                .collect::<Vec<_>>();
+            let core = CHLIdent::new("core");
+            if !mounts.iter().any(|(prefix, _)| prefix == &core) {
+                mounts.push((core, PackageId::CORE));
+            }
+            packages.get_mut(*id).mounts = mounts;
+        }
+        if let CoreAdapter::Target(target_index) = core_adapter {
+            configure_custom_adapter(project, profile, &mut packages, &ids, target_index)?;
         }
         for (index, target) in project.targets.iter().enumerate() {
             if target.ffi_includes.is_empty() {
@@ -90,11 +100,62 @@ pub fn artifact_path(project: &ProjectConfig, profile_directory: &Path, target: 
     let name = match config.kind {
         TargetKind::Executable => config.name.clone(),
         TargetKind::FfiLib => format!("{}.o", config.name),
+        TargetKind::CoreAdapter => unreachable!("core-adapter targets do not produce artifacts"),
     };
     match config.package {
         0 => profile_directory.join(name),
         package => profile_directory.join("deps").join(&project.packages[package].name).join(name),
     }
+}
+
+fn configure_custom_adapter(
+    project: &ProjectConfig,
+    profile: &ProfileSettings,
+    packages: &mut Packages,
+    ids: &[PackageId],
+    target_index: usize,
+) -> CHLResult<()> {
+    let sources = target_sources(project, target_index)?;
+    let owner_index = project.targets[target_index].package;
+    let owner = &project.packages[owner_index];
+    let source_root = common_parent(&sources).unwrap_or_else(|| owner.source_root.clone());
+    let includes = owner.includes.iter().map(include_root).collect::<CHLResult<Vec<_>>>()?;
+    let mut mounts = vec![
+        (CHLIdent::new("core_adapter"), PackageId::CORE_ADAPTER),
+        (CHLIdent::new("core"), PackageId::CORE),
+    ];
+    for (prefix, target) in packages.get(ids[owner_index]).mounts.clone() {
+        if !mounts.iter().any(|(existing, _)| existing == &prefix) {
+            mounts.push((prefix, target));
+        }
+    }
+    let owner_ident = CHLIdent::new(owner.name.as_str());
+    if !mounts.iter().any(|(existing, _)| existing == &owner_ident) {
+        mounts.push((owner_ident, ids[owner_index]));
+    }
+    let adapter = packages.get_mut(PackageId::CORE_ADAPTER);
+    adapter.source_root = source_root;
+    adapter.mounts = mounts;
+    adapter.includes = includes;
+    adapter.defines = profile.defines.iter().chain(&owner.defines).cloned().collect();
+    adapter.exports = Some(sources.into_iter().collect());
+    Ok(())
+}
+
+fn common_parent(paths: &[PathBuf]) -> Option<PathBuf> {
+    let mut iter = paths.iter().filter_map(|path| path.parent());
+    let mut prefix = iter.next()?.to_path_buf();
+    for parent in iter {
+        let mut common = PathBuf::new();
+        for (a, b) in prefix.components().zip(parent.components()) {
+            if a != b {
+                break;
+            }
+            common.push(a.as_os_str());
+        }
+        prefix = common;
+    }
+    Some(prefix)
 }
 
 fn include_root(spec: &IncludeSpec) -> CHLResult<IncludeRoot> {

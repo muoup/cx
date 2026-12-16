@@ -1,0 +1,15 @@
+/* CHL-ERROR: T0086 */
+struct Packed : @packed {
+    u8 a;
+    u32 b;
+};
+
+void take_ref(u32& value) {
+    value = 5;
+}
+
+int main() {
+    struct Packed p = { 1, 2 };
+    take_ref(p.b);
+    return (int)p.b;
+}

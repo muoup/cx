@@ -73,7 +73,8 @@ pub fn compiler_config(
     internal_directory: &Path,
     compilation_mode: CompilationMode,
 ) -> (CompilerConfig, PackageId) {
-    let (packages, package) = Packages::standalone(source_root.to_path_buf(), vec![], vec![]);
+    let (packages, package) =
+        Packages::standalone(source_root.to_path_buf(), vec![], vec![], None);
     let config = CompilerConfig {
         architecture: ArchitectureConfig::native(),
         backend,
@@ -94,6 +95,8 @@ pub fn compiler_config(
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
+        core_adapter: None,
+        flags: Default::default(),
     };
     (config, package)
 }

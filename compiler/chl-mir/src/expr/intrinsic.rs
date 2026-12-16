@@ -385,6 +385,7 @@ pub enum MIRInternalIntrinsic {
     Assume {
         condition: MIRValue,
     },
+    Trap,
 }
 
 #[derive(Debug, Clone)]
@@ -518,7 +519,9 @@ impl MIRIntrinsic {
                 | MIRInternalIntrinsic::ArrayAddress { out, .. }
                 | MIRInternalIntrinsic::StringAddress { out, .. }
                 | MIRInternalIntrinsic::Bitcast { out, .. } => Some(out),
-                MIRInternalIntrinsic::Assert { .. } | MIRInternalIntrinsic::Assume { .. } => None,
+                MIRInternalIntrinsic::Assert { .. }
+                | MIRInternalIntrinsic::Assume { .. }
+                | MIRInternalIntrinsic::Trap => None,
             },
             Self::VA(op) => match op {
                 MIRVAIntrinsic::VaArg { out, .. } => Some(out),

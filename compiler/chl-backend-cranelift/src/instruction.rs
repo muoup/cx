@@ -81,9 +81,27 @@ pub(crate) fn codegen_instruction(
         LMIRInstructionKind::Alias { value } => context.get_value(value)?,
 
         LMIRInstructionKind::Allocate { ty, alignment } => {
+            if *alignment > 16 {
+                return Err(raw(
+                    &UNSUPPORTED_FEATURE,
+                    (
+                        format!("stack alignment of {alignment} bytes (max 16)"),
+                        "Cranelift lowering".into(),
+                    ),
+                ));
+            }
+            let size = StackSize::try_from(usize::from(ty.size())).map_err(|_| {
+                raw(
+                    &UNSUPPORTED_FEATURE,
+                    (
+                        format!("stack allocation of {} bytes", usize::from(ty.size())),
+                        "Cranelift lowering".into(),
+                    ),
+                )
+            })?;
             let slot = context.builder.create_sized_stack_slot(StackSlotData::new(
                 StackSlotKind::ExplicitSlot,
-                StackSize::from(usize::from(ty.size()) as u16),
+                size,
                 alignment.ilog2() as u8,
             ));
 
@@ -187,12 +205,21 @@ pub(crate) fn codegen_instruction(
             CodegenValue::Null
         }
 
-        LMIRInstructionKind::Load { memory, ty } => {
+        LMIRInstructionKind::Load {
+            memory,
+            ty,
+            volatile,
+        } => {
             let target = context.get_value(memory)?.as_value();
+            let flags = if *volatile {
+                MemFlagsData::new().with_volatile(true)
+            } else {
+                MemFlagsData::new()
+            };
 
             CodegenValue::Value(context.builder.ins().load(
                 get_cranelift_type(ty)?,
-                MemFlagsData::new(),
+                flags,
                 target,
                 0,
             ))
@@ -567,15 +594,21 @@ pub(crate) fn codegen_instruction(
             memory,
             value,
             ty: _,
+            volatile,
         } => {
             let target = context.get_value(memory)?.as_value();
             let value = context.get_value(value)?;
+            let flags = if *volatile {
+                MemFlagsData::new().with_volatile(true)
+            } else {
+                MemFlagsData::new()
+            };
 
             match value {
                 CodegenValue::AggregateSlots(values) => {
                     for (slot, value) in values {
                         context.builder.ins().store(
-                            MemFlagsData::new(),
+                            flags,
                             value,
                             target,
                             slot.offset as i32,
@@ -592,7 +625,7 @@ pub(crate) fn codegen_instruction(
                     context
                         .builder
                         .ins()
-                        .store(MemFlagsData::new(), value.as_value(), target, 0);
+                        .store(flags, value.as_value(), target, 0);
                 }
             }
 
@@ -600,19 +633,31 @@ pub(crate) fn codegen_instruction(
         }
 
         LMIRInstructionKind::Memcpy {
-            dest, src, size, ..
+            dest,
+            src,
+            size,
+            volatile,
+            ..
         } => {
             let dest = context.get_value(dest)?.as_value();
             let src = context.get_value(src)?.as_value();
             let size = context.get_value(size)?.as_value();
             let target_config = context.object_module.target_config();
 
-            context.builder.call_memcpy(target_config, dest, src, size);
+            if *volatile {
+                emit_volatile_memcpy(context, dest, src, size);
+            } else {
+                context.builder.call_memcpy(target_config, dest, src, size);
+            }
 
             CodegenValue::Null
         }
 
-        LMIRInstructionKind::ZeroMemory { memory, ty } => {
+        LMIRInstructionKind::ZeroMemory {
+            memory,
+            ty,
+            volatile,
+        } => {
             let target = context.get_value(memory)?.as_value();
             let target_config = context.object_module.target_config();
             let size_literal = context
@@ -622,9 +667,13 @@ pub(crate) fn codegen_instruction(
 
             let zero = context.builder.ins().iconst(ir::Type::int(8).unwrap(), 0);
 
-            context
-                .builder
-                .call_memset(target_config, target, zero, size_literal);
+            if *volatile {
+                emit_volatile_memset(context, target, zero, size_literal);
+            } else {
+                context
+                    .builder
+                    .call_memset(target_config, target, zero, size_literal);
+            }
 
             CodegenValue::Null
         }
@@ -863,9 +912,87 @@ pub(crate) fn codegen_instruction(
 
             CodegenValue::Null
         }
-        LMIRInstructionKind::Unreachable => {
+        LMIRInstructionKind::Trap | LMIRInstructionKind::Unreachable => {
             context.builder.ins().trap(ir::TrapCode::unwrap_user(1));
             CodegenValue::Null
         }
     })
+}
+
+fn emit_volatile_memcpy(
+    context: &mut FunctionState,
+    dest: ir::Value,
+    src: ir::Value,
+    size: ir::Value,
+) {
+    let ptr_ty = context.pointer_type;
+    let flags = MemFlagsData::new().with_volatile(true);
+    let zero = context.builder.ins().iconst(ptr_ty, 0);
+    let head = context.builder.create_block();
+    let body = context.builder.create_block();
+    let done = context.builder.create_block();
+    context.builder.append_block_param(head, ptr_ty);
+
+    context
+        .builder
+        .ins()
+        .jump(head, &[ir::BlockArg::Value(zero)]);
+    context.builder.switch_to_block(head);
+    let idx = context.builder.block_params(head)[0];
+    let cond = context
+        .builder
+        .ins()
+        .icmp(ir::condcodes::IntCC::UnsignedLessThan, idx, size);
+    context.builder.ins().brif(cond, body, &[], done, &[]);
+
+    context.builder.switch_to_block(body);
+    let src_ptr = context.builder.ins().iadd(src, idx);
+    let dest_ptr = context.builder.ins().iadd(dest, idx);
+    let byte = context.builder.ins().load(ir::types::I8, flags, src_ptr, 0);
+    context.builder.ins().store(flags, byte, dest_ptr, 0);
+    let next = context.builder.ins().iadd_imm_u(idx, 1);
+    context
+        .builder
+        .ins()
+        .jump(head, &[ir::BlockArg::Value(next)]);
+
+    context.builder.switch_to_block(done);
+}
+
+fn emit_volatile_memset(
+    context: &mut FunctionState,
+    dest: ir::Value,
+    val: ir::Value,
+    size: ir::Value,
+) {
+    let ptr_ty = context.pointer_type;
+    let flags = MemFlagsData::new().with_volatile(true);
+    let zero = context.builder.ins().iconst(ptr_ty, 0);
+    let head = context.builder.create_block();
+    let body = context.builder.create_block();
+    let done = context.builder.create_block();
+    context.builder.append_block_param(head, ptr_ty);
+
+    context
+        .builder
+        .ins()
+        .jump(head, &[ir::BlockArg::Value(zero)]);
+    context.builder.switch_to_block(head);
+    let idx = context.builder.block_params(head)[0];
+    let cond = context
+        .builder
+        .ins()
+        .icmp(ir::condcodes::IntCC::UnsignedLessThan, idx, size);
+    context.builder.ins().brif(cond, body, &[], done, &[]);
+
+    context.builder.switch_to_block(body);
+    let dest_ptr = context.builder.ins().iadd(dest, idx);
+    context.builder.ins().store(flags, val, dest_ptr, 0);
+    let next = context.builder.ins().iadd_imm_u(idx, 1);
+    context
+        .builder
+        .ins()
+        .jump(head, &[ir::BlockArg::Value(next)]);
+
+    context.builder.switch_to_block(done);
 }

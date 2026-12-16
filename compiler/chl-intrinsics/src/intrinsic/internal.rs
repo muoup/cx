@@ -13,6 +13,7 @@ pub enum InternalIntrinsic<V, T> {
     Assume {
         condition: V,
     },
+    Trap,
 }
 
 impl<V, T> InternalIntrinsic<V, T> {
@@ -22,6 +23,7 @@ impl<V, T> InternalIntrinsic<V, T> {
 
             Self::Assert { .. } => "internal.assert",
             Self::Assume { .. } => "internal.assume",
+            Self::Trap => "internal.trap",
         }
     }
 
@@ -42,6 +44,7 @@ impl<V, T> InternalIntrinsic<V, T> {
                 args
             }
             Self::Assume { condition } => vec![IntrinsicArg::Value(condition)],
+            Self::Trap => Vec::new(),
         }
     }
 
@@ -61,6 +64,7 @@ impl<V, T> InternalIntrinsic<V, T> {
             "internal.assume" => Self::Assume {
                 condition: source.value()?,
             },
+            "internal.trap" => Self::Trap,
             _ => return Ok(None),
         }))
     }
@@ -81,6 +85,7 @@ impl<V, T> InternalIntrinsic<V, T> {
             Self::Assume { condition } => InternalIntrinsic::Assume {
                 condition: mapper.value(condition)?,
             },
+            Self::Trap => InternalIntrinsic::Trap,
         })
     }
 }

@@ -66,6 +66,35 @@ fn consume_token(data: &mut PreparseData, depth: &mut usize) -> CHLResult<()> {
         }
 
         keyword!(Struct) | keyword!(Union) | keyword!(Enum) => {
+            while let Some(token) = data.tokens.peek() {
+                match &token.kind {
+                    TokenKind::Attribute(_) => {
+                        data.tokens.next();
+                    }
+                    keyword!(Alignas) => {
+                        data.tokens.next();
+                        if matches!(
+                            data.tokens.peek().map(|t| &t.kind),
+                            Some(punctuator!(OpenParen))
+                        ) {
+                            let mut paren_depth = 0usize;
+                            while let Some(token) = data.tokens.next() {
+                                match &token.kind {
+                                    punctuator!(OpenParen) => paren_depth += 1,
+                                    punctuator!(CloseParen) => {
+                                        paren_depth -= 1;
+                                        if paren_depth == 0 {
+                                            break;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    _ => break,
+                }
+            }
             let Some(identifier!(ident)) = next_kind!(data.tokens).ok() else {
                 data.tokens.back();
                 return Ok(());

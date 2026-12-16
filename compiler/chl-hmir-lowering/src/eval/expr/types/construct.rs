@@ -16,7 +16,10 @@ use chl_log::{
 
 use crate::{
     emit::{comptime::int, storage},
-    env::{function::LocalLoweringContext, resolver::demand},
+    env::{
+        function::{LocalLoweringContext, memory::layout},
+        resolver::demand,
+    },
     eval::{eval_annotation, eval_comptime, eval_type, flow, name::type_value, staged, types},
     log::hmir_error,
     value,
@@ -80,8 +83,28 @@ pub(crate) fn construct_type(
                 flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
             return staged::code_type(context.env_mut(), inner, (*mode).into(), ty.decl_span());
         }
+        HMIRExprTypeKind::Aligned { inner, alignment } => {
+            let inner =
+                flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
+            let requested = eval_alignment(context, body, *alignment)?;
+            let Some(requested) = requested else {
+                return Ok(inner);
+            };
+            validate_aligned_target(context, inner, requested, ty.decl_span())?;
+            let specifiers = chl_hmir::ty::aggregate::HMIRTypeSemantics {
+                alignment: Some(requested),
+                ..semantics
+            };
+            return Ok(types::qualify::specify(
+                context,
+                inner,
+                specifiers,
+                ty.decl_span(),
+            ));
+        }
         HMIRExprTypeKind::Array { element, length } => {
             let element = member(context, body, *element, ty.kind())?;
+            validate_array_element_alignment(context, element, ty.decl_span())?;
             let kind = match array_length(context, body, *length)? {
                 Some(length) => HMIRTypeKind::Array { element, length },
                 None => HMIRTypeKind::Undefined(HMIRUndefined::Array { element }),
@@ -183,6 +206,7 @@ pub(crate) fn undefined_array(
 ) -> CHLResult<HMIRTypeID> {
     let move_semantics = declared_move(context, body, &ty.semantics().move_semantics)?;
     let element = member(context, body, element, ty.kind())?;
+    validate_array_element_alignment(context, element, ty.decl_span())?;
     let kind = HMIRTypeKind::Undefined(HMIRUndefined::Array { element });
     let undefined = array_type(ty, kind, move_semantics)?;
     types::validate(context.env(), &undefined)?;
@@ -302,4 +326,115 @@ fn array_length(
 
     let subject = ("array length".into(), requirement, Some(found));
     Err(hmir_error(span, &typecheck::TYPE_REQUIREMENT, subject))
+}
+
+const MAX_ALIGNMENT: u128 = 1 << 29;
+
+fn eval_alignment(
+    context: &mut LocalLoweringContext,
+    body: &HMIRBodyContext,
+    alignment: HMIRExprID,
+) -> CHLResult<Option<u32>> {
+    let span = body.expr(alignment).span();
+    let value = eval_comptime(context, body, alignment, None)?;
+    if let Some(ty) = value::as_type(&value) {
+        if !demand::complete(context.env_mut(), ty)? {
+            let subject = format!("alignas target '{}'", types::name(context.env(), ty));
+            return Err(hmir_error(span, &typecheck::INCOMPLETE_TYPE, subject));
+        }
+        let align = layout(context.env_mut(), ty, span)?.alignment();
+        return Ok(Some(align as u32));
+    }
+    let (HMIRTypeKind::Int(int_ty), Some(raw)) =
+        (context.env().resolve_kind(value.ty()), value::as_int(&value))
+    else {
+        return Err(hmir_error(
+            span,
+            &typecheck::INVALID_ALIGNMENT,
+            "expected a type or integer constant expression".into(),
+        ));
+    };
+    let normalized = int::normalize(raw, *int_ty);
+    if int::signed(*int_ty) && normalized < 0 {
+        return Err(hmir_error(
+            span,
+            &typecheck::INVALID_ALIGNMENT,
+            format!("{normalized} cannot be negative"),
+        ));
+    }
+    let unsigned = normalized as u128;
+    if unsigned == 0 {
+        return Ok(None);
+    }
+    if !unsigned.is_power_of_two() {
+        return Err(hmir_error(
+            span,
+            &typecheck::INVALID_ALIGNMENT,
+            format!("{unsigned} is not a power of two"),
+        ));
+    }
+    if unsigned > MAX_ALIGNMENT {
+        return Err(hmir_error(
+            span,
+            &typecheck::INVALID_ALIGNMENT,
+            format!("{unsigned} exceeds maximum supported alignment"),
+        ));
+    }
+    Ok(Some(unsigned as u32))
+}
+
+fn validate_aligned_target(
+    context: &mut LocalLoweringContext,
+    inner: HMIRTypeID,
+    requested: u32,
+    span: &chl_tokens::TokenRange,
+) -> CHLResult<()> {
+    if matches!(
+        context.env().resolve_kind(inner),
+        HMIRTypeKind::Void | HMIRTypeKind::Function { .. } | HMIRTypeKind::Unreachable
+    ) {
+        return Err(hmir_error(
+            span,
+            &typecheck::INVALID_ALIGNMENT,
+            format!(
+                "cannot apply alignas to '{}'",
+                types::name(context.env(), inner)
+            ),
+        ));
+    }
+    if !demand::complete(context.env_mut(), inner)? {
+        let subject = format!("aligned type '{}'", types::name(context.env(), inner));
+        return Err(hmir_error(span, &typecheck::INCOMPLETE_TYPE, subject));
+    }
+    let natural = layout(context.env_mut(), inner, span)?.alignment();
+    if (requested as usize) < natural {
+        return Err(hmir_error(
+            span,
+            &typecheck::WEAKER_ALIGNMENT,
+            (requested as usize, natural),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_array_element_alignment(
+    context: &mut LocalLoweringContext,
+    element: HMIRTypeID,
+    span: &chl_tokens::TokenRange,
+) -> CHLResult<()> {
+    if context.env().semantics(element).alignment.is_none() {
+        return Ok(());
+    }
+    if !demand::complete(context.env_mut(), element)? {
+        return Ok(());
+    }
+    let elem = layout(context.env_mut(), element, span)?;
+    if elem.size() > 0 && elem.size() % elem.alignment() != 0 {
+        return Err(hmir_error(
+            span,
+            &typecheck::OVERALIGNED_ARRAY_ELEMENT,
+            (elem.size(), elem.alignment()),
+        ));
+    }
+    Ok(())
 }

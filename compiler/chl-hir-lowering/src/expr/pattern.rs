@@ -61,6 +61,7 @@ fn lower_binding_type(
             let kind = HMIRExprTypeKind::ReferenceTo {
                 inner: hole,
                 bitfield: None,
+                unaligned: false,
             };
             context.expr_type(kind, semantics, None, span)
         }
@@ -73,6 +74,7 @@ fn lower_binding_type(
             let kind = HMIRExprTypeKind::ReferenceTo {
                 inner,
                 bitfield: None,
+                unaligned: false,
             };
             context.expr_type(kind, semantics, None, span)
         }

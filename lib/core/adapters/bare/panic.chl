@@ -1,0 +1,5 @@
+public:
+
+unreachable panic(const char* message) {
+    @internal.trap();
+}

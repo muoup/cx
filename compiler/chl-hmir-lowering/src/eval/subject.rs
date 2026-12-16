@@ -130,6 +130,7 @@ pub(crate) fn detached<'parent, 'global, 'hmir>(
     let prototype = MIRFnPrototype::new(
         MIRFnSignature::new(Vec::new(), void, false, false),
         LinkageMode::Static,
+        None,
         CHLIdent::new("__chl_unevaluated"),
         None,
     );

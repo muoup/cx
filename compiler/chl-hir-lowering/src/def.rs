@@ -95,6 +95,7 @@ fn lower_def<'a>(
             linkage,
             explicit_extern,
             naming,
+            section,
         } => {
             let link_name = context.unit().link_name(name, *naming);
             let ty = lower_type(&mut context, ty)?;
@@ -120,6 +121,7 @@ fn lower_def<'a>(
                 *linkage,
                 link_name,
                 *explicit_extern,
+                section.map(str::to_owned),
             );
 
             Ok(HMIRDefKind::Global(Box::new(global)))
@@ -188,7 +190,13 @@ fn lower_function<'a>(
     );
     let symbol_name = context.unit().link_name(name, prototype.symbol_naming);
     let prototype = HMIRFnPrototype::new(
-        symbol_name, prototype.linkage, prototype.constexpr, signature, decls, defaults,
+        symbol_name,
+        prototype.linkage,
+        prototype.constexpr,
+        prototype.section.clone(),
+        signature,
+        decls,
+        defaults,
     );
     let transparent = matches!(body, Some(HIRFunctionBody::TypeAlias(_)));
     let def = root.map(|root| context.finish_definition(root, transparent));

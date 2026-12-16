@@ -119,6 +119,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             HMIRTypeKind::ReferenceTo {
                 inner,
                 bitfield: Some(bitfield),
+                ..
             } => {
                 format!(
                     "{}&[{}:{}]",
@@ -130,6 +131,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             HMIRTypeKind::ReferenceTo {
                 inner,
                 bitfield: None,
+                ..
             } => format!("{}&", self.name(*inner)),
             HMIRTypeKind::Array { element, length } => format!("{}[{length}]", self.name(*element)),
             HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => {
@@ -177,6 +179,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
                 s
             }
             HMIRTypeKind::Dependent => "_".into(),
+            HMIRTypeKind::Aligned { .. } => unreachable!("an unevaluated aligned type has no name"),
         };
         match constant {
             true => format!("const {base}"),

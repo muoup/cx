@@ -1,0 +1,11 @@
+extern "C":
+
+#include <stdio.h>
+#include <stdlib.h>
+
+public:
+
+unreachable panic(const char* message) {
+    printf("CUSTOM PANIC: %s\n", message);
+    exit(42);
+}

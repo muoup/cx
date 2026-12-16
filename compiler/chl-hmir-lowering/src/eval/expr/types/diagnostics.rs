@@ -114,7 +114,8 @@ fn argument_view(
         })?;
     let body = generator.body();
     let ty = aggregate(body, generator.def()?.root())?.ty;
-    let (HMIRExprTypeKind::Struct { fields } | HMIRExprTypeKind::Union { fields }) = ty.kind()
+    let (HMIRExprTypeKind::Struct { fields, .. } | HMIRExprTypeKind::Union { fields, .. }) =
+        ty.kind()
     else {
         return None;
     };
@@ -146,6 +147,7 @@ fn operator_base(body: &HMIRBodyContext, mut expr: HMIRExprID) -> &HMIRExprKind 
                 inner,
                 strong_identifier: None,
             }
+            | HMIRExprTypeKind::Aligned { inner, .. }
             | HMIRExprTypeKind::Array { element: inner, .. } => *inner,
             _ => return kind,
         };
@@ -180,12 +182,14 @@ fn shared_operator(
             HMIRTypeKind::ReferenceTo {
                 inner: left,
                 bitfield: lhs,
+                unaligned: lhs_unaligned,
             },
             HMIRTypeKind::ReferenceTo {
                 inner: right,
                 bitfield: rhs,
+                unaligned: rhs_unaligned,
             },
-        ) if lhs == rhs => (*left, *right),
+        ) if lhs == rhs && lhs_unaligned == rhs_unaligned => (*left, *right),
         (
             HMIRTypeKind::Array {
                 element: left,

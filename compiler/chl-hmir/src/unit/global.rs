@@ -9,6 +9,7 @@ pub struct HMIRGlobal {
     symbol_name: CHLIdent,
     linkage: LinkageMode,
     explicit_extern: bool,
+    section: Option<String>,
 
     ty: HMIRExprID,
     initializer: Option<HMIRExprID>,
@@ -30,6 +31,7 @@ impl HMIRGlobal {
         linkage: LinkageMode,
         symbol_name: CHLIdent,
         explicit_extern: bool,
+        section: Option<String>,
     ) -> Self {
         Self {
             body,
@@ -38,7 +40,12 @@ impl HMIRGlobal {
             linkage,
             symbol_name,
             explicit_extern,
+            section,
         }
+    }
+
+    pub fn section(&self) -> Option<&str> {
+        self.section.as_deref()
     }
 
     pub fn body(&self) -> &HMIRBodyContext {

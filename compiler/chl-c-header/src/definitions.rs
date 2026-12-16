@@ -50,7 +50,9 @@ impl<'a> Definitions<'a> {
                     self.visit(param.ty());
                 }
             }
-            MIRTypeKind::Structured { fields } | MIRTypeKind::Union { variants: fields } | MIRTypeKind::TaggedUnion { variants: fields } => {
+            MIRTypeKind::Structured { fields, .. }
+            | MIRTypeKind::Union { variants: fields, .. }
+            | MIRTypeKind::TaggedUnion { variants: fields } => {
                 let name = aggregate_name(self.types, ty);
                 if !self.visited.insert(name.clone()) {
                     return;
@@ -67,16 +69,21 @@ impl<'a> Definitions<'a> {
     }
 
     fn define(&self, kind: &MIRTypeKind, keyword: &str, name: &str) -> String {
-        let body = match kind {
+        let (body, packed) = match kind {
             MIRTypeKind::TaggedUnion { variants } => {
                 let data = self.members(variants, "        ");
-                format!("    union {{\n{data}    }} data;\n    uint8_t tag;\n")
+                (format!("    union {{\n{data}    }} data;\n    uint8_t tag;\n"), false)
             }
-            MIRTypeKind::Structured { fields } | MIRTypeKind::Union { variants: fields } => self.members(fields, "    "),
+            MIRTypeKind::Structured { fields, packed }
+            | MIRTypeKind::Union {
+                variants: fields,
+                packed,
+            } => (self.members(fields, "    "), *packed),
             _ => unreachable!("only aggregates are defined"),
         };
+        let packed_attr = if packed { " __attribute__((packed))" } else { "" };
         let guard = format!("CHL_HEADER_{}_{name}", keyword.to_uppercase());
-        format!("#ifndef {guard}\n#define {guard}\n{keyword} {name} {{\n{body}}};\n#endif")
+        format!("#ifndef {guard}\n#define {guard}\n{keyword}{packed_attr} {name} {{\n{body}}};\n#endif")
     }
 
     fn members(&self, fields: &[MIRField], indent: &str) -> String {
@@ -94,7 +101,11 @@ impl<'a> Definitions<'a> {
                 let member = match field {
                     MIRField::Standard { name, type_id } => {
                         let name = name.clone().unwrap_or(format!("field{index}"));
-                        declare(self.types, *type_id, &name)
+                        let decl = declare(self.types, *type_id, &name);
+                        match self.types.definition(*type_id).and_then(|d| d.alignment()) {
+                            Some(align) => format!("_Alignas({align}) {decl}"),
+                            None => decl,
+                        }
                     }
                     MIRField::Bitfield { name, integer_type_id, width } => {
                         let name = name.as_deref().unwrap_or("");

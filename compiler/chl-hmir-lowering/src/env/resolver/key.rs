@@ -45,8 +45,14 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
             key.scalars.extend(strong_identifier.map(|id| id.0));
         }
         HMIRTypeKind::Strong { .. } => unreachable!("an unevaluated strong type has no key"),
-        HMIRTypeKind::ReferenceTo { inner, bitfield } => {
+        HMIRTypeKind::Aligned { .. } => unreachable!("an unevaluated aligned type has no key"),
+        HMIRTypeKind::ReferenceTo {
+            inner,
+            bitfield,
+            unaligned,
+        } => {
             key.types.push(*inner);
+            key.scalars.push(*unaligned as u64);
             if let Some(bitfield) = bitfield {
                 key.scalars.push(bitfield.offset as u64);
                 key.scalars.push(bitfield.width as u64);
@@ -67,9 +73,17 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
             }
             key.types.push(*signature.return_type());
         }
-        HMIRTypeKind::Struct { fields }
-        | HMIRTypeKind::Union { fields }
-        | HMIRTypeKind::TaggedUnion { fields } => {
+        HMIRTypeKind::Struct { fields, packed }
+        | HMIRTypeKind::Union { fields, packed } => {
+            key.scalars.push(*packed as u64);
+            for field in fields {
+                key.types.push(*field.ty());
+                key.names.push(field.name().map(|name| name.as_string()));
+                key.scalars.push(field.bit_width().map_or(0, |width| width as u64 + 1));
+                key.scalars.push(field.has_payload() as u64);
+            }
+        }
+        HMIRTypeKind::TaggedUnion { fields } => {
             for field in fields {
                 key.types.push(*field.ty());
                 key.names.push(field.name().map(|name| name.as_string()));

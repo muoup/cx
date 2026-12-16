@@ -1,7 +1,7 @@
 mod declarator;
 mod definitions;
 
-use chl_mir::{MIRFnPrototype, MIRUnit};
+use chl_mir::{MIRFnPrototype, MIRUnit, ty::interface::MTRegistry};
 use chl_pipeline_data::config::LinkEntry;
 
 use crate::{
@@ -46,7 +46,13 @@ pub fn generate_header(unit: &MIRUnit) -> String {
     }
     for id in &interface.globals {
         let global = unit.global(*id).expect("a C export names a global");
-        sections.push(format!("extern {};", declare(types, global.ty(), global.name().as_str())));
+        let decl = declare(types, global.ty(), global.name().as_str());
+        let align = types
+            .definition(global.ty())
+            .and_then(|d| d.alignment())
+            .map(|a| format!("_Alignas({a}) "))
+            .unwrap_or_default();
+        sections.push(format!("extern {align}{decl};"));
     }
     if !exported.is_empty() {
         let declarations = exported.iter().map(|prototype| declaration(unit, prototype)).collect::<Vec<_>>();

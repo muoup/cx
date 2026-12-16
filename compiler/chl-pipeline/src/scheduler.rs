@@ -128,7 +128,7 @@ fn resolve_import(
     };
     let packages = &context.config.packages;
     let imported = packages.locate(&path.resolved).ok_or_else(unknown_module)?;
-    if !context.config.module_mode && !imported.is_std_lib() {
+    if !context.config.module_mode && !imported.is_builtin_lib() {
         return Err(CHLError::new(
             catalogue::SINGLE_FILE_IMPORT.bind(path.written.to_string()),
             from_token_range(&path.span),
@@ -362,11 +362,16 @@ pub(crate) fn perform_job(
             // store_text(context, &job.unit, ".hash", &current_hash);
 
             let package = context.config.packages.get(job.unit.package());
+            let lexer_options = chl_lexer::LexerOptions {
+                freestanding: context.config.flags.freestanding,
+                nostdinc: context.config.flags.nostdinc,
+            };
             let tokens = chl_lexer::lex_with_context(
                 file_contents.as_str(),
                 &file_path,
                 &package.lexer_includes(&file_path),
                 &package.defines,
+                lexer_options,
             )?;
 
             let preparse_config = PreparseConfig {
@@ -380,7 +385,7 @@ pub(crate) fn perform_job(
                 job.unit.namespace().clone(),
             )?;
 
-            if !job.unit.is_std_lib() {
+            if !job.unit.is_core_lib() {
                 output.imports.extend(
                     INTRINSIC_IMPORTS
                         .iter()
@@ -421,7 +426,7 @@ pub(crate) fn perform_job(
                 &context.module_db.preparse_registry,
             )?;
 
-            if !job.unit.is_std_lib() || context.config.verbose {
+            if !job.unit.is_builtin_lib() || context.config.verbose {
                 dump_data(&parsed_ast);
             }
 
@@ -440,7 +445,7 @@ pub(crate) fn perform_job(
                 job.unit.namespace().clone(),
             )?;
 
-            if !job.unit.is_std_lib() || context.config.verbose {
+            if !job.unit.is_builtin_lib() || context.config.verbose {
                 dump_data(&hmir);
             }
 
@@ -453,7 +458,7 @@ pub(crate) fn perform_job(
                 .hmir
                 .get(job.unit.namespace())
                 .expect("HMIR unit not found for its compilation unit");
-            let settings = HMIRSettings::new(context.config.architecture)
+            let settings = HMIRSettings::new(context.config.architecture.clone())
                 .with_explicit_return(require_explicit_return(context, &job.unit))
                 .with_assertions(!context.config.unsafe_flags.no_assert)
                 .with_c_interface(
@@ -468,7 +473,7 @@ pub(crate) fn perform_job(
             generate_mir(hmir.as_ref(), &mut env)?;
             let mir = env.finish();
 
-            if !job.unit.is_std_lib() || context.config.verbose {
+            if !job.unit.is_builtin_lib() || context.config.verbose {
                 dump_data(&mir);
             }
 
@@ -495,7 +500,7 @@ pub(crate) fn perform_job(
             }
             let lmir = generate_lmir(&mir)?;
 
-            if !job.unit.is_std_lib() || context.config.verbose {
+            if !job.unit.is_builtin_lib() || context.config.verbose {
                 dump_data(&lmir);
             }
 

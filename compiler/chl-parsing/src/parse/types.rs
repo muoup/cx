@@ -4,7 +4,7 @@ use crate::parse::{
 };
 use crate::{assert_token_matches, log::parse_point_error, peek_kind, try_next};
 use chl_hir::ast::expression::HIRExpression;
-use chl_hir::ast::types::Qualifier;
+use chl_hir::ast::types::{HIRAlignment, Qualifier};
 use chl_hir::ast::{
     modifiers::{HIR_CONST, HIR_RESTRICT, HIR_VOLATILE, HIRTypeQualifiers, LinkageMode},
     types::{HIRType, HIRTypeKind, HIRTypeLookup},
@@ -43,11 +43,13 @@ pub(super) fn starts_type(data: &mut ParserData, position: TypePosition) -> CHLR
     };
 
     Ok(match &token.kind {
-        intrinsic!() | specifier!() | keyword!(Struct, Union, Enum, Register) => true,
+        intrinsic!() | specifier!() | keyword!(Struct, Union, Enum, Register, Alignas) => true,
+
+        TokenKind::Attribute(_) => matches!(position, TypePosition::Statement),
 
         keyword!(Type, Fn) => true,
-        TokenKind::CompilerIdentifier(name) if matches!(name.as_str(), "strong" | "type") => {
-            !data.c_mode && !data.in_include()
+        TokenKind::CompilerIdentifier(name) if !data.c_mode && !data.in_include() => {
+            matches!(name.as_str(), "strong" | "section")
         }
         operator!(Plus) | operator!(Minus) => qualified_type(data),
         operator!(Caret) => !data.c_mode,
@@ -199,55 +201,145 @@ pub(super) fn application_suffix<'a>(tokens: &TokenIter<'a>, open: usize) -> Opt
 }
 
 fn parse_specifier(tokens: &mut TokenIter) -> HIRTypeQualifiers {
-    parse_decl_specifiers(tokens).qualifiers
+    let mut spec_acc: HIRTypeQualifiers = 0;
+    loop {
+        match tokens.peek().map(|token| &token.kind) {
+            Some(TokenKind::Specifier(SpecifierType::Const)) => spec_acc |= HIR_CONST,
+            Some(TokenKind::Specifier(SpecifierType::Volatile)) => spec_acc |= HIR_VOLATILE,
+            Some(TokenKind::Specifier(SpecifierType::Restrict)) => spec_acc |= HIR_RESTRICT,
+            _ => break,
+        }
+        tokens.next();
+    }
+    spec_acc
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Default)]
 pub(crate) struct ParsedSpecifiers {
     pub(crate) qualifiers: HIRTypeQualifiers,
     pub(crate) linkage: LinkageMode,
     pub(crate) noreturn: bool,
     pub(crate) thread_local: bool,
+    pub(crate) packed: bool,
+    pub(crate) section: Option<String>,
+    pub(crate) alignments: Vec<HIRAlignment>,
 }
 
-pub(crate) fn parse_noreturn(tokens: &mut TokenIter) -> bool {
-    let mut noreturn = false;
-    while try_next!(tokens, TokenKind::Attribute(AttributeType::Noreturn)) {
-        noreturn = true;
+pub(crate) fn parse_alignas(data: &mut ParserData) -> CHLResult<HIRAlignment> {
+    assert_token_matches!(data.tokens, keyword!(Alignas), "'alignas'");
+    assert_token_matches!(data.tokens, punctuator!(OpenParen), "'('");
+    let alignment = if starts_type(data, TypePosition::Expression)? {
+        HIRAlignment::Type(Box::new(parse_abstract_type(data, TagScope::Value)?))
+    } else {
+        HIRAlignment::Expr(Box::new(parse_expr(data)?))
+    };
+    assert_token_matches!(data.tokens, punctuator!(CloseParen), "')'");
+    Ok(alignment)
+}
+
+pub(crate) fn parse_section_attr(data: &mut ParserData) -> CHLResult<Option<String>> {
+    match data.tokens.peek().map(|token| &token.kind) {
+        Some(TokenKind::Attribute(AttributeType::Section(name))) => {
+            let name = name.clone();
+            data.tokens.next();
+            Ok(Some(name))
+        }
+        Some(TokenKind::CompilerIdentifier(attr))
+            if attr == "section" && !data.c_mode && !data.in_include() =>
+        {
+            data.tokens.next();
+            assert_token_matches!(data.tokens, punctuator!(OpenParen), "'('");
+            assert_token_matches!(
+                data.tokens,
+                TokenKind::StringLiteral(name),
+                "a section name string literal"
+            );
+            let name = name.clone();
+            assert_token_matches!(data.tokens, punctuator!(CloseParen), "')'");
+            Ok(Some(name))
+        }
+        _ => Ok(None),
     }
-    noreturn
 }
 
-fn parse_decl_specifiers(tokens: &mut TokenIter) -> ParsedSpecifiers {
-    let mut spec_acc: HIRTypeQualifiers = 0;
-    let mut linkage = LinkageMode::Standard;
-    let mut noreturn = false;
-    let mut thread_local = false;
+pub(crate) fn parse_trailing_decl_attrs(
+    data: &mut ParserData,
+    noreturn: &mut bool,
+    section: &mut Option<String>,
+    alignments: &mut Vec<HIRAlignment>,
+) -> CHLResult<()> {
+    loop {
+        if try_next!(data.tokens, TokenKind::Attribute(AttributeType::Noreturn)) {
+            *noreturn = true;
+            continue;
+        }
+        if let Some(name) = parse_section_attr(data)? {
+            *section = Some(name);
+            continue;
+        }
+        if peek_kind!(data.tokens, keyword!(Alignas)) {
+            alignments.push(parse_alignas(data)?);
+            continue;
+        }
+        break;
+    }
+    Ok(())
+}
+
+pub(crate) fn apply_alignments(mut ty: HIRType, alignments: &[HIRAlignment]) -> HIRType {
+    for alignment in alignments {
+        let range = ty.range.clone();
+        ty = HIRTypeKind::Aligned {
+            inner: Box::new(ty),
+            alignment: alignment.clone(),
+        }
+        .to_type()
+        .with_range(range);
+    }
+    ty
+}
+
+fn parse_decl_specifiers(data: &mut ParserData) -> CHLResult<ParsedSpecifiers> {
+    let mut specifiers = ParsedSpecifiers::default();
 
     loop {
-        match tokens.peek().map(|token| &token.kind) {
-            Some(TokenKind::Specifier(spec)) => match spec {
-                SpecifierType::Const => spec_acc |= HIR_CONST,
-                SpecifierType::Volatile => spec_acc |= HIR_VOLATILE,
-                SpecifierType::Restrict => spec_acc |= HIR_RESTRICT,
-                SpecifierType::Extern => linkage = LinkageMode::Extern,
-                SpecifierType::Static => linkage = LinkageMode::Static,
-                SpecifierType::ThreadLocal => thread_local = true,
-                SpecifierType::Inline => {}
-
-                SpecifierType::Public | SpecifierType::Private => break,
-            },
-            Some(TokenKind::Attribute(AttributeType::Noreturn)) => noreturn = true,
+        match data.tokens.peek().map(|token| &token.kind) {
+            Some(TokenKind::Specifier(spec)) => {
+                match spec {
+                    SpecifierType::Const => specifiers.qualifiers |= HIR_CONST,
+                    SpecifierType::Volatile => specifiers.qualifiers |= HIR_VOLATILE,
+                    SpecifierType::Restrict => specifiers.qualifiers |= HIR_RESTRICT,
+                    SpecifierType::Extern => specifiers.linkage = LinkageMode::Extern,
+                    SpecifierType::Static => specifiers.linkage = LinkageMode::Static,
+                    SpecifierType::ThreadLocal => specifiers.thread_local = true,
+                    SpecifierType::Inline => {}
+                    SpecifierType::Public | SpecifierType::Private => break,
+                }
+                data.tokens.next();
+            }
+            Some(TokenKind::Attribute(AttributeType::Noreturn)) => {
+                specifiers.noreturn = true;
+                data.tokens.next();
+            }
+            Some(TokenKind::Attribute(AttributeType::Packed)) => {
+                specifiers.packed = true;
+                data.tokens.next();
+            }
+            Some(TokenKind::Attribute(AttributeType::Section(_))) => {
+                specifiers.section = parse_section_attr(data)?;
+            }
+            Some(TokenKind::CompilerIdentifier(attr))
+                if attr == "section" && !data.c_mode && !data.in_include() =>
+            {
+                specifiers.section = parse_section_attr(data)?;
+            }
+            Some(keyword!(Alignas)) => {
+                specifiers.alignments.push(parse_alignas(data)?);
+            }
             _ => break,
         }
-        tokens.next();
     }
-    ParsedSpecifiers {
-        qualifiers: spec_acc,
-        linkage,
-        noreturn,
-        thread_local,
-    }
+    Ok(specifiers)
 }
 
 fn parse_type_base(data: &mut ParserData, scope: TagScope) -> CHLResult<HIRType> {

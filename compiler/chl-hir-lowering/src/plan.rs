@@ -37,6 +37,7 @@ pub(crate) enum DefSource<'h> {
         linkage: LinkageMode,
         explicit_extern: bool,
         naming: HIRSymbolNameScheme,
+        section: Option<&'h str>,
     },
     EnumVariant {
         enumeration: &'h HIREnumDefinition,
@@ -267,6 +268,7 @@ pub(crate) fn plan_symbols<'h>(
                     linkage,
                     explicit_extern,
                     symbol_name_scheme,
+                    section,
                     range,
                     ..
                 } => declare(
@@ -286,6 +288,7 @@ pub(crate) fn plan_symbols<'h>(
                         linkage: *linkage,
                         explicit_extern: *explicit_extern,
                         naming: *symbol_name_scheme,
+                        section: section.as_deref(),
                     }),
                 ),
                 HIRGlobalVariable::EnumDefinition(enumeration) => {

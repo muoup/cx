@@ -4,10 +4,10 @@ use chl_tokens::token::{IntegerLiteral, Token, TokenKind};
 
 use crate::context::{BuiltinMacro, Macro};
 
-pub(crate) fn builtin_macros() -> FxHashMap<String, Macro> {
+pub(crate) fn builtin_macros(freestanding: bool) -> FxHashMap<String, Macro> {
     let mut macros = FxHashMap::default();
 
-    define_language_predefines(&mut macros);
+    define_language_predefines(&mut macros, freestanding);
     define_compiler_predefines(&mut macros);
     define_target_predefines(&mut macros);
     macros.insert("__FILE__".to_string(), Macro::Builtin(BuiltinMacro::File));
@@ -24,9 +24,9 @@ pub(crate) fn builtin_macros() -> FxHashMap<String, Macro> {
     macros
 }
 
-fn define_language_predefines(macros: &mut FxHashMap<String, Macro>) {
+fn define_language_predefines(macros: &mut FxHashMap<String, Macro>, freestanding: bool) {
     define_int(macros, "__STDC__", 1);
-    define_int(macros, "__STDC_HOSTED__", 1);
+    define_int(macros, "__STDC_HOSTED__", i64::from(!freestanding));
     define_int(macros, "__STDC_VERSION__", 199901);
 }
 

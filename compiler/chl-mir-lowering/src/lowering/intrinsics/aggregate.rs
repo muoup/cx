@@ -23,6 +23,7 @@ pub(super) fn lower(context: &mut FunctionContext<'_, '_>, op: &MIRAggregateIntr
                 LMIRInstructionKind::ZeroMemory {
                     memory: address.clone(),
                     ty: context.ty(*ty),
+                    volatile: context.is_volatile(*ty),
                 },
             );
             let kind = context.types().definition(*ty).unwrap().kind().clone();
@@ -42,6 +43,7 @@ pub(super) fn lower(context: &mut FunctionContext<'_, '_>, op: &MIRAggregateIntr
                                 context.types().architecture(),
                                 LMIRTypeKind::Integer(LMIRIntegerType::I8),
                             ),
+                            volatile: context.is_volatile(*ty),
                         },
                     );
                 }
@@ -103,6 +105,7 @@ pub(super) fn lower(context: &mut FunctionContext<'_, '_>, op: &MIRAggregateIntr
                 LMIRInstructionKind::Load {
                     memory: address,
                     ty: tag_type.clone(),
+                    volatile: context.is_volatile(*sum_ty),
                 },
                 tag_type,
             );

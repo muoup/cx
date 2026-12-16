@@ -13,8 +13,14 @@ pub(crate) mod lexer;
 pub(crate) mod log;
 pub(crate) mod preprocessor;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LexerOptions {
+    pub freestanding: bool,
+    pub nostdinc: bool,
+}
+
 pub fn lex(source: &str) -> CHLResult<Vec<Token>> {
-    lex_with_context(source, Path::new("<anonymous>"), &[], &[])
+    lex_with_context(source, Path::new("<anonymous>"), &[], &[], LexerOptions::default())
 }
 
 pub fn lex_with_context(
@@ -22,12 +28,14 @@ pub fn lex_with_context(
     source_path: &Path,
     includes: &[IncludeRoot],
     predefined_macros: &[(String, String)],
+    options: LexerOptions,
 ) -> CHLResult<Vec<Token>> {
     LexingContext::new(
         source.to_string(),
         source_path,
         includes,
         predefined_macros,
+        options,
     )?
     .run()
 }
@@ -45,5 +53,5 @@ pub fn lex_file(source_path: &Path, includes: &[IncludeRoot]) -> CHLResult<Vec<T
         )
     })?;
 
-    lex_with_context(&source, source_path, includes, &[])
+    lex_with_context(&source, source_path, includes, &[], LexerOptions::default())
 }

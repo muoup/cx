@@ -49,6 +49,7 @@ pub struct HIRFunctionPrototype {
     pub contract: HIRFunctionContract,
 
     pub linkage: LinkageMode,
+    pub section: Option<String>,
     pub symbol_naming: HIRSymbolNameScheme,
     pub range: TokenRange,
 }

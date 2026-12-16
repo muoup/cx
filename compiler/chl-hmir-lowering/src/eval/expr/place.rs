@@ -284,6 +284,10 @@ pub(crate) fn eval_address_of(
         let usage = "take the address of".into();
         return Err(hmir_error(span, &typecheck::BITFIELD_REFERENCE, usage).into());
     }
+    if types::is_unaligned(context.env(), value.ty()) {
+        let usage = "take the address of".into();
+        return Err(hmir_error(span, &typecheck::PACKED_FIELD_REFERENCE, usage).into());
+    }
 
     Ok(Evaluation::Ready(
         match context.env().resolve_kind(value.ty()) {
@@ -298,7 +302,12 @@ pub(crate) fn eval_address_of(
                 } else {
                     kind
                 };
-                let ty = types::pointer(context.env_mut(), inner, kind, span);
+                let strip_align = chl_hmir::ty::aggregate::HMIRTypeSemantics {
+                    alignment: Some(1),
+                    ..Default::default()
+                };
+                let pointee = types::qualify::remove(context, inner, strip_align, span);
+                let ty = types::pointer(context.env_mut(), pointee, kind, span);
                 value.with_ty(ty)
             }
 

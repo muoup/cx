@@ -20,6 +20,7 @@ pub enum HIRGlobalVariable {
         initializer: Option<HIRExpression>,
 
         linkage: LinkageMode,
+        section: Option<String>,
         symbol_name_scheme: HIRSymbolNameScheme,
         range: TokenRange,
     },

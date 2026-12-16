@@ -32,7 +32,8 @@ pub(crate) fn eval_initializer(
     ty.and_then(context, body, move |context, body, ty| {
         let (span, fields) = (&span, fields.as_slice());
         match context.env().resolve_kind(ty) {
-            HMIRTypeKind::Struct { fields: declared } | HMIRTypeKind::Union { fields: declared } => {
+            HMIRTypeKind::Struct { fields: declared, .. }
+            | HMIRTypeKind::Union { fields: declared, .. } => {
                 let declared = declared.clone();
                 structure(context, body, span, ty, &declared, fields)
             }
@@ -56,7 +57,7 @@ pub(crate) fn initialize(
 ) -> CHLResult<HMIRValue> {
     let env = context.env();
     let error = match env.resolve_kind(ty) {
-        HMIRTypeKind::Struct { fields: declared } => {
+        HMIRTypeKind::Struct { fields: declared, .. } => {
             let require_all = env.is_nocopy(ty);
             declared.iter().enumerate().find_map(|(index, field)| {
                 let field_ty = *field.ty();
@@ -82,7 +83,7 @@ pub(crate) fn initialize(
                 Some((subject, note))
             })
         }
-        HMIRTypeKind::Union { fields: declared } if fields.is_empty() => {
+        HMIRTypeKind::Union { fields: declared, .. } if fields.is_empty() => {
             let disallowed = declared.first().is_some_and(|field| {
                 env.is_nocopy(ty) || !types::is_zero_initializable(env, *field.ty())
             });

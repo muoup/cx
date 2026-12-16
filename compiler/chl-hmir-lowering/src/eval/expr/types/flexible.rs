@@ -10,7 +10,7 @@ use crate::{env::HMIREnvironment, eval::types, log::hmir_error};
 // a struct or an array
 pub(super) fn validate(env: &HMIREnvironment, ty: &HMIRType) -> CHLResult<()> {
     let (fields, position) = match ty.kind() {
-        HMIRTypeKind::Struct { fields } => {
+        HMIRTypeKind::Struct { fields, .. } => {
             member(env, ty, fields)?;
             (fields, "a struct member")
         }
@@ -63,10 +63,10 @@ fn nested(env: &HMIREnvironment, owner: &HMIRType, ty: HMIRTypeID, position: &st
 // C extends the restriction to a union holding such a struct, however deeply
 fn has_flexible_member(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
     match env.resolve_kind(ty) {
-        HMIRTypeKind::Struct { fields } => fields
+        HMIRTypeKind::Struct { fields, .. } => fields
             .last()
             .is_some_and(|field| env.is_unbounded_array(*field.ty())),
-        HMIRTypeKind::Union { fields } => fields
+        HMIRTypeKind::Union { fields, .. } => fields
             .iter()
             .any(|field| has_flexible_member(env, *field.ty())),
         _ => false,

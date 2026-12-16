@@ -1,7 +1,7 @@
 use chl_lsp_data::LspDatabase;
 use chl_target::ArchitectureConfig;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct HMIRSettings<'lsp> {
     architecture: ArchitectureConfig,
     require_explicit_return: bool,

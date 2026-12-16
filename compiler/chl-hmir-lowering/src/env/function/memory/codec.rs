@@ -34,7 +34,10 @@ pub(crate) fn layout(
                 .ok()
                 .and_then(|length| element.size().checked_mul(length))
                 .ok_or_else(|| hmir_error(span, &mir::SIZE_OVERFLOW, ()))?;
-            Ok(MIRTypeLayout::new(size, element.alignment()))
+            let alignment = element
+                .alignment()
+                .max(env.semantics(ty).alignment.unwrap_or(1) as usize);
+            Ok(MIRTypeLayout::new(size, alignment))
         }
         HMIRTypeKind::Undefined(_) => Err(hmir_error(
             span,
@@ -48,13 +51,21 @@ pub(crate) fn layout(
             if types::comptime_only(env, ty) =>
         {
             let (_, payload) = record_layout(env, ty, span)?;
-            Ok(
-                if matches!(env.resolve_kind(ty), HMIRTypeKind::TaggedUnion { .. }) {
-                    payload.with_tag()
-                } else {
-                    payload
-                },
-            )
+            let payload = if matches!(env.resolve_kind(ty), HMIRTypeKind::TaggedUnion { .. }) {
+                payload.with_tag()
+            } else {
+                payload
+            };
+            let alignment = payload
+                .alignment()
+                .max(env.semantics(ty).alignment.unwrap_or(1) as usize);
+            let remainder = payload.size() % alignment;
+            let size = if remainder == 0 {
+                payload.size()
+            } else {
+                payload.size() + (alignment - remainder)
+            };
+            Ok(MIRTypeLayout::new(size, alignment))
         }
         _ => {
             let lowered = lower_type(env, ty, span)?;
@@ -69,9 +80,10 @@ fn record_layout(
     span: &TokenRange,
 ) -> CHLResult<(Vec<MIRFieldLayout<HMIRTypeID>>, MIRTypeLayout)> {
     let kind = env.resolve_kind(ty).clone();
-    let (fields, is_union) = match kind {
-        HMIRTypeKind::Struct { fields } => (fields, false),
-        HMIRTypeKind::Union { fields } | HMIRTypeKind::TaggedUnion { fields } => (fields, true),
+    let (fields, is_union, packed) = match kind {
+        HMIRTypeKind::Struct { fields, packed } => (fields, false, packed),
+        HMIRTypeKind::Union { fields, packed } => (fields, true, packed),
+        HMIRTypeKind::TaggedUnion { fields } => (fields, true, false),
         _ => unreachable!("only records have field layouts"),
     };
     let mut input = Vec::with_capacity(fields.len());
@@ -83,15 +95,17 @@ fn record_layout(
             }
             _ => layout(env, ty, span)?,
         };
+        let explicit_align = env.semantics(ty).alignment.map(|a| a as usize);
         input.push((
             ty,
             storage,
+            explicit_align,
             field
                 .bit_width()
                 .map(|width| (width, field.name().is_some())),
         ));
     }
-    Ok(layout_fields(input.into_iter(), is_union))
+    Ok(layout_fields(input.into_iter(), is_union, packed))
 }
 
 pub(crate) fn member_layout(
@@ -319,7 +333,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
         offset: usize,
     ) -> CHLResult<()> {
         let kind = self.env.resolve_kind(ty);
-        let (HMIRTypeKind::Union { fields } | HMIRTypeKind::TaggedUnion { fields }) = kind else {
+        let (HMIRTypeKind::Union { fields, .. } | HMIRTypeKind::TaggedUnion { fields }) = kind else {
             return Err(Fault::Opaque.error(self.span));
         };
         let tagged = matches!(kind, HMIRTypeKind::TaggedUnion { .. });
@@ -345,7 +359,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                     self.write(element, item, image, offset + index * stride)?;
                 }
             }
-            HMIRTypeKind::Struct { fields } => {
+            HMIRTypeKind::Struct { fields, .. } => {
                 let layouts = self::record_layout(self.env, ty, self.span)?.0;
                 for ((field, layout), item) in fields.iter().zip(layouts).zip(items) {
                     let Some(bitfield) = field_bitfield(layout) else {
@@ -461,7 +475,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                         .collect::<CHLResult<_>>()?,
                 ));
             }
-            HMIRTypeKind::Struct { fields } => {
+            HMIRTypeKind::Struct { fields, .. } => {
                 let layouts = self::record_layout(self.env, ty, span)?.0;
                 let mut items = Vec::with_capacity(fields.len());
                 for (field, layout) in fields.iter().zip(layouts) {
@@ -492,7 +506,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                 }
                 return Ok(aggregate(items));
             }
-            HMIRTypeKind::Union { fields } => {
+            HMIRTypeKind::Union { fields, .. } => {
                 let capacity = layout(self.env, ty, span)?.size();
                 let mut members = Vec::with_capacity(fields.len());
                 for (variant, field) in fields.iter().enumerate() {

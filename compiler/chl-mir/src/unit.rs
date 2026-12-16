@@ -82,6 +82,7 @@ impl MIRUnit {
 pub struct MIRGlobalVariable {
     name: CHLIdent,
     linkage: LinkageMode,
+    section: Option<String>,
 
     ty: MIRTypeID,
     state: MIRGlobalState,
@@ -92,6 +93,7 @@ impl MIRGlobalVariable {
     pub fn new(
         name: CHLIdent,
         linkage: LinkageMode,
+        section: Option<String>,
         ty: MIRTypeID,
         state: MIRGlobalState,
         is_mutable: bool,
@@ -99,10 +101,15 @@ impl MIRGlobalVariable {
         Self {
             name,
             linkage,
+            section,
             ty,
             state,
             is_mutable,
         }
+    }
+
+    pub fn section(&self) -> Option<&str> {
+        self.section.as_deref()
     }
 
     pub fn define(&mut self, state: MIRGlobalState) {

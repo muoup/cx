@@ -4,6 +4,7 @@ use crate::log::raw;
 use crate::value_type::get_cranelift_type;
 use cranelift::codegen::ir;
 use cranelift::codegen::ir::FuncRef;
+use cranelift::prelude::settings::Configurable;
 use cranelift::prelude::{settings, Block, FunctionBuilder, InstBuilder, Value};
 use cranelift_module::{DataId, FuncId, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
@@ -14,7 +15,7 @@ use chl_log::catalogue::backend::*;
 use chl_log::error::context::CHLNoSourceContext;
 use chl_log::error::CHLError;
 use chl_log::{CHLRawResult, CHLResult};
-use chl_target::ArchitectureConfig;
+use chl_target::{ArchitectureConfig, CodeModel, RelocModel};
 use chl_util::identifier::CHLIdent;
 use rustc_hash::FxHashMap;
 
@@ -171,7 +172,63 @@ impl FunctionState<'_> {
 }
 
 pub fn lmir_aot_codegen(bc: &LMIRUnit, output: &str) -> CHLResult<Vec<u8>> {
-    let settings_builder = settings::builder();
+    let codegen = &bc.architecture.codegen;
+    if codegen.no_red_zone {
+        return Err(CHLError::new(
+            raw(
+                &UNSUPPORTED_FEATURE,
+                ("--no-red-zone".into(), "Cranelift lowering".into()),
+            ),
+            CHLNoSourceContext::error("Cranelift does not support --no-red-zone"),
+        ));
+    }
+    if !matches!(codegen.code_model, CodeModel::Default | CodeModel::Small) {
+        return Err(CHLError::new(
+            raw(
+                &UNSUPPORTED_FEATURE,
+                (
+                    format!("code model '{:?}'", codegen.code_model),
+                    "Cranelift lowering".into(),
+                ),
+            ),
+            CHLNoSourceContext::error("Cranelift only supports default and small code models"),
+        ));
+    }
+    if !codegen.target_features.is_empty() {
+        return Err(CHLError::new(
+            raw(
+                &UNSUPPORTED_FEATURE,
+                (
+                    format!("target features '{}'", codegen.target_features),
+                    "Cranelift lowering".into(),
+                ),
+            ),
+            CHLNoSourceContext::error("Cranelift does not support explicit target feature strings"),
+        ));
+    }
+    if codegen.reloc_model == RelocModel::DynamicNoPic {
+        return Err(CHLError::new(
+            raw(
+                &UNSUPPORTED_FEATURE,
+                (
+                    "relocation model 'dynamic-no-pic'".into(),
+                    "Cranelift lowering".into(),
+                ),
+            ),
+            CHLNoSourceContext::error("Cranelift does not support dynamic-no-pic"),
+        ));
+    }
+
+    let mut settings_builder = settings::builder();
+    match codegen.reloc_model {
+        RelocModel::Static => {
+            settings_builder.set("is_pic", "false").unwrap();
+        }
+        RelocModel::Pic => {
+            settings_builder.set("is_pic", "true").unwrap();
+        }
+        RelocModel::Default | RelocModel::DynamicNoPic => {}
+    }
     let flags = settings::Flags::new(settings_builder);
 
     let native_builder = cranelift_native::builder().unwrap();

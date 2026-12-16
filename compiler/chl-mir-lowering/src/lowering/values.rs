@@ -5,7 +5,8 @@ use chl_mir::ty::interface::MTRegistry;
 use chl_mir::ty::layout::{calculate_field_layout, calculate_type_layout};
 use chl_mir::immediate::{MIRAddressable, MIRImmediate};
 use chl_mir::{
-    MIRBitfieldAccess, MIRFieldLayout, MIRGlobalRef, MIRTarget, MIRTypeID, MIRTypeKind, MIRValue,
+    MIRBitfieldAccess, MIRFieldLayout, MIRGlobalRef, MIRTarget, MIRTypeID, MIRTypeKind,
+    MIRTypeMetadata, MIRValue,
 };
 
 use crate::context::FunctionContext;
@@ -118,6 +119,7 @@ pub(super) fn lower_immediate(
                 LMIRInstructionKind::ZeroMemory {
                     memory: address.clone(),
                     ty: context.ty(*ty),
+                    volatile: false,
                 },
             );
             let kind = context.types().definition(*ty).unwrap().kind().clone();
@@ -137,6 +139,7 @@ pub(super) fn lower_immediate(
                                 context.types().architecture(),
                                 LMIRTypeKind::Integer(LMIRIntegerType::I8),
                             ),
+                            volatile: false,
                         },
                     );
                 }
@@ -265,12 +268,14 @@ pub(super) fn read_bitfield(
     if bitfield.bit_width == 0 {
         return context.integer(0, integer_type(context, storage_ty));
     }
+    let volatile = context.is_volatile(storage_ty);
     let word_bits = word.bytes() as usize * 8;
     let storage = memory::temp(
         context,
         LMIRInstructionKind::Load {
             memory: address,
             ty: word_type.clone(),
+            volatile,
         },
         word_type.clone(),
     );
@@ -382,11 +387,13 @@ pub(super) fn write_bitfield(
         },
         word_type.clone(),
     );
+    let volatile = context.is_volatile(storage_ty);
     let storage = memory::temp(
         context,
         LMIRInstructionKind::Load {
             memory: address.clone(),
             ty: word_type.clone(),
+            volatile,
         },
         word_type.clone(),
     );
@@ -410,6 +417,7 @@ pub(super) fn write_bitfield(
             memory: address,
             value,
             ty: word_type,
+            volatile,
         },
     );
 }
@@ -424,10 +432,16 @@ fn bitfield_word(
         LMIRIntegerType::I1 => LMIRIntegerType::I8,
         word => word,
     };
-    (
-        word,
-        LMIRType::with_implicit_abi(context.types().architecture(), LMIRTypeKind::Integer(word)),
-    )
+    let mut ty =
+        LMIRType::with_implicit_abi(context.types().architecture(), LMIRTypeKind::Integer(word));
+    if context
+        .types()
+        .definition(storage_ty)
+        .is_some_and(|def| def.metadata().contains(MIRTypeMetadata::UNALIGNED))
+    {
+        ty.alignment = 1;
+    }
+    (word, ty)
 }
 
 fn bit_mask(

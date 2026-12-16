@@ -142,6 +142,7 @@ pub enum HIRExprKind {
         name: CHLIdent,
         initial_value: Option<Box<HIRExpression>>,
         linkage: LinkageMode,
+        section: Option<String>,
     },
     BinOp {
         lhs: Box<HIRExpression>,

@@ -351,6 +351,17 @@ pub(crate) fn link_name(def: &HMIRDef) -> Option<CHLIdent> {
     }
 }
 
+pub(crate) fn section(def: &HMIRDef) -> Option<String> {
+    def.declarations()
+        .iter()
+        .rev()
+        .find_map(|declaration| match declaration.kind()? {
+            HMIRDefKind::Function(function) => function.prototype().section().map(str::to_owned),
+            HMIRDefKind::Global(global) => global.section().map(str::to_owned),
+            _ => None,
+        })
+}
+
 pub(crate) fn type_name(def: &HMIRDef) -> CHLIdent {
     use chl_hir::ast::modifiers::HIRSymbolNameScheme;
     use chl_namespace::mangling::mangle_namespace_symbol;

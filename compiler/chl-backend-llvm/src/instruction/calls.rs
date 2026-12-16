@@ -108,11 +108,15 @@ pub(super) fn apply_call_abi_attributes<'a>(
     call: &CallSiteValue<'a>,
     method_sig: &LMIRFunctionSignature,
 ) -> LLVMResult<()> {
-    if let LMIRReturnABI::IndirectSret { .. } = &method_sig.return_abi {
+    if let LMIRReturnABI::IndirectSret { alignment } = &method_sig.return_abi {
         let pointee = bc_llvm_type(global_state.context, &method_sig.return_type)?;
         call.add_attribute(
             AttributeLoc::Param(0),
             attr_sret(global_state.context, pointee),
+        );
+        call.add_attribute(
+            AttributeLoc::Param(0),
+            attr_alignment(global_state.context, *alignment),
         );
     }
 
@@ -157,7 +161,13 @@ pub(super) fn build_direct_return_from_memory<'a, 'b>(
         loaded
             .as_instruction_value()
             .unwrap_or_else(|| unreachable!("LLVM load did not produce an instruction"))
-            .set_alignment(slots[0].ty.alignment() as u32)
+            .set_alignment(
+                slots[0]
+                    .ty
+                    .alignment()
+                    .min(function_state.signature.return_type.alignment())
+                    .max(1),
+            )
             .map_err(LLVMError::from_error)?;
         return Ok(loaded);
     }
@@ -198,7 +208,12 @@ pub(super) fn build_direct_return_from_memory<'a, 'b>(
         field
             .as_instruction_value()
             .unwrap_or_else(|| unreachable!("LLVM load did not produce an instruction"))
-            .set_alignment(slot.ty.alignment() as u32)
+            .set_alignment(
+                slot.ty
+                    .alignment()
+                    .min(function_state.signature.return_type.alignment())
+                    .max(1),
+            )
             .map_err(LLVMError::from_error)?;
         aggregate = function_state
             .builder

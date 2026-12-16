@@ -11,6 +11,7 @@ pub struct HMIRTypeSemantics<M = HMIRMoveSemantics> {
     pub comptime: bool,
     pub contextual: Contextuality,
     pub move_semantics: M,
+    pub alignment: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -61,6 +62,10 @@ impl HMIRTypeSemantics {
             comptime: self.comptime || specifiers.comptime,
             contextual: self.contextual.max(specifiers.contextual),
             move_semantics: self.move_semantics.max(specifiers.move_semantics),
+            alignment: match (self.alignment, specifiers.alignment) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            },
         }
     }
 }
@@ -77,6 +82,7 @@ impl<M> HMIRTypeSemantics<M> {
             comptime: self.comptime,
             contextual: self.contextual,
             move_semantics: move_semantics(&self.move_semantics)?,
+            alignment: self.alignment,
         })
     }
 }

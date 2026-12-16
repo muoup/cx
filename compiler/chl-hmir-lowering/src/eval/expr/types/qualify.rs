@@ -13,6 +13,7 @@ pub fn unqualified(
     let qualifiers = HMIRTypeSemantics {
         constant: true,
         volatile: true,
+        alignment: Some(1),
         ..Default::default()
     };
     remove(context, ty, qualifiers, span)
@@ -63,16 +64,36 @@ pub(crate) fn remove(
     let semantics = HMIRTypeSemantics {
         constant: current.constant && !qualifiers.constant,
         volatile: current.volatile && !qualifiers.volatile,
+        alignment: if qualifiers.alignment.is_some() {
+            None
+        } else {
+            current.alignment
+        },
         ..current
     };
     if semantics == current {
         return ty;
     }
 
-    let view = env.resolver().type_view(ty);
-    let base = env.semantics(view);
+    let mut view = env.resolver().type_view(ty);
+    let mut base = env.semantics(view);
+    if (base.constant && !semantics.constant)
+        || (base.volatile && !semantics.volatile)
+        || (base.alignment.is_some() && semantics.alignment != base.alignment)
+    {
+        if env.strong_identifier(view).is_none() {
+            view = env.resolver().base_identity(view);
+            base = env.semantics(view);
+        }
+    }
+    if semantics == base {
+        return view;
+    }
     let kind = match env.resolve_type_id(view).kind() {
-        _ if (!base.constant || semantics.constant) && (!base.volatile || semantics.volatile) => {
+        _ if (!base.constant || semantics.constant)
+            && (!base.volatile || semantics.volatile)
+            && (base.alignment.is_none() || semantics.alignment == base.alignment) =>
+        {
             HMIRTypeKind::Nominal { inner: view, strong_identifier: None }
         }
         kind @ (HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::PointerTo { .. }) => {

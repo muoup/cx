@@ -14,7 +14,7 @@ use crate::{
     emit::runtime,
     env::function::LocalLoweringContext,
     eval::types,
-    lower::{global, types::lower_type},
+    lower::{global, types::lower_access_type},
     value::{
         self, HMIRValue, HMIRValueKind,
         address::{Addressable, HMIRAddress},
@@ -30,24 +30,28 @@ fn target(
     span: &TokenRange,
 ) -> CHLResult<MIRTarget> {
     let stored = context.env().referent(reference.ty());
+    let unaligned = types::is_unaligned(context.env(), reference.ty());
     Ok(match reference.kind() {
         HMIRValueKind::Reference(address) if address.offset() == 0 => {
             MIRTarget::Place(context.runtime().place(*address.base()))
         }
         HMIRValueKind::Reference(_) => MIRTarget::Indirect {
             value: runtime::local(context, reference, span)?,
-            ty: lower_type(context.env_mut(), stored, span)?,
+            ty: lower_access_type(context.env_mut(), stored, unaligned, span)?,
         },
         HMIRValueKind::Immediate(HMIRImmValue::Address(address))
             if let Addressable::Def(def) = address.base() =>
         {
-            let global =
+            let mut global =
                 global::reference(context.env_mut(), *def, address.offset(), stored, span)?;
+            if unaligned {
+                global.ty = lower_access_type(context.env_mut(), stored, true, span)?;
+            }
             MIRTarget::Global(global)
         }
         _ => MIRTarget::Indirect {
             value: runtime::value(context, reference, span)?,
-            ty: lower_type(context.env_mut(), stored, span)?,
+            ty: lower_access_type(context.env_mut(), stored, unaligned, span)?,
         },
     })
 }
@@ -59,7 +63,8 @@ pub(crate) fn contents(
     span: &TokenRange,
 ) -> CHLResult<MIRValue> {
     let stored = context.env().referent(reference.ty());
-    let ty = lower_type(context.env_mut(), stored, span)?;
+    let unaligned = types::is_unaligned(context.env(), reference.ty());
+    let ty = lower_access_type(context.env_mut(), stored, unaligned, span)?;
     Ok(match target(context, reference, span)? {
         MIRTarget::Place(place) => MIRValue::PlaceRef { place, ty },
         MIRTarget::Global(global) => MIRValue::GlobalRef(global),
@@ -218,10 +223,11 @@ pub fn read(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let inner = context.env().referent(source.ty());
+    let unaligned = types::is_unaligned(context.env(), source.ty());
     let bitfield = types::bitfield(context.env(), source.ty())
         .map(|bitfield| MIRStoreBitfield::Source(access(context, inner, bitfield)));
     let value = contents(context, source, span)?;
-    let ty = lower_type(context.env_mut(), inner, span)?;
+    let ty = lower_access_type(context.env_mut(), inner, unaligned, span)?;
     let (target, result) = runtime::output(context, inner, span)?;
     store(context, target, value, ty, bitfield, span);
 
@@ -234,10 +240,11 @@ pub fn write(
     value: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<()> {
+    let unaligned = types::is_unaligned(context.env(), target.ty());
     let bitfield = types::bitfield(context.env(), target.ty())
         .map(|bitfield| MIRStoreBitfield::Target(access(context, value.ty(), bitfield)));
     let destination = self::target(context, target, span)?;
-    let ty = lower_type(context.env_mut(), value.ty(), span)?;
+    let ty = lower_access_type(context.env_mut(), value.ty(), unaligned, span)?;
     let source = runtime::value(context, value, span)?;
     store(context, destination, source, ty, bitfield, span);
 

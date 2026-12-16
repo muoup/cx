@@ -31,7 +31,7 @@ pub(crate) fn lower_unit(unit: &MIRUnit) -> CHLResult<LMIRUnit> {
         context
             .prototypes
             .entry(builtin.symbol_name())
-            .or_insert_with(|| (builtin.prototype_factory)(*unit.types().architecture()));
+            .or_insert_with(|| (builtin.prototype_factory)(unit.types().architecture().clone()));
     }
     globals::lower_globals(&mut context);
     for (_, function) in unit.functions() {

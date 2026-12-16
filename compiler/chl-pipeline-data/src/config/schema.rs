@@ -1,5 +1,8 @@
 use std::path::PathBuf;
 
+use chl_namespace::chl_library_directory;
+
+use super::CompilationFlags;
 use crate::{CompilerBackend, OptimizationLevel};
 
 pub const DEBUG_PROFILE: &str = "debug";
@@ -24,6 +27,8 @@ pub struct PackageConfig {
     pub defines: Vec<(String, String)>,
     pub objects: Vec<PathBuf>,
     pub links: Vec<LinkEntry>,
+    pub core_adapter: Option<CoreAdapter>,
+    pub flags: CompilationFlags,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -72,10 +77,36 @@ pub struct ProfileSettings {
     pub defines: Vec<(String, String)>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CoreAdapter {
+    Hosted,
+    Bare,
+    Target(usize),
+}
+
+impl CoreAdapter {
+    pub fn parse_builtin(name: &str) -> Result<Self, String> {
+        match name {
+            "hosted" => Ok(Self::Hosted),
+            "bare" => Ok(Self::Bare),
+            other => Err(format!("unknown core adapter '{other}', expected hosted or bare")),
+        }
+    }
+
+    pub fn builtin_path(self) -> Option<PathBuf> {
+        match self {
+            Self::Hosted => Some(PathBuf::from(chl_library_directory("core/adapters/hosted"))),
+            Self::Bare => Some(PathBuf::from(chl_library_directory("core/adapters/bare"))),
+            Self::Target(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TargetKind {
     Executable,
     FfiLib,
+    CoreAdapter,
 }
 
 #[derive(Debug, Clone)]
@@ -87,6 +118,8 @@ pub struct TargetConfig {
     pub excludes: Vec<String>,
     pub headers: Vec<String>,
     pub ffi_includes: Vec<FfiInclude>,
+    pub core_adapter: Option<CoreAdapter>,
+    pub flags: CompilationFlags,
 }
 
 #[derive(Debug, Clone)]
@@ -136,7 +169,10 @@ impl ProjectConfig {
     }
 
     pub fn selectable(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.targets.len()).filter(|index| self.targets[*index].package == 0)
+        (0..self.targets.len()).filter(|index| {
+            let target = &self.targets[*index];
+            target.package == 0 && target.kind != TargetKind::CoreAdapter
+        })
     }
 
     pub fn dep_closure(&self, package: usize) -> Vec<usize> {

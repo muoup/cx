@@ -3,11 +3,11 @@ use chl_target::ArchitectureConfig;
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct LMIRType {
     pub kind: LMIRTypeKind,
-    pub alignment: u8,
+    pub alignment: u32,
 }
 
 impl LMIRType {
-    pub fn new(kind: LMIRTypeKind, alignment: u8) -> Self {
+    pub fn new(kind: LMIRTypeKind, alignment: u32) -> Self {
         LMIRType { kind, alignment }
     }
 
@@ -24,7 +24,7 @@ impl LMIRType {
             _ => usize::from(kind.implicit_size())
                 .next_power_of_two()
                 .min(target.pointer_size()),
-        } as u8;
+        } as u32;
 
         LMIRType { kind, alignment }
     }
@@ -50,7 +50,7 @@ impl LMIRType {
                 dereferenceable: 0,
                 bytes: target.pointer_size() as u8,
             },
-            alignment: target.pointer_alignment() as u8,
+            alignment: target.pointer_alignment() as u32,
         }
     }
 }
@@ -136,24 +136,10 @@ impl LMIRTypeKind {
             LMIRTypeKind::Pointer { bytes, .. } => *bytes as usize,
             LMIRTypeKind::Vector { element, count } => element.bytes() as usize * count,
             LMIRTypeKind::Array { element, size } => usize::from(element.size()) * size,
-            LMIRTypeKind::Struct { fields, .. } => {
-                let mut current_size = 0;
-
-                for (_, field_type) in fields {
-                    let field_size = field_type.size();
-                    let field_alignment = field_type.alignment();
-
-                    // Align current size to the field's alignment
-                    if current_size % field_alignment as usize != 0 {
-                        current_size +=
-                            field_alignment as usize - (current_size % field_alignment as usize);
-                    }
-
-                    current_size += usize::from(field_size);
-                }
-
-                current_size
-            }
+            LMIRTypeKind::Struct { fields, .. } => fields
+                .iter()
+                .map(|(_, field_type)| usize::from(field_type.size()))
+                .sum(),
 
             LMIRTypeKind::Void => 0,
         })
@@ -162,17 +148,10 @@ impl LMIRTypeKind {
 
 impl LMIRType {
     pub fn size(&self) -> TypeSize {
-        let mut implicit_size = self.kind.implicit_size();
-
-        if !implicit_size.0.is_multiple_of(self.alignment as usize) {
-            implicit_size.0 +=
-                self.alignment as usize - (implicit_size.0 % self.alignment as usize);
-        }
-
-        implicit_size
+        self.kind.implicit_size()
     }
 
-    pub fn alignment(&self) -> u8 {
+    pub fn alignment(&self) -> u32 {
         self.alignment
     }
 

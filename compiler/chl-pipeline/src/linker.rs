@@ -52,8 +52,16 @@ pub(crate) fn link_relocatable(
     result
 }
 
-pub(crate) fn link_executable(output: &Path, objects: &[PathBuf], link_entries: &[LinkEntry]) -> CHLResult<()> {
+pub(crate) fn link_executable(
+    output: &Path,
+    objects: &[PathBuf],
+    link_entries: &[LinkEntry],
+    nostdlib: bool,
+) -> CHLResult<()> {
     let mut command = Command::new("gcc");
+    if nostdlib {
+        command.arg("-nostdlib");
+    }
     command.arg("-Wl,--gc-sections");
     command.arg("-o").arg(output);
     command.args(objects);

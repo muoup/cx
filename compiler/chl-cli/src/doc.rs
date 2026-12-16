@@ -58,6 +58,8 @@ pub(crate) fn document(args: DocArgs) -> CHLResult<()> {
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
+        core_adapter: None,
+        flags: Default::default(),
     });
 
     let failures = Pipeline::new(&context, CompilationStep::HMIR)
@@ -125,10 +127,10 @@ fn modules(
 
 // The standard library documents itself under its own name; anything else is a standalone package
 fn packages(root: &Path) -> (Packages, PackageId) {
-    let packages = Packages::new(vec![]);
+    let packages = Packages::new(vec![], None);
     match packages.owner(root) {
         Some(id) => (packages, id),
-        None => Packages::standalone(root.to_path_buf(), vec![], vec![]),
+        None => Packages::standalone(root.to_path_buf(), vec![], vec![], None),
     }
 }
 

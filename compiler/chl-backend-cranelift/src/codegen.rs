@@ -67,6 +67,18 @@ pub(crate) fn codegen_function(
     func_sig: Signature,
     bc_func: &LMIRFunction,
 ) -> CHLResult<()> {
+    if bc_func.prototype.section.is_some() {
+        return Err(CHLError::new(
+            crate::log::raw(
+                &chl_log::catalogue::backend::UNSUPPORTED_FEATURE,
+                ("custom function sections".into(), "Cranelift codegen".into()),
+            ),
+            CHLNoSourceContext::error(format!(
+                "failed to codegen function: {}",
+                bc_func.prototype.name
+            )),
+        ));
+    }
     let mut func = Function::with_name_signature(UserFuncName::user(0, func_id.as_u32()), func_sig);
 
     let mut binding = FunctionBuilderContext::new();

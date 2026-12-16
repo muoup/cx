@@ -5,6 +5,7 @@ use std::rc::Rc;
 use mlua::{Lua, Result};
 
 use super::values::fail;
+use crate::config::CompilationFlags;
 use crate::config::schema::{
     DEBUG_PROFILE, IncludeSpec, LibraryConfig, LinkEntry, Mount, ProfileSettings, TargetKind,
 };
@@ -29,6 +30,8 @@ pub(super) struct PackageDraft {
     pub defines: Vec<(String, String)>,
     pub objects: Vec<PathBuf>,
     pub links: Vec<LinkEntry>,
+    pub core_adapter: Option<String>,
+    pub flags: CompilationFlags,
     pub profiles: Vec<ProfileDraft>,
 }
 
@@ -46,6 +49,8 @@ pub(super) struct TargetDraft {
     pub excludes: Vec<String>,
     pub headers: Vec<String>,
     pub ffi_includes: Vec<FfiIncludeDraft>,
+    pub core_adapter: Option<String>,
+    pub flags: CompilationFlags,
 }
 
 pub(super) struct FfiIncludeDraft {
@@ -67,6 +72,8 @@ impl PackageDraft {
             defines: Vec::new(),
             objects: Vec::new(),
             links: Vec::new(),
+            core_adapter: None,
+            flags: CompilationFlags::default(),
             profiles: vec![ProfileDraft {
                 name: DEBUG_PROFILE.into(),
                 base: None,

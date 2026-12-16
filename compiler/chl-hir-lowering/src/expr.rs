@@ -163,8 +163,17 @@ pub(crate) fn lower_expr<'a>(
             name,
             initial_value,
             linkage: linkage @ (LinkageMode::Static | LinkageMode::Extern),
+            section,
         } if !context.comptime() => {
-            lower_static(context, name, ty, initial_value.as_deref(), *linkage, span)?;
+            lower_static(
+                context,
+                name,
+                ty,
+                initial_value.as_deref(),
+                *linkage,
+                section.clone(),
+                span,
+            )?;
             context.push(HMIRExprKind::Literal(HMIRLiteral::Unit), span)
         }
         HIRExprKind::VarDeclaration {

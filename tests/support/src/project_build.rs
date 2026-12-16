@@ -84,10 +84,12 @@ fn build(
         require_explicit_return: profile.settings.require_explicit_return,
         output: project.root.clone(),
         internal_directory: internal_directory.clone(),
-        packages: Packages::new(Vec::new()),
+        packages: Packages::new(Vec::new(), None),
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
+        core_adapter: None,
+        flags: Default::default(),
         unsafe_flags: UnsafeFlags {
             no_assert: profile.settings.no_assert.unwrap_or(false),
             no_analysis: profile.settings.no_analysis.unwrap_or(false),

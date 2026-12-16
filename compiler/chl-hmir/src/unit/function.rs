@@ -25,6 +25,7 @@ pub struct HMIRFnPrototype {
     symbol_name: CHLIdent,
     linkage: LinkageMode,
     constexpr: bool,
+    section: Option<String>,
     signature: HMIRFnSignature<HMIRExprID>,
     params: Vec<HMIRFnParamDecl>,
     defaults: HMIRBodyContext,
@@ -194,6 +195,7 @@ impl HMIRFnPrototype {
         symbol_name: CHLIdent,
         linkage: LinkageMode,
         constexpr: bool,
+        section: Option<String>,
         signature: HMIRFnSignature<HMIRExprID>,
         params: Vec<HMIRFnParamDecl>,
         defaults: HMIRBodyContext,
@@ -202,10 +204,15 @@ impl HMIRFnPrototype {
             symbol_name,
             linkage,
             constexpr,
+            section,
             signature,
             params,
             defaults,
         }
+    }
+
+    pub fn section(&self) -> Option<&str> {
+        self.section.as_deref()
     }
 
     pub fn defaults(&self) -> &HMIRBodyContext {

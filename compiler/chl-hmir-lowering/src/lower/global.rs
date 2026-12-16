@@ -31,6 +31,7 @@ pub(crate) fn declare(
     let source = env.symbols().resolve_definition(def);
     let symbol_name = declaration::link_name(source).expect("a global has a symbol name");
     let linkage = declaration::linkage(source);
+    let section = declaration::section(source);
     let mir_ty = lower_type(env, ty, span)?;
     let mutable = !env.semantics(ty).constant;
     let name = symbol_name.as_str();
@@ -49,6 +50,7 @@ pub(crate) fn declare(
     Ok(env.module_mut().declare_global(MIRGlobalVariable::new(
         symbol_name,
         linkage,
+        section,
         mir_ty,
         MIRGlobalState::External,
         mutable,

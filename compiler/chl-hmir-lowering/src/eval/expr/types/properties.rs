@@ -30,8 +30,8 @@ pub(crate) fn contextuality(env: &HMIREnvironment, ty: HMIRTypeID) -> Contextual
         | HMIRTypeKind::Undefined(HMIRUndefined::Array { element: inner }) => {
             contextuality(env, *inner)
         }
-        HMIRTypeKind::Struct { fields }
-        | HMIRTypeKind::Union { fields }
+        HMIRTypeKind::Struct { fields, .. }
+        | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => fields
             .iter()
             .map(|field| contextuality(env, *field.ty()))
@@ -49,8 +49,8 @@ pub(crate) fn comptime_only(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
             | HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => {
                 comptime_only(env, *element)
             }
-            HMIRTypeKind::Struct { fields }
-            | HMIRTypeKind::Union { fields }
+            HMIRTypeKind::Struct { fields, .. }
+            | HMIRTypeKind::Union { fields, .. }
             | HMIRTypeKind::TaggedUnion { fields } => {
                 fields.iter().any(|field| comptime_only(env, *field.ty()))
             }

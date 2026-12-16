@@ -13,7 +13,7 @@ use chl_mir::ty::interface::MTRegistry;
 use chl_mir::ty::registry::MIRTypeRegistry;
 use chl_mir::{
     MIRBasicBlockID, MIRBody, MIRFunction, MIRFunctionID, MIRGlobalID, MIRPlaceID, MIRRegister,
-    MIRTypeID, MIRUnit,
+    MIRTypeID, MIRTypeMetadata, MIRUnit,
 };
 use chl_util::identifier::CHLIdent;
 
@@ -61,6 +61,7 @@ impl<'mir> GlobalContext<'mir> {
             name: CHLIdent::new(format!(".str.{index}")),
             ty: LMIRGlobalType::StringLiteral(text.to_owned()),
             linkage: LinkageType::Static,
+            section: None,
         });
         self.strings.insert(text.to_owned(), index);
         index
@@ -102,7 +103,7 @@ impl<'mir> GlobalContext<'mir> {
 
     pub fn finish(self) -> LMIRUnit {
         LMIRUnit {
-            architecture: *self.unit.types().architecture(),
+            architecture: self.unit.types().architecture().clone(),
             fn_map: self.prototypes,
             fn_defs: self.functions,
             global_vars: self.globals,
@@ -148,6 +149,12 @@ impl<'a, 'mir> FunctionContext<'a, 'mir> {
 
     pub fn ty(&self, ty: MIRTypeID) -> LMIRType {
         convert_type(ty, self.types())
+    }
+
+    pub fn is_volatile(&self, ty: MIRTypeID) -> bool {
+        self.types()
+            .definition(ty)
+            .is_some_and(|def| def.metadata().contains(MIRTypeMetadata::VOLATILE))
     }
 
     pub fn pointer(&self) -> LMIRType {

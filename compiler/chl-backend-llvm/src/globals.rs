@@ -56,8 +56,12 @@ pub(crate) fn declare_global_variable(
 
             if matches!(global_state, LMIRGlobalState::External) {
                 global.set_linkage(Linkage::External);
+                global.set_alignment(ty.alignment());
             } else if matches!(variable.linkage, LinkageType::Static) {
                 global.set_linkage(convert_linkage(variable.linkage));
+            }
+            if let Some(section) = variable.section.as_deref() {
+                global.set_section(Some(section));
             }
 
             state.globals.push(global);
@@ -108,7 +112,10 @@ pub(crate) fn define_global_variable(
         LMIRGlobalState::External => unreachable!(),
     };
     global.set_initializer(&initializer);
-    global.set_alignment(u32::from(ty.alignment()));
+    global.set_alignment(ty.alignment());
+    if let Some(section) = variable.section.as_deref() {
+        global.set_section(Some(section));
+    }
     Ok(())
 }
 
@@ -170,7 +177,7 @@ fn global_llvm_type<'ctx>(
     match &ty.kind {
         LMIRTypeKind::Opaque { bytes }
             if *bytes == state.architecture.pointer_size()
-                && usize::from(ty.alignment) == state.architecture.pointer_alignment() =>
+                && ty.alignment as usize >= state.architecture.pointer_alignment() =>
         {
             Ok(state
                 .context
@@ -211,7 +218,7 @@ fn global_llvm_type<'ctx>(
                     global_llvm_type(state, field_type, &field_initializers)
                 })
                 .collect::<LLVMResult<Vec<_>>>()?;
-            Ok(state.context.struct_type(&field_types, false).into())
+            Ok(state.context.struct_type(&field_types, true).into())
         }
         _ => base_type(),
     }
@@ -429,7 +436,6 @@ fn aggregate_field(ty: &LMIRType, index: usize) -> Option<(&LMIRType, usize)> {
         LMIRTypeKind::Struct { fields, .. } => {
             let mut offset = 0usize;
             for (field_index, (_, field_type)) in fields.iter().enumerate() {
-                offset = offset.next_multiple_of(usize::from(field_type.alignment()).max(1));
                 if field_index == index {
                     return Some((field_type, offset));
                 }

@@ -120,6 +120,11 @@ define_errors! {
     ENUM_MEMBER_RANGE: String = "T0080" => |value| format!("enum member value {value} does not fit its underlying type");
     CONTEXTUAL_CODE: String = "T0082" => |ty| format!("comptime-only type '{ty}' cannot be used in contextual code");
     DIRECT_EMIT: () = "T0081" => |()| "an 'emit' expression is used directly as a runtime value".into();
+    INVALID_ALIGNMENT: String = "T0083" => |reason| format!("invalid alignment: {reason}");
+    WEAKER_ALIGNMENT: (usize, usize) = "T0084" => |(requested, natural)| format!("requested alignment {requested} is less than natural alignment {natural}");
+    OVERALIGNED_ARRAY_ELEMENT: (usize, usize) = "T0085" => |(size, alignment)| format!("array element size ({size}) is not a multiple of its alignment ({alignment})");
+    PACKED_FIELD_REFERENCE: String = "T0086" => |usage| format!("cannot {usage} a field of a packed aggregate");
+    BITFIELD_ALIGNMENT: () = "T0087" => |()| "alignas cannot be applied to a bitfield".into();
 
     COMPTIME_INTERPRETATION: String = "T0074" => |action| format!("failure during comptime evaluation: {action}");
 

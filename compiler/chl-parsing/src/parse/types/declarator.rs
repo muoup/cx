@@ -1,4 +1,4 @@
-use chl_hir::ast::types::Qualifier;
+use chl_hir::ast::types::{HIRAlignment, Qualifier};
 use chl_hir::ast::{
     expression::HIRExpression,
     function::{HIRFunctionKind, HIRFunctionPrototype},
@@ -12,7 +12,10 @@ use chl_tokens::{
 };
 use chl_util::identifier::CHLIdent;
 
-use super::{parse_decl_specifiers, parse_specifier, parse_type_base, ParsedSpecifiers, TagScope};
+use super::{
+    apply_alignments, parse_decl_specifiers, parse_specifier, parse_type_base, ParsedSpecifiers,
+    TagScope,
+};
 use crate::{
     assert_token_matches,
     log::parse_point_error,
@@ -25,7 +28,12 @@ use crate::{
     peek_kind, try_next,
 };
 
-pub(crate) enum DeclaratorBase {
+pub(crate) struct DeclaratorBase {
+    kind: DeclaratorBaseKind,
+    alignments: Vec<HIRAlignment>,
+}
+
+enum DeclaratorBaseKind {
     Type(HIRType),
     Fn {
         stages: Vec<(usize, HIRTypeQualifiers, Qualifier)>,
@@ -44,40 +52,49 @@ pub(crate) fn parse_declaration_head(
     data: &mut ParserData,
     scope: TagScope,
 ) -> CHLResult<(DeclaratorBase, ParsedSpecifiers)> {
-    let mut specifiers = parse_decl_specifiers(&mut data.tokens);
+    let mut specifiers = parse_decl_specifiers(data)?;
     let start = data.tokens.index;
     let qualifier = if super::qualified_type(data) {
         crate::parse::operators::qualifier(data)
     } else {
         Qualifier::Implicit
     };
-    let base = if qualifier != Qualifier::Implicit && try_next!(data.tokens, keyword!(Type)) {
-        DeclaratorBase::Type(HIRTypeKind::Universe(qualifier).to_type())
+    let kind = if qualifier != Qualifier::Implicit && try_next!(data.tokens, keyword!(Type)) {
+        DeclaratorBaseKind::Type(HIRTypeKind::Universe(qualifier).to_type())
     } else if try_next!(data.tokens, keyword!(Fn)) {
-        DeclaratorBase::Fn { stages: Vec::new() }
+        DeclaratorBaseKind::Fn { stages: Vec::new() }
     } else if !data.c_mode && try_next!(data.tokens, operator!(Caret)) {
         let (inner, _) = parse_declaration_head(data, scope)?;
-        match inner {
-            DeclaratorBase::Fn { mut stages } => {
+        match inner.kind {
+            DeclaratorBaseKind::Fn { mut stages } => {
                 stages.push((start, specifiers.qualifiers, qualifier));
-                DeclaratorBase::Fn { stages }
+                DeclaratorBaseKind::Fn { stages }
             }
-            inner => {
+            _ => {
                 let (_, inner) = parse_declarator(data, &inner, scope, DeclaratorKind::Abstract)?;
-                DeclaratorBase::Type(HIRTypeKind::Staged(Box::new(inner), qualifier).to_type())
+                DeclaratorBaseKind::Type(HIRTypeKind::Staged(Box::new(inner), qualifier).to_type())
             }
         }
     } else {
-        DeclaratorBase::Type(parse_type_base(data, scope)?)
+        DeclaratorBaseKind::Type(parse_type_base(data, scope)?)
     };
-    let suffix = parse_decl_specifiers(&mut data.tokens);
+    let suffix = parse_decl_specifiers(data)?;
     specifiers.noreturn |= suffix.noreturn;
-    let base = match base {
-        DeclaratorBase::Type(ty) => DeclaratorBase::Type(
+    specifiers.packed |= suffix.packed;
+    if suffix.section.is_some() {
+        specifiers.section = suffix.section;
+    }
+    specifiers.alignments.extend(suffix.alignments);
+    let kind = match kind {
+        DeclaratorBaseKind::Type(ty) => DeclaratorBaseKind::Type(
             ty.add_specifier(specifiers.qualifiers | suffix.qualifiers)
                 .with_range(data.token_range(start, data.tokens.index)),
         ),
-        function @ DeclaratorBase::Fn { .. } => function,
+        function @ DeclaratorBaseKind::Fn { .. } => function,
+    };
+    let base = DeclaratorBase {
+        kind,
+        alignments: specifiers.alignments.clone(),
     };
     Ok((base, specifiers))
 }
@@ -89,9 +106,9 @@ pub(crate) fn parse_declarator(
     kind: DeclaratorKind,
 ) -> CHLResult<(Option<CHLIdent>, HIRType)> {
     let named = matches!(kind, DeclaratorKind::Named | DeclaratorKind::Field);
-    let mut ty = match base {
-        DeclaratorBase::Type(ty) => ty.clone(),
-        DeclaratorBase::Fn { stages } => {
+    let mut ty = match &base.kind {
+        DeclaratorBaseKind::Type(ty) => ty.clone(),
+        DeclaratorBaseKind::Fn { stages } => {
             let (name, mut ty) = parse_native_fn(data, scope, named, stages.is_empty())?;
             for &(start, qualifiers, qualifier) in stages {
                 ty = HIRTypeKind::Staged(Box::new(ty), qualifier)
@@ -100,7 +117,7 @@ pub(crate) fn parse_declarator(
                     .with_range(data.token_range(start, data.tokens.index));
             }
             if stages.is_empty() || name.is_some() {
-                return Ok((name, ty));
+                return Ok((name, apply_alignments(ty, &base.alignments)));
             }
             ty
         }
@@ -151,7 +168,7 @@ pub(crate) fn parse_declarator(
     {
         ty = parse_abstract_type(data, scope)?.add_specifier(ty.specifiers);
     }
-    Ok((name, ty))
+    Ok((name, apply_alignments(ty, &base.alignments)))
 }
 
 fn indirection_is_infix(data: &ParserData) -> bool {
@@ -358,7 +375,8 @@ fn parse_function_type(
     let c_form = return_type.is_some();
     let (params, var_args, contract) = data.with_name_scope(|data| {
         let (params, var_args) = parse_params(data, scope)?;
-        let contract = parse_function_contract(data, &mut noreturn, false)?;
+        let mut section = None;
+        let contract = parse_function_contract(data, &mut noreturn, &mut section, false)?;
         Ok((params, var_args, contract))
     })?;
     let return_type = match return_type {
@@ -378,6 +396,7 @@ fn parse_function_type(
         var_args,
         contract,
         linkage: LinkageMode::Standard,
+        section: None,
         symbol_naming: HIRSymbolNameScheme::Namespaced,
         range: TokenRange::internal(),
     };

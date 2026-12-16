@@ -1,6 +1,7 @@
 use crate::log::error;
 use chl_log::CHLResult;
 
+use chl_pipeline_data::config::{parse_code_model, parse_reloc_model, CompilationFlags, CoreAdapter};
 use chl_pipeline_data::{CompilerBackend, OptimizationLevel, UnsafeFlags};
 
 use crate::help::{self, Topic};
@@ -45,6 +46,8 @@ pub struct FileArgs {
     pub verbose: bool,
     pub dump: bool,
     pub require_explicit_return: Option<bool>,
+    pub core_adapter: Option<CoreAdapter>,
+    pub flags: CompilationFlags,
 }
 
 #[derive(Debug)]
@@ -57,6 +60,8 @@ pub struct BuildArgs {
     pub verbose: bool,
     pub dump: bool,
     pub require_explicit_return: Option<bool>,
+    pub core_adapter: Option<CoreAdapter>,
+    pub flags: CompilationFlags,
 }
 
 #[derive(Debug)]
@@ -73,6 +78,8 @@ struct CommonArgs {
     verbose: bool,
     dump: bool,
     require_explicit_return: Option<bool>,
+    core_adapter: Option<CoreAdapter>,
+    flags: CompilationFlags,
 }
 
 #[derive(Debug)]
@@ -101,7 +108,10 @@ pub(crate) fn default_backend() -> CompilerBackend {
     }
 }
 
-fn parse_common_flags(args: impl IntoIterator<Item = String>) -> ParsedCommonArgs {
+fn parse_common_flags(
+    args: impl IntoIterator<Item = String>,
+    topic: Topic,
+) -> CHLResult<ParsedCommonArgs> {
     let mut common = CommonArgs::default();
     let mut rest = Vec::new();
     let mut args_iter = args.into_iter();
@@ -112,6 +122,56 @@ fn parse_common_flags(args: impl IntoIterator<Item = String>) -> ParsedCommonArg
             if let Some(path) = args_iter.next() {
                 rest.push(path);
             }
+            continue;
+        }
+
+        if let Some(value) = arg.strip_prefix("--core-adapter=") {
+            common.core_adapter = Some(
+                CoreAdapter::parse_builtin(value).map_err(|msg| error(msg, Some(topic)))?,
+            );
+            continue;
+        }
+        if arg == "--core-adapter" {
+            let value = args_iter.next().ok_or_else(|| {
+                error("option '--core-adapter' requires a value (hosted or bare)", Some(topic))
+            })?;
+            common.core_adapter = Some(
+                CoreAdapter::parse_builtin(&value).map_err(|msg| error(msg, Some(topic)))?,
+            );
+            continue;
+        }
+
+        if CompilationFlags::is_flag(&arg) {
+            common
+                .flags
+                .apply(&arg)
+                .map_err(|msg| error(msg, Some(topic)))?;
+            continue;
+        }
+        if arg == "--code-model" {
+            let value = args_iter.next().ok_or_else(|| {
+                error("option '--code-model' requires a value", Some(topic))
+            })?;
+            common.flags.code_model =
+                Some(parse_code_model(&value).map_err(|msg| error(msg, Some(topic)))?);
+            continue;
+        }
+        if arg == "--reloc-model" {
+            let value = args_iter.next().ok_or_else(|| {
+                error("option '--reloc-model' requires a value", Some(topic))
+            })?;
+            common.flags.reloc_model =
+                Some(parse_reloc_model(&value).map_err(|msg| error(msg, Some(topic)))?);
+            continue;
+        }
+        if arg == "--target-features" {
+            let value = args_iter.next().ok_or_else(|| {
+                error("option '--target-features' requires a value", Some(topic))
+            })?;
+            common
+                .flags
+                .push_target_features(&value)
+                .map_err(|msg| error(msg, Some(topic)))?;
             continue;
         }
 
@@ -141,7 +201,7 @@ fn parse_common_flags(args: impl IntoIterator<Item = String>) -> ParsedCommonArg
         }
     }
 
-    ParsedCommonArgs { common, rest }
+    Ok(ParsedCommonArgs { common, rest })
 }
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> CHLResult<Command> {
@@ -198,7 +258,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> CHLResult<Command> 
 }
 
 fn parse_build_args(args: impl IntoIterator<Item = String>, topic: Topic) -> CHLResult<BuildArgs> {
-    let ParsedCommonArgs { common, rest } = parse_common_flags(args);
+    let ParsedCommonArgs { common, rest } = parse_common_flags(args, topic)?;
     let mut targets = Vec::new();
     let mut profile = None;
 
@@ -242,11 +302,13 @@ fn parse_build_args(args: impl IntoIterator<Item = String>, topic: Topic) -> CHL
         verbose: common.verbose,
         dump: common.dump,
         require_explicit_return: common.require_explicit_return,
+        core_adapter: common.core_adapter,
+        flags: common.flags,
     })
 }
 
 fn parse_file_args(args: impl IntoIterator<Item = String>) -> CHLResult<Command> {
-    let ParsedCommonArgs { common, rest } = parse_common_flags(args);
+    let ParsedCommonArgs { common, rest } = parse_common_flags(args, Topic::File)?;
     let FileSpecificArgs {
         input_files,
         include_dirs,
@@ -291,6 +353,8 @@ fn parse_file_args(args: impl IntoIterator<Item = String>) -> CHLResult<Command>
         verbose: common.verbose,
         dump: common.dump,
         require_explicit_return: common.require_explicit_return,
+        core_adapter: common.core_adapter,
+        flags: common.flags,
     }))
 }
 

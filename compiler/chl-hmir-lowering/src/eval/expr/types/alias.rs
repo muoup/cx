@@ -83,8 +83,8 @@ fn reaches(
             .map(|param| *param.ty())
             .chain(std::iter::once(*signature.return_type()))
             .any(|ty| reaches(env, ty, target, seen)),
-        HMIRTypeKind::Struct { fields }
-        | HMIRTypeKind::Union { fields }
+        HMIRTypeKind::Struct { fields, .. }
+        | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => {
             fields.iter().any(|field| reaches(env, *field.ty(), target, seen))
         }

@@ -78,6 +78,9 @@ pub(super) fn lower(
             );
             memory::void(context, LMIRInstructionKind::Assert { condition, message });
         }
+        I::Trap => {
+            memory::void(context, LMIRInstructionKind::Trap);
+        }
     }
 }
 

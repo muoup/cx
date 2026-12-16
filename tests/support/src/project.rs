@@ -47,8 +47,14 @@ impl ProjectBinary {
             .clone();
         let sources = target_sources(&project, index).map_err(|error| error.message())?;
         let profile_directory = root.join(".internal").join(&profile.name);
-        let packages = ProjectPackages::new(&project, &profile.settings, &profile_directory)
-            .map_err(|error| error.message())?;
+        let adapter = target
+            .core_adapter
+            .or(project.packages[target.package].core_adapter)
+            .or(project.packages[0].core_adapter)
+            .unwrap_or(chl_pipeline_data::config::CoreAdapter::Hosted);
+        let packages =
+            ProjectPackages::new(&project, &profile.settings, &profile_directory, adapter)
+                .map_err(|error| error.message())?;
         let package = packages.id(target.package);
         let inputs = link_inputs(&project, index);
         let native_objects = inputs.own_objects.iter().chain(&inputs.dependency_objects).cloned().collect();
@@ -95,6 +101,8 @@ impl ProjectBinary {
             link_entries: self.link_entries.clone(),
             native_objects: self.native_objects.clone(),
             header_modules: FxHashSet::default(),
+            core_adapter: None,
+            flags: Default::default(),
         };
         let sources = self
             .sources

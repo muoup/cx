@@ -138,6 +138,14 @@ fn print_common_options() {
     println!("  --dump               Write intermediate compiler representations to .internal.");
     println!("  --allow-implicit-return  Permit missing returns in non-void functions.");
     println!("  --require-explicit-return  Require explicit returns in non-void functions.");
+    println!("  --core-adapter=<name> Select the core adapter (hosted or bare).");
+    println!("  --freestanding       Compile in freestanding mode (__STDC_HOSTED__=0, no-builtins).");
+    println!("  --nostdlib           Do not link standard system libraries or startup files.");
+    println!("  --nostdinc           Do not search host system include directories.");
+    println!("  --no-red-zone        Disable the x86-64 red zone (LLVM backend).");
+    println!("  --code-model=<model> Set code model: default, small, kernel, medium, large.");
+    println!("  --reloc-model=<mode> Set relocation model: default, static, pic, dynamic-no-pic.");
+    println!("  --target-features=<f> Comma-separated target features (e.g. -mmx,-sse,-sse2).");
     println!("  --verbose            Print each compilation step on its own line.");
     println!("  --version            Display the compiler version.");
     println!("  -h, --help, -help    Display this help message.");

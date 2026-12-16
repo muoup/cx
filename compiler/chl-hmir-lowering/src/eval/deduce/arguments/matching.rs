@@ -215,13 +215,25 @@ fn structure(
         HMIRExprTypeKind::Undefined(HMIRUndefined::Array { element }) if transparent => {
             (*element, env.array_inner(actual))
         }
-        HMIRExprTypeKind::Struct { fields }
-        | HMIRExprTypeKind::Union { fields }
-        | HMIRExprTypeKind::TaggedUnion { fields } if transparent => {
+        HMIRExprTypeKind::Struct { fields, packed }
+        | HMIRExprTypeKind::Union { fields, packed }
+            if transparent =>
+        {
             let actual_fields = match (ty.kind(), env.resolve_kind(actual)) {
-                (HMIRExprTypeKind::Struct { .. }, HMIRTypeKind::Struct { fields })
-                | (HMIRExprTypeKind::Union { .. }, HMIRTypeKind::Union { fields })
-                | (HMIRExprTypeKind::TaggedUnion { .. }, HMIRTypeKind::TaggedUnion { fields }) => fields,
+                (
+                    HMIRExprTypeKind::Struct { .. },
+                    HMIRTypeKind::Struct {
+                        fields,
+                        packed: actual_packed,
+                    },
+                )
+                | (
+                    HMIRExprTypeKind::Union { .. },
+                    HMIRTypeKind::Union {
+                        fields,
+                        packed: actual_packed,
+                    },
+                ) if packed == actual_packed => fields,
                 _ => return Ok(()),
             };
             let HMIRDeclaredMove::Explicit(move_semantics) = ty.semantics().move_semantics else {
@@ -245,6 +257,40 @@ fn structure(
             for (pattern, actual) in fields.iter().zip(actual_types) {
                 unify(deduction, context, frame, form.at(*pattern.ty()), actual, span)?;
             }
+            return Ok(());
+        }
+        HMIRExprTypeKind::TaggedUnion { fields } if transparent => {
+            let HMIRTypeKind::TaggedUnion {
+                fields: actual_fields,
+            } = env.resolve_kind(actual)
+            else {
+                return Ok(());
+            };
+            let HMIRDeclaredMove::Explicit(move_semantics) = ty.semantics().move_semantics else {
+                return Ok(());
+            };
+            let actual_semantics = env.semantics(actual);
+            if env.strong_identifier(actual).is_some()
+                || move_semantics != actual_semantics.move_semantics
+                || ty.semantics().unsafe_move != actual_semantics.unsafe_move
+                || fields.len() != actual_fields.len()
+                || fields.iter().zip(actual_fields).any(|(pattern, actual)| {
+                    pattern.name() != actual.name()
+                        || pattern.bit_width() != actual.bit_width()
+                        || pattern.has_payload() != actual.has_payload()
+                })
+            {
+                return Ok(());
+            }
+
+            let actual_types = actual_fields.iter().map(|field| *field.ty()).collect::<Vec<_>>();
+            for (pattern, actual) in fields.iter().zip(actual_types) {
+                unify(deduction, context, frame, form.at(*pattern.ty()), actual, span)?;
+            }
+            return Ok(());
+        }
+        HMIRExprTypeKind::Aligned { inner, .. } => {
+            unify(deduction, context, frame, form.at(*inner), actual, span)?;
             return Ok(());
         }
         HMIRExprTypeKind::Nominal { inner, .. } => {

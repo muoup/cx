@@ -18,7 +18,7 @@ use crate::{
     eval::{
         EvalResult, coerce, eval, eval_type,
         expr::name,
-        flow::{EvalExit, Evaluation},
+        flow::{self, EvalExit, Evaluation},
         types::{self, alike},
     },
     log::hmir_error,
@@ -37,9 +37,20 @@ pub(crate) fn eval_intrinsic(
     let path = intrinsic.path();
     let intrinsic = intrinsic.try_map(&mut Operands { context, body, path })?;
     let result = result(context, &intrinsic, path, span)?;
-    Ok(Evaluation::Ready(emit::intrinsics::intrinsic(
-        context, &intrinsic, result, span,
-    )?))
+    if context.is_unevaluated() {
+        return match context.env().resolve_kind(result) {
+            HMIRTypeKind::Unreachable => flow::diverged(),
+            _ => Ok(Evaluation::Ready(HMIRValue::new(
+                result,
+                emit::runtime::register(context, result, span)?,
+            ))),
+        };
+    }
+    let value = emit::intrinsics::intrinsic(context, &intrinsic, result, span)?;
+    match context.env().resolve_kind(result) {
+        HMIRTypeKind::Unreachable => flow::diverged(),
+        _ => Ok(Evaluation::Ready(value)),
+    }
 }
 
 // Operands are taken exactly as they evaluate: a place is not read, and nothing is converted
@@ -313,6 +324,11 @@ fn internal(
             require(context, condition.ty(), is_bool, "a bool", path, span)?;
             Ok(types::unit(context.env_mut()))
         }
+        InternalIntrinsic::Trap => Ok(types::realize(
+            context.env_mut(),
+            HMIRTypeKind::Unreachable,
+            span,
+        )),
     }
 }
 

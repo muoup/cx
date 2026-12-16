@@ -1,0 +1,6 @@
+[[build]]
+targets = ["app"]
+
+[[run]]
+target = "app"
+status = 42

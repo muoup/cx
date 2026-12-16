@@ -65,22 +65,28 @@ pub(crate) fn declare(
         return Ok(function);
     }
     let count = env.generation().requested_count();
-    let (name, original) = match &generation {
+    let (name, original, section) = match &generation {
         Generation::Template { def, .. } => {
             let source = env.symbols().resolve_definition(*def);
             let original = declaration::link_name(source).expect("a template names a function");
-            (format!("{original}.__chl_specialize.{count}"), Some(original))
+            let section = declaration::section(source);
+            (
+                format!("{original}.__chl_specialize.{count}"),
+                Some(original),
+                section,
+            )
         }
         Generation::Constructor { ty, variant } => {
             let name = variant::field(env, *ty, *variant).name().expect("a variant is named");
-            (format!("{name}.__chl_variant.{count}"), None)
+            (format!("{name}.__chl_variant.{count}"), None, None)
         }
-        Generation::Reify { .. } => (format!("__chl_reify.{count}"), None),
+        Generation::Reify { .. } => (format!("__chl_reify.{count}"), None, None),
         Generation::Definition(_) => unreachable!("a definition declares its own function"),
     };
     let prototype = MIRFnPrototype::new(
         lower_signature(env, signature, span)?,
         LinkageMode::Static,
+        section,
         CHLIdent::new(name),
         original,
     );

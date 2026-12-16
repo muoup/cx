@@ -215,12 +215,18 @@ impl<'a, T: MTRegistry + Sized> TypePrinter<'a, T> {
                 self.write(f, *inner)?;
                 write!(f, "; {length}]")
             }
-            MIRTypeKind::Structured { fields } => {
+            MIRTypeKind::Structured { fields, packed } => {
+                if *packed {
+                    f.write_str("packed ")?;
+                }
                 f.write_str("struct {")?;
                 self.write_fields(f, fields)?;
                 f.write_str("}")
             }
-            MIRTypeKind::Union { variants } => {
+            MIRTypeKind::Union { variants, packed } => {
+                if *packed {
+                    f.write_str("packed ")?;
+                }
                 f.write_str("union {")?;
                 self.write_fields(f, variants)?;
                 f.write_str("}")
@@ -312,8 +318,8 @@ fn is_aggregate(kind: &MIRTypeKind) -> bool {
 #[allow(dead_code)]
 fn aggregate_fields(kind: &MIRTypeKind) -> Option<&[MIRField]> {
     match kind {
-        MIRTypeKind::Structured { fields }
-        | MIRTypeKind::Union { variants: fields }
+        MIRTypeKind::Structured { fields, .. }
+        | MIRTypeKind::Union { variants: fields, .. }
         | MIRTypeKind::TaggedUnion { variants: fields } => Some(fields),
         _ => None,
     }
@@ -1043,6 +1049,11 @@ fn write_internal_intrinsic<T: MTRegistry>(
             "internal.assume",
             |f, unit, function, _| write_value(f, unit, function, condition),
         ),
+        MIRInternalIntrinsic::Trap => {
+            write_intrinsic_call(f, unit, function, types, "internal.trap", |_, _, _, _| {
+                Ok(())
+            })
+        }
     }
 }
 

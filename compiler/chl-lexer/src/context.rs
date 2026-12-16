@@ -5,7 +5,7 @@ use chl_log::CHLResult;
 use chl_log::catalogue::parse::{READ_FILE, UNCLOSED_SYNTAX};
 use chl_namespace::chl_library_directory;
 use chl_tokens::token::{
-    AttributeType, IntegerLiteral, OperatorType, PunctuatorType, Token, TokenKind,
+    AttributeType, IntegerLiteral, KeywordType, OperatorType, PunctuatorType, Token, TokenKind,
 };
 
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
         source::{ConditionalFrame, LanguageMode, SourceFrame},
     },
     preprocessor::{Preprocessor, builtins::builtin_macros},
-    IncludeRoot,
+    IncludeRoot, LexerOptions,
 };
 
 #[derive(Clone)]
@@ -44,6 +44,7 @@ pub(crate) struct SourceInput {
 
 pub(crate) struct LexingContext {
     pub(crate) includes: Vec<IncludeRoot>,
+    pub(crate) options: LexerOptions,
     pub(crate) macros: FxHashMap<String, Macro>,
     pub(crate) once_files: FxHashSet<PathBuf>,
     source_texts: FxHashMap<PathBuf, String>,
@@ -60,6 +61,7 @@ impl LexingContext {
         source_path: &Path,
         includes: &[IncludeRoot],
         predefined_macros: &[(String, String)],
+        options: LexerOptions,
     ) -> CHLResult<Self> {
         let builtin_path = PathBuf::from(chl_library_directory("libc/internal/__builtins.h"));
         let builtin_source = std::fs::read_to_string(&builtin_path).map_err(|e| {
@@ -74,7 +76,7 @@ impl LexingContext {
             )
         })?;
 
-        let mut macros = builtin_macros();
+        let mut macros = builtin_macros(options.freestanding);
         let language_mode = LanguageMode::for_root_path(source_path);
         for (name, value) in predefined_macros {
             let tokens = tokenize_text(value, source_path, language_mode)?;
@@ -83,6 +85,7 @@ impl LexingContext {
 
         Ok(Self {
             includes: includes.to_vec(),
+            options,
             macros,
             once_files: FxHashSet::default(),
             source_texts: FxHashMap::from_iter([
@@ -339,11 +342,11 @@ impl LexingContext {
                         index += 1;
                         continue;
                     };
-                    expanded.extend(retarget_tokens(
-                        gnu_attributes(&args)
-                            .map(|attribute| Token::new_unknown(TokenKind::Attribute(attribute))),
-                        token,
-                    ));
+                    let expanded_args = args
+                        .into_iter()
+                        .map(|arg| self.expand_macros(arg))
+                        .collect::<Vec<_>>();
+                    expanded.extend(retarget_tokens(gnu_attributes(&expanded_args), token));
                     index = next_index;
                 }
                 Macro::Function {
@@ -661,16 +664,82 @@ fn retarget_tokens(tokens: impl IntoIterator<Item = Token>, expansion_site: &Tok
         .collect()
 }
 
-/// Condenses the arguments of `__attribute__((a, b(x), ...))` into the attributes the
-/// compiler recognizes; anything unrecognized or malformed is dropped.
-fn gnu_attributes(args: &[Vec<Token>]) -> impl Iterator<Item = AttributeType> + '_ {
-    args.iter()
-        .filter_map(|arg| parse_macro_args(arg, 0).filter(|(_, end)| *end == arg.len()))
-        .flat_map(|(attributes, _)| attributes)
-        .filter_map(|attribute| match attribute.first().map(|token| &token.kind) {
-            Some(TokenKind::Identifier(name)) => AttributeType::from_gnu_name(name),
-            _ => None,
-        })
+fn gnu_attributes(args: &[Vec<Token>]) -> Vec<Token> {
+    let mut tokens = Vec::new();
+    for arg in args {
+        let Some((attributes, end)) = parse_macro_args(arg, 0) else {
+            continue;
+        };
+        if end != arg.len() {
+            continue;
+        }
+        for attribute in attributes {
+            let Some(TokenKind::Identifier(name)) = attribute.first().map(|token| &token.kind)
+            else {
+                continue;
+            };
+            let canonical = name
+                .strip_prefix("__")
+                .and_then(|name| name.strip_suffix("__"))
+                .unwrap_or(name);
+            match canonical {
+                "noreturn" => {
+                    tokens.push(Token::new_unknown(TokenKind::Attribute(
+                        AttributeType::Noreturn,
+                    )));
+                }
+                "packed" => {
+                    tokens.push(Token::new_unknown(TokenKind::Attribute(
+                        AttributeType::Packed,
+                    )));
+                }
+                "section" => {
+                    if let Some((inner, end)) = parse_macro_args(&attribute, 1)
+                        && end == attribute.len()
+                        && let [section_tokens] = inner.as_slice()
+                    {
+                        let mut section = String::new();
+                        let valid = !section_tokens.is_empty()
+                            && section_tokens.iter().all(|token| {
+                                if let TokenKind::StringLiteral(value) = &token.kind {
+                                    section.push_str(value);
+                                    true
+                                } else {
+                                    false
+                                }
+                            });
+                        if valid {
+                            tokens.push(Token::new_unknown(TokenKind::Attribute(
+                                AttributeType::Section(section),
+                            )));
+                        }
+                    }
+                }
+                "aligned" => {
+                    tokens.push(Token::new_unknown(TokenKind::Keyword(KeywordType::Alignas)));
+                    tokens.push(Token::new_unknown(TokenKind::Punctuator(
+                        PunctuatorType::OpenParen,
+                    )));
+                    if let Some((inner, end)) = parse_macro_args(&attribute, 1)
+                        && end == attribute.len()
+                        && let [align_tokens] = inner.as_slice()
+                        && !align_tokens.is_empty()
+                    {
+                        tokens.extend(align_tokens.iter().cloned());
+                    } else {
+                        tokens.push(Token::new_unknown(TokenKind::IntLiteral(
+                            IntegerLiteral::decimal(16),
+                        )));
+                    }
+                    tokens.push(Token::new_unknown(TokenKind::Punctuator(
+                        PunctuatorType::CloseParen,
+                    )));
+                }
+                _ => {}
+            }
+        }
+    }
+    tokens
 }
 
 fn stringify_macro_arg(tokens: &[Token]) -> String {

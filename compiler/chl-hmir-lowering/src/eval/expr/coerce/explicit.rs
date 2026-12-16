@@ -36,10 +36,12 @@ fn nominal_reference(env: &HMIREnvironment, source: HMIRTypeID, target: HMIRType
         HMIRTypeKind::ReferenceTo {
             inner: from,
             bitfield: None,
+            unaligned: false,
         },
         HMIRTypeKind::ReferenceTo {
             inner: to,
             bitfield: None,
+            unaligned: false,
         },
     ) = (env.resolve_kind(source), env.resolve_kind(target))
     else {

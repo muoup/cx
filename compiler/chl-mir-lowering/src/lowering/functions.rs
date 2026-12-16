@@ -86,6 +86,7 @@ fn lower_parameters(context: &mut FunctionContext<'_, '_>) {
                             memory: destination,
                             value: LMIRValue::ParameterRef(abi_index),
                             ty: slot.ty,
+                            volatile: false,
                         },
                     );
                     abi_index += 1;
@@ -101,6 +102,7 @@ fn lower_parameters(context: &mut FunctionContext<'_, '_>) {
                         src: LMIRValue::ParameterRef(abi_index),
                         size: context.integer(size as i128, LMIRIntegerType::I64),
                         alignment,
+                        volatile: false,
                     },
                 );
                 abi_index += 1;

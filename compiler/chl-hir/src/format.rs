@@ -546,6 +546,10 @@ impl Display for HIRTypeKind {
                 write!(f, "{qualifier}^{inner}")
             }
             HIRTypeKind::Strong(inner) => write!(f, "@strong {inner}"),
+            HIRTypeKind::Aligned { inner, alignment } => match alignment {
+                crate::ast::types::HIRAlignment::Expr(_) => write!(f, "alignas(...) {inner}"),
+                crate::ast::types::HIRAlignment::Type(ty) => write!(f, "alignas({ty}) {inner}"),
+            },
             HIRTypeKind::ScopedTag(_, inner) => write!(f, "{inner}"),
             HIRTypeKind::ExplicitSizedArray(inner, size) => write!(f, "[{inner}; {size}]"),
             HIRTypeKind::ImplicitSizedArray(inner) => write!(f, "[{inner}]"),

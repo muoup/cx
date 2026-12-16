@@ -113,7 +113,7 @@ fn build(project: &ProjectConfig, args: BuildArgs, selected: &[usize]) -> CHLRes
     check_backend(backend)?;
 
     let base = CompilerConfig {
-        architecture: ArchitectureConfig::native(),
+        architecture: ArchitectureConfig::native().with_codegen(args.flags.codegen_options()),
         backend,
         compilation_mode: CompilationMode::Executable,
         optimization_level: args
@@ -126,11 +126,13 @@ fn build(project: &ProjectConfig, args: BuildArgs, selected: &[usize]) -> CHLRes
 
         output: project.root.clone(),
         internal_directory: setup_internal_directory(&project.root)?,
-        packages: Packages::new(Vec::new()),
+        packages: Packages::new(Vec::new(), None),
 
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
+        core_adapter: args.core_adapter,
+        flags: args.flags,
 
         unsafe_flags: UnsafeFlags {
             no_assert: args.unsafe_flags.no_assert || settings.no_assert.unwrap_or(false),

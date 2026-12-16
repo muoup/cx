@@ -1,6 +1,6 @@
 use super::{
-    DeclaratorKind, TypePosition, parse_abstract_type, parse_declaration_head, parse_declarator,
-    parse_typed_declarator, starts_type,
+    apply_alignments, parse_abstract_type, parse_alignas, parse_declaration_head, parse_declarator,
+    parse_typed_declarator, starts_type, DeclaratorKind, TypePosition,
 };
 use crate::{
     assert_token_matches,
@@ -23,7 +23,8 @@ use chl_hir::ast::{
 use chl_log::{catalogue::parse::*, CHLResult};
 use chl_namespace::module::QualifiedName;
 use chl_tokens::{
-    TokenRange, identifier, keyword, operator, punctuator, token::TokenKind,
+    TokenRange, identifier, keyword, operator, punctuator,
+    token::{AttributeType, TokenKind},
 };
 use chl_util::identifier::CHLIdent;
 
@@ -46,6 +47,7 @@ fn parse_type_attributes(
                 "nodrop" => attributes.semantics = HIRMoveSemantics::Nodrop,
                 "unsafe_move" => attributes.unsafe_move = true,
                 "comptime" => attributes.comptime = true,
+                "packed" => attributes.packed = true,
                 "copy_traits" => {
                     assert_token_matches!(data.tokens, punctuator!(OpenParen), "'('");
                     assert_token_matches!(
@@ -184,6 +186,19 @@ pub(super) fn parse_tag(data: &mut ParserData, scope: TagScope) -> CHLResult<HIR
         keyword!(Enum) => (HIRTagKind::Enum, false),
         _ => unreachable!(),
     };
+    let mut pre_packed = false;
+    let mut tag_alignments = Vec::new();
+    loop {
+        if try_next!(data.tokens, TokenKind::Attribute(AttributeType::Packed)) {
+            pre_packed = true;
+            continue;
+        }
+        if peek_kind!(data.tokens, keyword!(Alignas)) {
+            tag_alignments.push(parse_alignas(data)?);
+            continue;
+        }
+        break;
+    }
     let name = try_parse_qualified_name(&mut data.tokens)?;
     let header = data.token_range(start, data.tokens.index);
     let label = if tagged { "enum union" } else { tag.prefix() };
@@ -192,12 +207,13 @@ pub(super) fn parse_tag(data: &mut ParserData, scope: TagScope) -> CHLResult<HIR
     } else {
         None
     };
-    
-    let attributes = if tag != HIRTagKind::Enum {
+
+    let mut attributes = if tag != HIRTagKind::Enum {
         parse_type_attributes(data, label)?
     } else {
         HIRAggregateAttributes::default()
     };
+    attributes.packed |= pre_packed;
 
     if !try_next!(data.tokens, punctuator!(OpenBrace)) {
         if tagged || underlying.is_some() {
@@ -282,7 +298,7 @@ pub(super) fn parse_tag(data: &mut ParserData, scope: TagScope) -> CHLResult<HIR
         return Ok(ty.with_range(range));
     }
 
-    let kind = if tagged {
+    let mut kind = if tagged {
         let variants = parse_tagged_variants(data, scope)?;
         HIRTypeKind::TaggedUnion {
             name: name.clone(),
@@ -306,9 +322,32 @@ pub(super) fn parse_tag(data: &mut ParserData, scope: TagScope) -> CHLResult<HIR
         }
     };
 
-    let ty = kind
-        .to_type()
-        .with_range(data.token_range(start, data.tokens.index));
+    let mut post_packed = false;
+    loop {
+        if try_next!(data.tokens, TokenKind::Attribute(AttributeType::Packed)) {
+            post_packed = true;
+            continue;
+        }
+        if peek_kind!(data.tokens, keyword!(Alignas)) {
+            tag_alignments.push(parse_alignas(data)?);
+            continue;
+        }
+        break;
+    }
+    if post_packed {
+        match &mut kind {
+            HIRTypeKind::Structured { attributes, .. }
+            | HIRTypeKind::Union { attributes, .. }
+            | HIRTypeKind::TaggedUnion { attributes, .. } => attributes.packed = true,
+            _ => {}
+        }
+    }
+
+    let ty = apply_alignments(
+        kind.to_type()
+            .with_range(data.token_range(start, data.tokens.index)),
+        &tag_alignments,
+    );
     let Some(name) = name else { return Ok(ty) };
     if module {
         let reference = tag_reference(QualifiedName::new_raw(name.clone()), tag);

@@ -162,6 +162,7 @@ impl MIRInstructionKind {
                 | Self::Branch { .. }
                 | Self::CaseBranch { .. }
                 | Self::IndirectJump { .. }
+                | Self::IntrinsicOp(MIRIntrinsic::Internal(crate::MIRInternalIntrinsic::Trap))
                 | Self::Unreachable
         )
     }

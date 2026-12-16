@@ -47,21 +47,37 @@ pub(crate) fn generate_instruction<'a, 'b>(
             struct_type,
             ..
         } => memory::generate_struct_access(function_state, struct_, struct_type, *field_index),
-        LMIRInstructionKind::Store { value, ty, memory } => {
-            memory::generate_store(global_state, function_state, memory, value, ty)
-        }
+        LMIRInstructionKind::Store {
+            value,
+            ty,
+            memory,
+            volatile,
+        } => memory::generate_store(global_state, function_state, memory, value, ty, *volatile),
         LMIRInstructionKind::Memcpy {
             dest,
             src,
             size,
             alignment,
-        } => memory::generate_memcpy(function_state, dest, src, size, *alignment),
-        LMIRInstructionKind::Load { memory, ty } => {
-            memory::generate_load(global_state, function_state, memory, ty)
-        }
-        LMIRInstructionKind::ZeroMemory { memory, ty } => {
-            memory::generate_zero_memory(global_state, function_state, memory, ty)
-        }
+            volatile,
+        } => memory::generate_memcpy(
+            global_state,
+            function_state,
+            dest,
+            src,
+            size,
+            *alignment,
+            *volatile,
+        ),
+        LMIRInstructionKind::Load {
+            memory,
+            ty,
+            volatile,
+        } => memory::generate_load(global_state, function_state, memory, ty, *volatile),
+        LMIRInstructionKind::ZeroMemory {
+            memory,
+            ty,
+            volatile,
+        } => memory::generate_zero_memory(global_state, function_state, memory, ty, *volatile),
         LMIRInstructionKind::DirectCall {
             func,
             args,
@@ -203,6 +219,7 @@ pub(crate) fn generate_instruction<'a, 'b>(
         LMIRInstructionKind::Assert { condition, message } => {
             control_flow::generate_assert(global_state, function_state, condition, message)
         }
+        LMIRInstructionKind::Trap => control_flow::generate_trap(global_state, function_state),
         LMIRInstructionKind::Unreachable => control_flow::generate_unreachable(function_state),
     }
 }

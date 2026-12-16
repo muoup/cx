@@ -32,7 +32,7 @@ impl LMIRCompilerFunction {
 }
 
 pub const ASSERTION: LMIRCompilerFunction = LMIRCompilerFunction {
-    module_path: "std::intrinsic::assertion",
+    module_path: "core::intrinsic::assertion",
     name: "__compiler_assert",
 
     prototype_factory: assertion_prototype,
@@ -46,6 +46,7 @@ fn assertion_prototype(arch: ArchitectureConfig) -> LMIRFunctionPrototype {
     LMIRFunctionPrototype {
         name: CHLIdent::new(ASSERTION.symbol_name()),
         linkage: LinkageType::External,
+        section: None,
         signature: LMIRFunctionSignature {
             return_type: LMIRType::unit(),
             return_abi: LMIRReturnABI::Void,

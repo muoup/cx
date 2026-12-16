@@ -8,6 +8,7 @@ use chl_lmir::compiler_functions::ASSERTION;
 use chl_lmir::{LMIRBlockTarget, LMIRReturnABI, LMIRValue};
 use chl_log::catalogue::backend as catalogue;
 use inkwell::basic_block::BasicBlock;
+use inkwell::intrinsics::Intrinsic;
 use inkwell::types::BasicType;
 use inkwell::values::{AnyValueEnum, PhiValue};
 
@@ -294,6 +295,35 @@ pub(super) fn generate_return<'a, 'b>(
     function_state
         .builder
         .build_return(Some(&basic_value))
+        .map_err(LLVMError::from_error)?;
+    Ok(CodegenValue::Null)
+}
+
+pub(super) fn generate_trap<'a, 'b>(
+    global_state: &GlobalState<'a>,
+    function_state: &FunctionState<'a, 'b>,
+) -> LLVMResult<CodegenValue<'a>> {
+    let intrinsic = Intrinsic::find("llvm.trap").ok_or_else(|| {
+        LLVMError::new(
+            &catalogue::MISSING_ENTITY,
+            ("intrinsic 'llvm.trap'".into(), "LLVM".into()),
+        )
+    })?;
+    let decl = intrinsic
+        .get_declaration(&global_state.module, &[])
+        .ok_or_else(|| {
+            LLVMError::new(
+                &catalogue::MISSING_ENTITY,
+                ("declaration 'llvm.trap'".into(), "LLVM module".into()),
+            )
+        })?;
+    function_state
+        .builder
+        .build_call(decl, &[], "")
+        .map_err(LLVMError::from_error)?;
+    function_state
+        .builder
+        .build_unreachable()
         .map_err(LLVMError::from_error)?;
     Ok(CodegenValue::Null)
 }

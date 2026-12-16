@@ -11,7 +11,9 @@ use chl_lmir::{
 };
 use chl_log::CHLResult;
 use chl_log::catalogue::backend as catalogue;
-use chl_target::ArchitectureConfig;
+use chl_target::{
+    ArchitectureConfig, CodeModel as TargetCodeModel, RelocModel as TargetRelocModel,
+};
 use chl_util::identifier::CHLIdent;
 use inkwell::AddressSpace;
 use inkwell::attributes::AttributeLoc;
@@ -241,14 +243,26 @@ pub fn lmir_aot_codegen(
         OptimizationLevel::Osize => ("default<Os>", inkwell::OptimizationLevel::Default),
         OptimizationLevel::Ofast => ("default<O3>", inkwell::OptimizationLevel::Aggressive),
     };
+    let reloc_mode = match bytecode.architecture.codegen.reloc_model {
+        TargetRelocModel::Default | TargetRelocModel::Pic => RelocMode::PIC,
+        TargetRelocModel::Static => RelocMode::Static,
+        TargetRelocModel::DynamicNoPic => RelocMode::DynamicNoPic,
+    };
+    let code_model = match bytecode.architecture.codegen.code_model {
+        TargetCodeModel::Default => CodeModel::Default,
+        TargetCodeModel::Small => CodeModel::Small,
+        TargetCodeModel::Kernel => CodeModel::Kernel,
+        TargetCodeModel::Medium => CodeModel::Medium,
+        TargetCodeModel::Large => CodeModel::Large,
+    };
     let target_machine = target
         .create_target_machine(
             &triple,
             "generic",
-            "",
+            bytecode.architecture.codegen.target_features.as_str(),
             inkwell_optimization_level,
-            RelocMode::PIC,
-            CodeModel::Default,
+            reloc_mode,
+            code_model,
         )
         .ok_or_else(|| {
             LLVMError::new(
@@ -501,8 +515,24 @@ fn cache_prototype<'a>(
         Some(convert_linkage(prototype.linkage)),
     );
 
-    // Put each function in its own ELF section for --gc-sections DCE
-    func.set_section(Some(&format!(".text.{}", prototype.name)));
+    if let Some(section) = prototype.section.as_deref() {
+        func.set_section(Some(section));
+    } else {
+        func.set_section(Some(&format!(".text.{}", prototype.name)));
+    }
+
+    if global_state.architecture.codegen.no_red_zone {
+        func.add_attribute(
+            AttributeLoc::Function,
+            global_state.context.create_string_attribute("no-red-zone", ""),
+        );
+    }
+    if global_state.architecture.codegen.freestanding {
+        func.add_attribute(
+            AttributeLoc::Function,
+            global_state.context.create_string_attribute("no-builtins", ""),
+        );
+    }
 
     let signature = prototype.signature();
     apply_llvm_parameter_attributes(
@@ -512,11 +542,15 @@ fn cache_prototype<'a>(
         signature,
     )?;
 
-    if matches!(&signature.return_abi, LMIRReturnABI::IndirectSret { .. }) {
+    if let LMIRReturnABI::IndirectSret { alignment } = &signature.return_abi {
         let pointee = bc_llvm_type(global_state.context, &signature.return_type)?;
         func.add_attribute(
             AttributeLoc::Param(0),
             attr_sret(global_state.context, pointee),
+        );
+        func.add_attribute(
+            AttributeLoc::Param(0),
+            attr_alignment(global_state.context, *alignment),
         );
     }
     global_state
