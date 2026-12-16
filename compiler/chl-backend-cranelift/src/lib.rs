@@ -26,6 +26,7 @@ mod instruction;
 mod log;
 mod routines;
 mod value_type;
+mod varargs;
 
 #[derive(Debug, Clone)]
 pub(crate) enum CodegenValue {

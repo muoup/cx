@@ -181,7 +181,10 @@ pub fn immediate(
     let ty = types::storage(context.env_mut(), ty, span);
     Ok(match (immediate, context.env().resolve_kind(ty)) {
         (HMIRImmValue::Unit, _) => MIRImmediate::Unit,
-        (HMIRImmValue::Int(0), HMIRTypeKind::PointerTo { .. }) => MIRImmediate::Nullptr {
+        (
+            HMIRImmValue::Int(0),
+            HMIRTypeKind::PointerTo { .. } | HMIRTypeKind::ReferenceTo { .. },
+        ) => MIRImmediate::Nullptr {
             ty: lower_type(context.env_mut(), ty, span)?,
         },
         (HMIRImmValue::Int(value), &HMIRTypeKind::Int(int)) => MIRImmediate::Integer {

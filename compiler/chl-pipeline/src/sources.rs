@@ -162,12 +162,14 @@ fn wildcard_match(pattern: &str, value: &str) -> bool {
         match pattern.first() {
             None => value.is_empty(),
             Some(b'*') if pattern.get(1) == Some(&b'*') => {
-                let Some(rest) = pattern[2..].strip_prefix(b"/") else {
-                    return pattern.len() == 2;
-                };
-                (0..=value.len()).any(|index| {
-                    (index == 0 || value[index - 1] == b'/') && matches(rest, &value[index..])
-                })
+                if let Some(rest) = pattern[2..].strip_prefix(b"/") {
+                    (0..=value.len()).any(|index| {
+                        (index == 0 || value[index - 1] == b'/') && matches(rest, &value[index..])
+                    })
+                } else {
+                    matches(&pattern[2..], value)
+                        || !value.is_empty() && matches(pattern, &value[1..])
+                }
             }
             Some(b'*') => {
                 matches(&pattern[1..], value)

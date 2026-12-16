@@ -4,6 +4,7 @@ use crate::inst_calling::{
 use crate::log::raw;
 use crate::routines::get_function;
 use crate::value_type::get_cranelift_type;
+use crate::varargs;
 use crate::{CodegenValue, FunctionState};
 use cranelift::codegen::ir;
 use cranelift::codegen::ir::stackslot::StackSize;
@@ -131,23 +132,29 @@ pub(crate) fn codegen_instruction(
             args,
             method_sig,
         } => {
-            let (val, params) = prepare_method_call(context, func_ptr, args)?;
+            let (val, mut params) = prepare_method_call(context, func_ptr, args)?;
             let mut sig = prepare_function_sig(context.object_module, method_sig)?;
 
-            for i in method_sig.expanded_param_count()..params.len() {
-                let arg = params[i];
-                let arg_type = context.builder.func.dfg.value_type(arg);
-
+            for arg in &params[method_sig.expanded_param_count()..] {
+                let arg_type = context.builder.func.dfg.value_type(*arg);
                 sig.params.push(ir::AbiParam::new(arg_type));
             }
 
-            let sig_ref = context.builder.import_signature(sig);
-
-            let inst =
+            let inst = if method_sig.var_args && varargs::needs_sysv_al_stub(context.object_module)
+            {
+                let layout = varargs::SysVArgLayout::of(&sig.params);
+                sig.params.push(ir::AbiParam::new(context.pointer_type));
+                params.push(val.as_value());
+                let stub_id = varargs::indirect_stub(context, layout)?;
+                let fn_ref = varargs::import_with_sig(context, stub_id, sig);
+                context.builder.ins().call(fn_ref, params.as_slice())
+            } else {
+                let sig_ref = context.builder.import_signature(sig);
                 context
                     .builder
                     .ins()
-                    .call_indirect(sig_ref, val.as_value(), params.as_slice());
+                    .call_indirect(sig_ref, val.as_value(), params.as_slice())
+            };
 
             get_method_return(context, method_sig, inst)
         }
