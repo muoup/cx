@@ -158,7 +158,7 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
 
                 let body = fields
                     .iter()
-                    .map(|field| format!("{}", self.name(*field.ty())))
+                    .map(|field| self.name(*field.ty()).to_string())
                     .collect::<Vec<_>>()
                     .join(", ");
 

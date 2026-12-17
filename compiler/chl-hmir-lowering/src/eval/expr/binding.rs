@@ -169,7 +169,7 @@ pub(crate) fn eval_let(
     let is_runtime = context.is_runtime();
     let expected = declared.known().copied();
     let value = eval_expected(context, body, initializer, expected)?;
-    let value = deduce::complete(context, body, value, expected, &span)?;
+    let value = deduce::complete(context, body, value, expected, span)?;
     let span = span.clone();
     let inferred_whole = matches!(body.expr(local.ty()).kind(), HMIRExprKind::Hole(_));
     value.and_then(context, body, move |context, body, value| {

@@ -87,10 +87,9 @@ impl<'a> Form<'a> {
         {
             if let Some(arg) = scope.arguments[index] {
                 self = arg;
-            } else if let Some(value) = scope.values.get(index).and_then(Option::as_ref) {
-                return Some(Substituted::Value(value));
             } else {
-                return None;
+                let value = scope.values.get(index).and_then(Option::as_ref)?;
+                return Some(Substituted::Value(value));
             }
         }
         self.argument = argument;

@@ -77,15 +77,13 @@ pub(crate) fn remove(
 
     let mut view = env.resolver().type_view(ty);
     let mut base = env.semantics(view);
-    if (base.constant && !semantics.constant)
+    if ((base.constant && !semantics.constant)
         || (base.volatile && !semantics.volatile)
-        || (base.alignment.is_some() && semantics.alignment != base.alignment)
-    {
-        if env.strong_identifier(view).is_none() {
+        || (base.alignment.is_some() && semantics.alignment != base.alignment))
+        && env.strong_identifier(view).is_none() {
             view = env.resolver().base_identity(view);
             base = env.semantics(view);
         }
-    }
     if semantics == base {
         return view;
     }

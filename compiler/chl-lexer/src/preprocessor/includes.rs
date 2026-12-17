@@ -168,15 +168,14 @@ pub(crate) fn resolve_path(
     }
 
     #[cfg(not(feature = "ignore-system-headers"))]
-    if !nostdinc {
-        if let Some(path) = system_include_dirs()
+    if !nostdinc
+        && let Some(path) = system_include_dirs()
             .iter()
             .map(|dir| dir.join(inner))
             .find(|path| path.is_file())
         {
             return Some(path);
         }
-    }
 
     if nostdinc && !FREESTANDING_HEADERS.contains(&inner) {
         return None;
