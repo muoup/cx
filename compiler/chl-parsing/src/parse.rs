@@ -196,9 +196,7 @@ pub(crate) fn parse_typedef(data: &mut ParserData) -> CHLResult<()> {
     assert_token_matches!(data.tokens, punctuator!(Semicolon), "';'");
 
     data.add_stmt(HIRStmt::TypeDefinition {
-        symbol_naming: data.naming(LinkageMode::Standard),
         name: Some(name),
-        visibility: data.visibility,
         ty,
         tag: None,
         range,
@@ -213,7 +211,7 @@ fn parse_fn_merge(
     inherited_external: bool,
     overwrite: bool,
 ) -> CHLResult<()> {
-    functions::linkage::resolve(data, &mut prototype, true);
+    let naming = functions::linkage::resolve(data, &mut prototype, true);
     if try_next!(data.tokens, punctuator!(Semicolon)) {
         if inherited_external {
             prototype.linkage = LinkageMode::Extern;
@@ -222,9 +220,9 @@ fn parse_fn_merge(
         data.add_declaration(
             HIRStmt::FunctionDefinition {
                 prototype,
-                visibility: data.visibility,
                 body: None,
             },
+            naming,
             overwrite,
         );
     } else {
@@ -238,9 +236,9 @@ fn parse_fn_merge(
         data.add_declaration(
             HIRStmt::FunctionDefinition {
                 prototype,
-                visibility: data.visibility,
                 body: Some(body),
             },
+            naming,
             overwrite,
         );
     }
@@ -362,7 +360,6 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
                 name.clone(),
                 comptime,
                 specifiers.clone(),
-                symbol_naming,
             )? {
                 prototype.constexpr = constexpr;
                 return parse_fn_merge(data, prototype, inherited_external, overwrite);
@@ -395,7 +392,6 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
         }
         data.add_declaration(
             HIRStmt::GlobalVariableDefinition {
-                visibility: data.visibility,
                 variable: HIRGlobalVariable::Standard {
                     comptime,
                     name,
@@ -408,11 +404,11 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
                         linkage
                     },
                     section,
-                    symbol_name_scheme: symbol_naming,
                     initializer,
                     range,
                 },
             },
+            symbol_naming,
             overwrite,
         );
 

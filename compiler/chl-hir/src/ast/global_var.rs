@@ -3,7 +3,7 @@ use chl_util::identifier::CHLIdent;
 
 use crate::ast::{
     expression::HIRExpression,
-    modifiers::{HIRSymbolNameScheme, LinkageMode},
+    modifiers::LinkageMode,
     types::HIRType,
 };
 
@@ -21,7 +21,6 @@ pub enum HIRGlobalVariable {
 
         linkage: LinkageMode,
         section: Option<String>,
-        symbol_name_scheme: HIRSymbolNameScheme,
         range: TokenRange,
     },
 }
@@ -31,7 +30,6 @@ pub struct HIREnumDefinition {
     pub name: Option<CHLIdent>,
     pub underlying: Option<HIRType>,
     pub variants: Vec<HIREnumVariant>,
-    pub symbol_naming: HIRSymbolNameScheme,
     pub range: TokenRange,
 }
 

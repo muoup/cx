@@ -2,7 +2,7 @@ use chl_hir::ast::types::{HIRAlignment, Qualifier};
 use chl_hir::ast::{
     expression::HIRExpression,
     function::{HIRFunctionKind, HIRFunctionPrototype},
-    modifiers::{HIRSymbolNameScheme, HIRTypeQualifiers, LinkageMode},
+    modifiers::{HIRTypeQualifiers, LinkageMode},
     types::{HIRType, HIRTypeKind, PointerKind},
 };
 use chl_log::{CHLResult, catalogue::parse::*};
@@ -397,7 +397,6 @@ fn parse_function_type(
         contract,
         linkage: LinkageMode::Standard,
         section: None,
-        symbol_naming: HIRSymbolNameScheme::Namespaced,
         range: TokenRange::internal(),
     };
     let ty = HIRTypeKind::Function {

@@ -56,14 +56,14 @@ pub(crate) fn lower_prototype(
     span: &TokenRange,
 ) -> CHLResult<MIRFnPrototype> {
     let source = env.symbols().resolve_definition(def);
-    let symbol_name = declaration::link_name(source).expect("a prototype names a function");
+    let symbol_name = declaration::link_name(def, source).expect("a prototype names a function");
     let linkage = declaration::linkage(source);
     let section = declaration::section(source);
     let value = symbol::value(env, def)?;
 
     if !types::runtime_function(env, env.referent(value.ty())) {
         let source = env.symbols().resolve_definition(def);
-        if let Some(HMIRDefKind::Function(function)) = declaration::canonical(source).kind()
+        if let HMIRDefKind::Function(function) = declaration::canonical(source).kind()
             && function.signature().stage() == HMIRFunctionStage::Runtime
         {
             return Err(hmir_error(

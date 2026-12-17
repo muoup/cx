@@ -50,7 +50,6 @@ body_id!(HMIRHoleID);
 #[derive(Debug, Clone)]
 pub struct HMIRBodyContext {
     id: HMIRBodyID,
-    visible_through: Option<crate::unit::def::HMIRDeclarationPoint>,
     exprs: Vec<HMIRExpr>,
     locals: Vec<HMIRLocal>,
     holes: Vec<HMIRHole>,
@@ -120,19 +119,10 @@ impl HMIRBodyContext {
         
         Self {
             id: HMIRBodyID(id),
-            visible_through: None,
             exprs: Vec::new(),
             locals: Vec::new(),
             holes: Vec::new(),
         }
-    }
-
-    pub fn at(mut self, point: Option<crate::unit::def::HMIRDeclarationPoint>) -> Self {
-        self.visible_through = point;
-        self
-    }
-    pub fn visible_through(&self) -> Option<crate::unit::def::HMIRDeclarationPoint> {
-        self.visible_through
     }
 
     pub fn id(&self) -> HMIRBodyID {

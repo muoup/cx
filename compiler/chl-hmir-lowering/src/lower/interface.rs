@@ -31,7 +31,7 @@ pub(crate) fn collect(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
         let declared = declaration::canonical(def);
         let span = declared.span();
         match declared.kind() {
-            Some(HMIRDefKind::Function(function)) if function.def().is_some() => {
+            HMIRDefKind::Function(function) if function.def().is_some() => {
                 if declaration::linkage(def) == LinkageMode::Static {
                     continue;
                 }
@@ -51,12 +51,12 @@ pub(crate) fn collect(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
                 let function = env.module_mut().declare_function(prototype);
                 env.module_mut().c_interface.functions.push(function);
             }
-            Some(HMIRDefKind::Global(_)) if declaration::linkage(def) == LinkageMode::Standard => {
+            HMIRDefKind::Global(_) if declaration::linkage(def) == LinkageMode::Standard => {
                 let ty = symbol::value_type(env, *id)?;
                 let global = global::declare(env, *id, ty, span)?;
                 env.module_mut().c_interface.globals.push(global);
             }
-            Some(HMIRDefKind::ComptimeGlobal(global)) if global.declares_type() => {
+            HMIRDefKind::ComptimeGlobal(global) if global.declares_type() => {
                 let value = symbol::value(env, *id)?;
                 let ty = value::as_type(&value).expect("a type declaration evaluates to a type");
                 let function = runtime_function(env, ty);
@@ -78,7 +78,7 @@ pub(crate) fn collect(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
                     alias: declared.tag().is_none() || declared.tag() == Some(HIRTagKind::Enum),
                 });
             }
-            Some(HMIRDefKind::ComptimeGlobal(_)) => {
+            HMIRDefKind::ComptimeGlobal(_) => {
                 let constant = symbol::value(env, *id)?;
                 let Some(constant) = value::as_int(&constant) else {
                     return Err(hmir_error(

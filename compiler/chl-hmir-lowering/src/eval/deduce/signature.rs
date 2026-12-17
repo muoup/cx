@@ -61,7 +61,7 @@ pub(crate) fn elaborate(
         };
         let unit = context.unit(def.brand());
         let source = unit.resolve_def(def).expect("a type call has a definition");
-        let Some(HMIRDefKind::Function(factory)) = declaration::canonical(source).kind() else {
+        let HMIRDefKind::Function(factory) = declaration::canonical(source).kind() else {
             continue;
         };
         let implicit_call = callee == id;

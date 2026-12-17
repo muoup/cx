@@ -100,6 +100,7 @@ impl Display for HIRDefinition {
         if self.overwrite {
             write!(f, "@overwrite ")?;
         }
+        write!(f, "{:?} ", self.visibility)?;
         Display::fmt(&self.stmt, f)
     }
 }
@@ -126,26 +127,12 @@ impl Display for HIRFunctionBody {
 impl Display for HIRStmt {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         match self {
-            HIRStmt::TypeDefinition {
-                name,
-                visibility,
-                ty,
-                ..
-            } => {
-                write!(f, "{visibility:?} ")?;
+            HIRStmt::TypeDefinition { name, ty, .. } => match name {
+                Some(name) => write!(f, "type {name} = {ty};"),
+                None => write!(f, "type {ty};"),
+            },
 
-                match name {
-                    Some(name) => write!(f, "type {name} = {ty};"),
-                    None => write!(f, "type {ty};"),
-                }
-            }
-
-            HIRStmt::FunctionDefinition {
-                prototype,
-                visibility,
-                body,
-            } => {
-                write!(f, "{visibility:?} ")?;
+            HIRStmt::FunctionDefinition { prototype, body } => {
                 if prototype.comptime {
                     write!(f, "comptime ")?;
                 }
@@ -157,10 +144,7 @@ impl Display for HIRStmt {
                 }
             }
 
-            HIRStmt::GlobalVariableDefinition {
-                visibility,
-                variable,
-            } => write!(f, "{visibility:?} {variable};"),
+            HIRStmt::GlobalVariableDefinition { variable } => write!(f, "{variable};"),
         }
     }
 }

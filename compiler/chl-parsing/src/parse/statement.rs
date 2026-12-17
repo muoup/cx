@@ -264,15 +264,17 @@ fn parse_declaration(data: &mut ParserData) -> CHLResult<HIRExpression> {
                         linkage,
                         ..specifiers.clone()
                     },
-                    data.symbol_naming,
                 )? {
                     data.note_local_name(name, LocalName::Value);
-                    super::functions::linkage::resolve(data, &mut prototype, false);
-                    data.add_stmt(HIRStmt::FunctionDefinition {
-                        prototype,
-                        visibility: data.visibility,
-                        body: None,
-                    });
+                    let naming = super::functions::linkage::resolve(data, &mut prototype, false);
+                    data.add_declaration(
+                        HIRStmt::FunctionDefinition {
+                            prototype,
+                            body: None,
+                        },
+                        naming,
+                        false,
+                    );
                     data.pop_comma_mode();
                     return Ok(HIRExprKind::Void.into_expr(
                         start_index,

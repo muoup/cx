@@ -40,12 +40,12 @@ pub(super) fn validate(def: &HMIRDef) -> CHLResult<()> {
         declaration.role() == HMIRDeclarationRole::Declaration
             && declaration.naming() == Some(HIRSymbolNameScheme::Unmangled)
             && match declaration.kind() {
-                Some(HMIRDefKind::Function(function)) => {
+                HMIRDefKind::Function(function) => {
                     super::is_redeclarable(function)
                         && function.prototype().linkage() == LinkageMode::Extern
                 }
-                Some(HMIRDefKind::Global(global)) => global.is_explicit_extern(),
-                _ => false,
+                HMIRDefKind::Global(global) => global.is_explicit_extern(),
+                HMIRDefKind::ComptimeGlobal(_) => false,
             }
     }) {
         return Err(fail(

@@ -138,17 +138,22 @@ impl<'a> ParserData<'a> {
     }
 
     pub fn add_stmt(&mut self, stmt: HIRStmt) {
-        self.add_declaration(stmt, false);
+        self.add_declaration(stmt, self.naming(LinkageMode::Standard), false);
     }
 
-    pub(super) fn add_declaration(&mut self, stmt: HIRStmt, overwrite: bool) {
+    pub(super) fn add_declaration(
+        &mut self,
+        stmt: HIRStmt,
+        naming: HIRSymbolNameScheme,
+        overwrite: bool,
+    ) {
         let namespace = self.current_module_namespace();
         self.register_stmt_namespace_aliases(&namespace, &stmt);
         self.ast.definition_stmts.push(HIRDefinition {
-            namespace,
-            stmt,
-            ordered: self.c_mode || self.in_include(),
+            visibility: self.visibility,
+            naming,
             overwrite,
+            stmt,
         })
     }
 

@@ -68,7 +68,7 @@ pub(crate) fn declare(
     let (name, original, section) = match &generation {
         Generation::Template { def, .. } => {
             let source = env.symbols().resolve_definition(*def);
-            let original = declaration::link_name(source).expect("a template names a function");
+            let original = declaration::link_name(*def, source).expect("a template names a function");
             let section = declaration::section(source);
             (
                 format!("{original}.__chl_specialize.{count}"),
@@ -108,7 +108,7 @@ fn generate(
         .expect("symbol owner is available");
     let source = unit.resolve_def(id).expect("symbol exists");
     match declaration::canonical(source).kind() {
-        Some(HMIRDefKind::Function(_)) => {
+        HMIRDefKind::Function(_) => {
             let function = symbol::function(env, id)?;
             let standalone = function.signature().stage() == HMIRFunctionStage::Runtime
                 && !declaration::needs_specialization(&function)
@@ -129,7 +129,7 @@ fn generate(
             }
             lowered
         }
-        Some(HMIRDefKind::Global(_)) => global::lower(env, id),
-        Some(HMIRDefKind::ComptimeGlobal(_)) | None => Ok(()),
+        HMIRDefKind::Global(_) => global::lower(env, id),
+        HMIRDefKind::ComptimeGlobal(_) => Ok(()),
     }
 }

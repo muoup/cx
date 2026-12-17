@@ -5,7 +5,6 @@ use crate::{
 use chl_hir::ast::{
     expression::{HIRBinOp, HIRExprKind, HIRExpression},
     function::{HIRFunctionContract, HIRFunctionKind, HIRFunctionPrototype, HIRParameter},
-    modifiers::HIRSymbolNameScheme,
     types::{HIRType, HIRTypeKind},
 };
 use chl_log::{CHLResult, catalogue::parse::*};
@@ -35,7 +34,6 @@ pub fn try_function_parse(
     name: CHLIdent,
     comptime: bool,
     specifiers: ParsedSpecifiers,
-    symbol_naming: HIRSymbolNameScheme,
 ) -> CHLResult<Option<HIRFunctionPrototype>> {
     let range_start = data.tokens.index;
     let name_start = range_start - 1;
@@ -102,7 +100,6 @@ pub fn try_function_parse(
         contract,
         linkage: specifiers.linkage,
         section,
-        symbol_naming,
 
         params,
         var_args,

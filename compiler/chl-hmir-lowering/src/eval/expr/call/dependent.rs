@@ -806,7 +806,7 @@ fn execute(
         }
     }
     contract::check(context, signature.contract(), args, None, def, span)?;
-    let (value, return_span) = match body(context, function) {
+    let (value, return_span) = match body(context, def, function) {
         Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Return { value, span }))) => {
             (value, span)
         }
@@ -855,6 +855,7 @@ fn execute(
 
 pub(crate) fn body(
     context: &mut LocalLoweringContext,
+    def: HMIRDefID,
     function: &HMIRFunction,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let definition = function.def().expect("an executed function has a body");
@@ -865,7 +866,11 @@ pub(crate) fn body(
         return control::return_value(context, body, Some(value), false, root.span());
     }
     (eval(context, body, definition.root()))?.ready()?;
-    let name = function.prototype().symbol_name();
+    let name = lower::declaration::link_name(
+        def,
+        context.env().symbols().resolve_definition(def),
+    )
+    .expect("an executed function has a link name");
     if !context.is_runtime() {
         let ty = context
             .return_type()

@@ -1,12 +1,11 @@
-use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
+use chl_util::linkage::LinkageMode;
 
 use crate::{body::HMIRBodyContext, expr::HMIRExprID};
 
 #[derive(Debug, Clone)]
 pub struct HMIRGlobal {
     body: HMIRBodyContext,
-    
-    symbol_name: CHLIdent,
+
     linkage: LinkageMode,
     explicit_extern: bool,
     section: Option<String>,
@@ -29,7 +28,6 @@ impl HMIRGlobal {
         ty: HMIRExprID,
         initializer: Option<HMIRExprID>,
         linkage: LinkageMode,
-        symbol_name: CHLIdent,
         explicit_extern: bool,
         section: Option<String>,
     ) -> Self {
@@ -38,7 +36,6 @@ impl HMIRGlobal {
             ty,
             initializer,
             linkage,
-            symbol_name,
             explicit_extern,
             section,
         }
@@ -66,10 +63,6 @@ impl HMIRGlobal {
 
     pub fn is_explicit_extern(&self) -> bool {
         self.explicit_extern
-    }
-
-    pub fn symbol_name(&self) -> &CHLIdent {
-        &self.symbol_name
     }
 }
 

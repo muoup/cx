@@ -1,10 +1,12 @@
 use std::{cmp::Reverse, mem::discriminant, ptr};
 
+use chl_hir::ast::modifiers::HIRSymbolNameScheme;
 use chl_hmir::{
     HMIRDeclaration, HMIRDeclarationRole, HMIRDef, HMIRDefID, HMIRDefKind, HMIRFunction,
     HMIRFunctionStage, HMIRUnit,
 };
 use chl_log::{CHLResult, catalogue::typecheck, error::CHLError};
+use chl_namespace::{mangling::mangle_namespace_symbol, module::QualifiedName};
 use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
 
 use crate::{
@@ -30,10 +32,10 @@ pub(crate) fn resolve(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
     for (id, def) in defs {
         overwrite::validate(def)?;
         declarations(def)?;
-        agreement(def)?;
+        agreement(*id, def)?;
         linkage_agreement(def)?;
         let chosen = canonical(def);
-        if let Some(HMIRDefKind::Function(function)) = chosen.kind()
+        if let HMIRDefKind::Function(function) = chosen.kind()
             && function.transparent_body().is_some()
         {
             deduce::pattern::validate(env, *id, chosen.span())?;
@@ -46,25 +48,23 @@ pub(crate) fn resolve(env: &mut HMIREnvironment, unit: &HMIRUnit) -> CHLResult<(
 
 fn declarations(def: &HMIRDef) -> CHLResult<()> {
     let functions = def.declarations().iter().filter_map(|declaration| match declaration.kind() {
-        Some(HMIRDefKind::Function(function)) => Some((declaration, function)),
+        HMIRDefKind::Function(function) => Some((declaration, function)),
         _ => None,
     });
     if let Some((duplicate, _)) = functions.clone().nth(1)
         && functions.clone().any(|(_, function)| !is_redeclarable(function))
     {
-        let subject = (format!("declaration of '{}'", def.name()), "this unit".into());
+        let subject = (format!("declaration of '{}'", def.display_name()), "this unit".into());
         return Err(hmir_error(duplicate.span(), &typecheck::DUPLICATE_ITEM, subject));
     }
     let first = &def.declarations()[0];
-    let kind = def.declarations().iter().find_map(HMIRDeclaration::kind);
+    let kind = first.kind();
     for declaration in def.declarations() {
         if declaration.tag() != first.tag() {
-            let name = def.name().to_string();
+            let name = def.display_name();
             return Err(hmir_error(declaration.span(), &typecheck::INCOMPATIBLE_TAG, name));
         }
-        if let (Some(kind), Some(other)) = (kind, declaration.kind())
-            && discriminant(kind) != discriminant(other)
-        {
+        if discriminant(kind) != discriminant(declaration.kind()) {
             return Err(incompatible(def, declaration));
         }
     }
@@ -76,30 +76,31 @@ fn declarations(def: &HMIRDef) -> CHLResult<()> {
         && let Some(duplicate) = definitions.next()
         && (first.tag().is_some() || !is_type(first))
     {
-        let subject = (format!("definition of '{}'", def.name()), "this unit".into());
+        let subject = (format!("definition of '{}'", def.display_name()), "this unit".into());
         return Err(hmir_error(duplicate.span(), &typecheck::DUPLICATE_ITEM, subject));
     }
     Ok(())
 }
 
 // What every declaration of a symbol says of it apart from its types
-fn agreement(def: &HMIRDef) -> CHLResult<()> {
+fn agreement(id: HMIRDefID, def: &HMIRDef) -> CHLResult<()> {
     let chosen = canonical(def);
+    let chosen_link = declaration_link_name(id, def, chosen);
     for declaration in def.declarations() {
         let agrees = match (chosen.kind(), declaration.kind()) {
-            (Some(HMIRDefKind::Function(a)), Some(HMIRDefKind::Function(b))) => {
+            (HMIRDefKind::Function(a), HMIRDefKind::Function(b)) => {
                 let (left, right) = (a.signature(), b.signature());
                 left.stage() == right.stage()
                     && a.prototype().is_constexpr() == b.prototype().is_constexpr()
                     && left.is_variadic() == right.is_variadic()
                     && left.params().len() == right.params().len()
                     && left.params().iter().zip(right.params()).all(|(a, b)| a.comptime() == b.comptime())
-                    && a.prototype().symbol_name() == b.prototype().symbol_name()
+                    && chosen_link == declaration_link_name(id, def, declaration)
             }
-            (Some(HMIRDefKind::Global(a)), Some(HMIRDefKind::Global(b))) => {
-                a.symbol_name() == b.symbol_name()
+            (HMIRDefKind::Global(_), HMIRDefKind::Global(_)) => {
+                chosen_link == declaration_link_name(id, def, declaration)
             }
-            (Some(HMIRDefKind::ComptimeGlobal(_)), Some(HMIRDefKind::ComptimeGlobal(_))) => {
+            (HMIRDefKind::ComptimeGlobal(_), HMIRDefKind::ComptimeGlobal(_)) => {
                 is_type(chosen) == is_type(declaration)
             }
             _ => true,
@@ -108,7 +109,7 @@ fn agreement(def: &HMIRDef) -> CHLResult<()> {
             return Err(incompatible(def, declaration));
         }
     }
-    if let Some(HMIRDefKind::Function(function)) = chosen.kind()
+    if let HMIRDefKind::Function(function) = chosen.kind()
         && function.def().is_some()
         && function.signature().is_variadic()
         && function.signature().contract().is_safe()
@@ -126,7 +127,7 @@ fn linkage_agreement(def: &HMIRDef) -> CHLResult<()> {
         return Ok(());
     };
     let internal = mode == LinkageMode::Static;
-    let inherits = matches!(first.kind(), Some(HMIRDefKind::Function(_)));
+    let inherits = matches!(first.kind(), HMIRDefKind::Function(_));
     for (declaration, mode) in linkages {
         if mode == LinkageMode::Static && !internal
             || mode == LinkageMode::Standard && internal && !inherits
@@ -142,21 +143,21 @@ fn evaluate(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) -> CHLResul
     let chosen = canonical(def);
     let redeclared = def.declarations().len() > 1;
     match chosen.kind() {
-        Some(HMIRDefKind::ComptimeGlobal(_)) if chosen.tag().is_some() => {
+        HMIRDefKind::ComptimeGlobal(_) if chosen.tag().is_some() => {
             let value = symbol::value(env, id)?;
             let ty = value::as_type(&value).expect("a tagged declaration names a type");
             demand::force(env, ty)
         }
-        Some(HMIRDefKind::ComptimeGlobal(_)) if redeclared => {
+        HMIRDefKind::ComptimeGlobal(_) if redeclared => {
             let value = symbol::value(env, id)?;
             comptime_agreement(env, id, def, &value)
         }
-        Some(HMIRDefKind::ComptimeGlobal(_)) if chosen.role() == HMIRDeclarationRole::Definition => {
+        HMIRDefKind::ComptimeGlobal(_) if chosen.role() == HMIRDeclarationRole::Definition => {
             symbol::value(env, id).map(drop)
         }
-        Some(HMIRDefKind::Global(_)) if redeclared => symbol::value(env, id).map(drop),
-        Some(HMIRDefKind::Function(_)) if redeclared => signature_agreement(env, id, def),
-        Some(HMIRDefKind::Function(function))
+        HMIRDefKind::Global(_) if redeclared => symbol::value(env, id).map(drop),
+        HMIRDefKind::Function(_) if redeclared => signature_agreement(env, id, def),
+        HMIRDefKind::Function(function)
             if function.returns_type()
                 || function.body().is_staged_type(*function.signature().return_type())
                 || function.signature().params().iter().any(|p| function.body().is_staged_type(*p.ty()))
@@ -176,12 +177,12 @@ fn signature_agreement(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) 
     let mut context = LocalLoweringContext::new(env, None, comptime).sourced(id.brand());
     let mut original = None;
     for declaration in def.declarations() {
-        let Some(HMIRDefKind::Function(function)) = declaration.kind() else {
+        let HMIRDefKind::Function(function) = declaration.kind() else {
             continue;
         };
         if deduce::signature::elaborate(context.env_mut(), id, function)?.is_some() {
             let subject = (
-                format!("declaration of '{}'", def.name()),
+                format!("declaration of '{}'", def.display_name()),
                 "this unit".into(),
             );
             return Err(hmir_error(
@@ -223,7 +224,7 @@ fn comptime_agreement(
         if ptr::eq(declaration, chosen) {
             continue;
         }
-        let Some(HMIRDefKind::ComptimeGlobal(global)) = declaration.kind() else {
+        let HMIRDefKind::ComptimeGlobal(global) = declaration.kind() else {
             continue;
         };
         let declared = flow::boundary(eval_type(&mut context, global.body(), global.initializer()))?;
@@ -240,16 +241,16 @@ fn request(env: &mut HMIREnvironment, id: HMIRDefID, def: &HMIRDef) -> CHLResult
     let linkage = linkage(def);
     let root = linkage != LinkageMode::Static
         && match canonical(def).kind() {
-            Some(HMIRDefKind::Function(function)) => {
+            HMIRDefKind::Function(function) => {
                 function.signature().stage() == HMIRFunctionStage::Runtime
                     && function.def().is_some()
                     && !needs_specialization(function)
                     && !needs_specialization(&*symbol::function(env, id)?)
             }
-            Some(HMIRDefKind::Global(global)) => {
+            HMIRDefKind::Global(global) => {
                 global.initializer().is_some() || linkage != LinkageMode::Extern
             }
-            _ => false,
+            HMIRDefKind::ComptimeGlobal(_) => false,
         };
     if root {
         env.generation_mut().request(Generation::Definition(id), None);
@@ -267,7 +268,7 @@ pub(crate) fn referenced(env: &mut HMIREnvironment, id: HMIRDefID) {
 }
 
 fn is_type(declaration: &HMIRDeclaration) -> bool {
-    matches!(declaration.kind(), Some(HMIRDefKind::ComptimeGlobal(global)) if global.declares_type())
+    matches!(declaration.kind(), HMIRDefKind::ComptimeGlobal(global) if global.declares_type())
 }
 
 // Only a C-style function may be declared more than once. Any other function has one declaration, as a call to
@@ -285,7 +286,6 @@ pub(crate) fn canonical(def: &HMIRDef) -> &HMIRDeclaration {
     def.declarations()
         .iter()
         .enumerate()
-        .filter(|(_, declaration)| declaration.kind().is_some())
         .max_by_key(|(index, declaration)| {
             (
                 declaration.overwrites(),
@@ -294,17 +294,17 @@ pub(crate) fn canonical(def: &HMIRDef) -> &HMIRDeclaration {
             )
         })
         .map(|(_, declaration)| declaration)
-        .expect("a symbol has declaration content")
+        .expect("a symbol has at least one declaration")
 }
 
 pub(crate) fn is_function(def: &HMIRDef) -> bool {
-    matches!(canonical(def).kind(), Some(HMIRDefKind::Function(_)))
+    matches!(canonical(def).kind(), HMIRDefKind::Function(_))
 }
 
 pub(crate) fn function(def: &HMIRDef) -> &HMIRFunction {
     match canonical(def).kind() {
-        Some(HMIRDefKind::Function(function)) => function,
-        _ => unreachable!("'{}' does not name a function", def.name()),
+        HMIRDefKind::Function(function) => function,
+        _ => unreachable!("'{}' does not name a function", def.display_name()),
     }
 }
 
@@ -321,10 +321,10 @@ pub(crate) fn needs_specialization(function: &HMIRFunction) -> bool {
 fn linkages(def: &HMIRDef) -> impl Iterator<Item = (&HMIRDeclaration, LinkageMode)> {
     def.declarations()
         .iter()
-        .filter_map(|declaration| match declaration.kind()? {
+        .filter_map(|declaration| match declaration.kind() {
             HMIRDefKind::Function(function) => Some((declaration, function.prototype().linkage())),
             HMIRDefKind::Global(global) => Some((declaration, global.linkage())),
-            _ => None,
+            HMIRDefKind::ComptimeGlobal(_) => None,
         })
 }
 
@@ -343,11 +343,42 @@ pub(crate) fn linkage(def: &HMIRDef) -> LinkageMode {
         .unwrap_or(first)
 }
 
-pub(crate) fn link_name(def: &HMIRDef) -> Option<CHLIdent> {
-    match canonical(def).kind() {
-        Some(HMIRDefKind::Function(function)) => Some(function.prototype().symbol_name().clone()),
-        Some(HMIRDefKind::Global(global)) => Some(global.symbol_name().clone()),
-        _ => None,
+fn mangle(
+    id: Option<HMIRDefID>,
+    name: &QualifiedName,
+    naming: Option<HIRSymbolNameScheme>,
+    allow_main: bool,
+) -> CHLIdent {
+    match naming {
+        None => {
+            let id = id.expect("a local static has a def id");
+            CHLIdent::from(format!("{}.{}", name.name, id.index()).as_str())
+        }
+        Some(HIRSymbolNameScheme::Unmangled) => name.name.clone(),
+        Some(HIRSymbolNameScheme::Namespaced)
+            if name.namespace.is_root() || (allow_main && name.name.as_str() == "main") =>
+        {
+            name.name.clone()
+        }
+        Some(HIRSymbolNameScheme::Namespaced) => CHLIdent::new(mangle_namespace_symbol(name)),
+    }
+}
+
+fn declaration_link_name(
+    id: HMIRDefID,
+    def: &HMIRDef,
+    declaration: &HMIRDeclaration,
+) -> CHLIdent {
+    mangle(Some(id), def.name(), declaration.naming(), true)
+}
+
+pub(crate) fn link_name(id: HMIRDefID, def: &HMIRDef) -> Option<CHLIdent> {
+    let declaration = canonical(def);
+    match declaration.kind() {
+        HMIRDefKind::Function(_) | HMIRDefKind::Global(_) => {
+            Some(declaration_link_name(id, def, declaration))
+        }
+        HMIRDefKind::ComptimeGlobal(_) => None,
     }
 }
 
@@ -355,34 +386,21 @@ pub(crate) fn section(def: &HMIRDef) -> Option<String> {
     def.declarations()
         .iter()
         .rev()
-        .find_map(|declaration| match declaration.kind()? {
+        .find_map(|declaration| match declaration.kind() {
             HMIRDefKind::Function(function) => function.prototype().section().map(str::to_owned),
             HMIRDefKind::Global(global) => global.section().map(str::to_owned),
-            _ => None,
+            HMIRDefKind::ComptimeGlobal(_) => None,
         })
 }
 
 pub(crate) fn type_name(def: &HMIRDef) -> CHLIdent {
-    use chl_hir::ast::modifiers::HIRSymbolNameScheme;
-    use chl_namespace::mangling::mangle_namespace_symbol;
-
-    let declaration = canonical(def);
-    let mut name = def.name().clone();
-    if let Some(tag) = declaration.tag() {
-        let prefix = format!("{} ", tag.prefix());
-        name.name = CHLIdent::new(name.name.as_str().strip_prefix(&prefix).expect("a tag has a prefixed name"));
-    }
-    if declaration.naming() == Some(HIRSymbolNameScheme::Unmangled) || name.namespace.is_root() {
-        name.name
-    } else {
-        CHLIdent::new(mangle_namespace_symbol(&name))
-    }
+    mangle(None, def.name(), canonical(def).naming(), false)
 }
 
 pub(crate) fn incompatible(def: &HMIRDef, declaration: &HMIRDeclaration) -> CHLError {
     hmir_error(
         declaration.span(),
         &typecheck::INCOMPATIBLE_DECLARATION,
-        def.name().to_string(),
+        def.display_name(),
     )
 }

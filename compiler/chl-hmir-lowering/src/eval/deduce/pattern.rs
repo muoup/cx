@@ -175,7 +175,7 @@ fn validate_factory(
     let source = unit
         .resolve_def(def)
         .expect("alias owner contains its definition");
-    let Some(HMIRDefKind::Function(_)) = declaration::canonical(source).kind() else {
+    let HMIRDefKind::Function(_) = declaration::canonical(source).kind() else {
         return Err(invalid(span, "a call without a named type factory"));
     };
     let function = symbol::function(context.env_mut(), def)?;

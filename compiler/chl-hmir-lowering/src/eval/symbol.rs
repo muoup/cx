@@ -149,7 +149,7 @@ fn evaluating<T>(
 }
 
 pub(crate) fn name(env: &HMIREnvironment, def: HMIRDefID) -> String {
-    env.symbols().resolve_definition(def).name().to_string()
+    env.symbols().resolve_definition(def).display_name()
 }
 
 fn cycle(env: &HMIREnvironment, def: HMIRDefID) -> CHLError {
@@ -170,7 +170,7 @@ fn evaluate(context: &mut LocalLoweringContext, id: HMIRDefID) -> CHLResult<HMIR
     let def = unit.resolve_def(id).unwrap();
     let declaration = declaration::canonical(def);
     let span = declaration.span();
-    match declaration.kind().expect("a canonical declaration has content") {
+    match declaration.kind() {
         HMIRDefKind::ComptimeGlobal(global)
             if let Some(tag) = declaration.tag()
                 && let Some(declared) = types::aggregate(global.body(), global.initializer()) =>
@@ -190,7 +190,7 @@ fn evaluate(context: &mut LocalLoweringContext, id: HMIRDefID) -> CHLResult<HMIR
 fn body(context: &mut LocalLoweringContext, id: HMIRDefID, ty: HMIRTypeID) -> CHLResult<()> {
     let unit = context.unit(id.brand());
     let def = unit.resolve_def(id).unwrap();
-    let Some(HMIRDefKind::ComptimeGlobal(global)) = declaration::canonical(def).kind() else {
+    let HMIRDefKind::ComptimeGlobal(global) = declaration::canonical(def).kind() else {
         unreachable!("an aggregate is declared by a type")
     };
     let declared = types::aggregate(global.body(), global.initializer())
@@ -242,7 +242,7 @@ fn global_value(
     declaration: &HMIRDeclaration,
 ) -> CHLResult<HMIRValue> {
     let span = declaration.span();
-    let HMIRDefKind::Global(canonical) = declaration.kind().unwrap() else {
+    let HMIRDefKind::Global(canonical) = declaration.kind() else {
         unreachable!("a global is declared as one")
     };
     let replacement = if declaration.overwrites() {
@@ -256,7 +256,7 @@ fn global_value(
         if replacement.is_some() && std::ptr::eq(other, declaration) {
             continue;
         }
-        let Some(HMIRDefKind::Global(global)) = other.kind() else {
+        let HMIRDefKind::Global(global) = other.kind() else {
             continue;
         };
         let ty = global_type(context, id, global, other.span())?;
@@ -467,7 +467,7 @@ pub(crate) fn initialize(context: &mut LocalLoweringContext, id: HMIRDefID) -> C
     let unit = context.unit(id.brand());
     let def = unit.resolve_def(id).unwrap();
     let declaration = declaration::canonical(def);
-    let Some(HMIRDefKind::Global(global)) = declaration.kind() else {
+    let HMIRDefKind::Global(global) = declaration.kind() else {
         unreachable!("only storage globals have initial values");
     };
     let span = declaration.span();

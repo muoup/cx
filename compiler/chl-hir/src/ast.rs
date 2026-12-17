@@ -1,5 +1,5 @@
 
-use chl_namespace::module::{ModulePath, NamespacePath};
+use chl_namespace::module::ModulePath;
 pub use chl_preparse_data::Import as HIRImport;
 use chl_preparse_data::NamespaceAliases;
 use chl_tokens::TokenRange;
@@ -8,7 +8,7 @@ use chl_util::{identifier::CHLIdent};
 use crate::ast::{
     function::{HIRFunctionBody, HIRFunctionPrototype},
     global_var::HIRGlobalVariable,
-    modifiers::VisibilityMode,
+    modifiers::{HIRSymbolNameScheme, VisibilityMode},
     types::{HIRTagKind, HIRType},
 };
 
@@ -29,9 +29,9 @@ pub struct HIR {
 
 #[derive(Debug)]
 pub struct HIRDefinition {
-    pub ordered: bool,
+    pub visibility: VisibilityMode,
+    pub naming: HIRSymbolNameScheme,
     pub overwrite: bool,
-    pub namespace: NamespacePath,
     pub stmt: HIRStmt,
 }
 
@@ -39,8 +39,6 @@ pub struct HIRDefinition {
 pub enum HIRStmt {
     TypeDefinition {
         name: Option<CHLIdent>,
-        visibility: VisibilityMode,
-        symbol_naming: modifiers::HIRSymbolNameScheme,
         ty: HIRType,
         tag: Option<HIRTagKind>,
         range: TokenRange,
@@ -48,12 +46,10 @@ pub enum HIRStmt {
 
     FunctionDefinition {
         prototype: HIRFunctionPrototype,
-        visibility: VisibilityMode,
         body: Option<HIRFunctionBody>,
     },
 
     GlobalVariableDefinition {
-        visibility: VisibilityMode,
         variable: HIRGlobalVariable,
     },
 }

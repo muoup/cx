@@ -6,7 +6,7 @@ use chl_hir::ast::{
 };
 use chl_hmir::{
     HMIRBinaryOp, HMIRBodyContext, HMIRBuiltinOp, HMIRCoerceMode, HMIRComptimeGlobal, HMIRContract,
-    HMIRDef, HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunction, HMIRFunctionStage, HMIRGlobal,
+    HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunction, HMIRFunctionStage, HMIRGlobal,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
@@ -22,49 +22,42 @@ use chl_tokens::TokenRange;
 
 use crate::{
     body::BodyLowering,
+    builder::HMIRUnitBuilder,
     expr::{lower_expr, lower_initial_value, lower_scope_statements},
     log::log_hir_error,
     plan::{DefSource, PlannedSymbol},
     ty::{lower_return_type, lower_type},
-    unit::{UnitContext, def_name},
 };
 
 pub(crate) fn lower_symbol(
-    unit: &UnitContext,
+    unit: &mut HMIRUnitBuilder,
     id: HMIRDefID,
     symbol: &PlannedSymbol,
-) -> CHLResult<HMIRDef> {
-    let tag = symbol
-        .declarations()
-        .first()
-        .and_then(|declaration| declaration.tag());
-    let name = def_name(symbol.name().clone(), tag);
+) -> CHLResult<()> {
+    let name = symbol.name();
     let mut declarations = Vec::new();
     for declaration in symbol.declarations() {
-        let namespace = declaration.namespace().clone();
-        let point = declaration.ordered().then_some(declaration.point());
-        let mut context = BodyLowering::new(unit, namespace, false)
-            .owned_by(id)
-            .at(point);
+        let mut context = BodyLowering::new(unit, declaration.point(), false).owned_by(id);
         let kind = match declaration.source() {
-            Some(source) => Some(lower_def(context, &name, source)?),
+            Some(source) => lower_def(context, name, source)?,
             None => {
                 let tag = declaration.tag().expect("a declaration without a source is a forward tag");
                 let ty = context.type_of_types(declaration.span());
                 let initializer = context.expr_type(
                     HMIRExprTypeKind::Undefined(HMIRUndefined::Forward(Some(tag))),
                     HMIRTypeSemantics::default(),
-                    Some(&symbol.name().name),
+                    Some(&name.name),
                     declaration.span(),
                 );
                 let global = HMIRComptimeGlobal::new(context.finish(), ty, initializer);
-                Some(HMIRDefKind::ComptimeGlobal(Box::new(global)))
+                HMIRDefKind::ComptimeGlobal(Box::new(global))
             }
         };
         declarations.push(declaration.lowered(kind));
     }
 
-    Ok(HMIRDef::new(name, declarations))
+    unit.extend_def(id, declarations);
+    Ok(())
 }
 
 fn lower_def<'a>(
@@ -87,17 +80,15 @@ fn lower_def<'a>(
             let global = HMIRComptimeGlobal::new(context.finish(), ty, initializer);
             Ok(HMIRDefKind::ComptimeGlobal(Box::new(global)))
         }
-        DefSource::Function { prototype, body } => lower_function(context, name, prototype, *body),
+        DefSource::Function { prototype, body } => lower_function(context, prototype, *body),
         DefSource::Global {
             comptime,
             ty,
             initializer,
             linkage,
             explicit_extern,
-            naming,
             section,
         } => {
-            let link_name = context.unit().link_name(name, *naming);
             let ty = lower_type(&mut context, ty)?;
             let initializer = initializer
                 .map(|initializer| lower_initial_value(&mut context, ty, initializer))
@@ -119,7 +110,6 @@ fn lower_def<'a>(
                 ty,
                 initializer,
                 *linkage,
-                link_name,
                 *explicit_extern,
                 section.map(str::to_owned),
             );
@@ -136,7 +126,6 @@ fn lower_def<'a>(
 
 fn lower_function<'a>(
     mut context: BodyLowering<'a>,
-    name: &QualifiedName,
     prototype: &'a HIRFunctionPrototype,
     body: Option<&'a HIRFunctionBody>,
 ) -> CHLResult<HMIRDefKind> {
@@ -188,9 +177,7 @@ fn lower_function<'a>(
         prototype.var_args,
         contract,
     );
-    let symbol_name = context.unit().link_name(name, prototype.symbol_naming);
     let prototype = HMIRFnPrototype::new(
-        symbol_name,
         prototype.linkage,
         prototype.constexpr,
         prototype.section.clone(),

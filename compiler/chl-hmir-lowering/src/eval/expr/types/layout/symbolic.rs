@@ -170,7 +170,7 @@ fn resolve_offset_source(
             let source_def = unit
                 .resolve_def(*def)
                 .expect("completing global exists in its unit");
-            let Some(HMIRDefKind::ComptimeGlobal(global)) = declaration::canonical(source_def).kind()
+            let HMIRDefKind::ComptimeGlobal(global) = declaration::canonical(source_def).kind()
             else {
                 return Ok(None);
             };
@@ -486,7 +486,7 @@ fn resolve_source(
             let source_def = unit
                 .resolve_def(*def)
                 .expect("completing global exists in its unit");
-            let Some(HMIRDefKind::ComptimeGlobal(global)) = declaration::canonical(source_def).kind()
+            let HMIRDefKind::ComptimeGlobal(global) = declaration::canonical(source_def).kind()
             else {
                 return Ok(None);
             };

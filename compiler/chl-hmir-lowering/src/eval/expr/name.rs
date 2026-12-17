@@ -153,7 +153,7 @@ pub(crate) fn resolve(
                             .expect("candidate owner is available");
                         format!(
                             "{} (module '{}')",
-                            unit.resolve_def(*id).unwrap().name(),
+                            unit.resolve_def(*id).unwrap().display_name(),
                             unit.namespace()
                         )
                     })
@@ -171,8 +171,10 @@ fn equivalent(context: &mut LocalLoweringContext, a: HMIRDefID, b: HMIRDefID) ->
     let env = context.env_mut();
     let (a_value, b_value) = (symbol::value(env, a)?, symbol::value(env, b)?);
     let (a_def, b_def) = (env.symbols().resolve_definition(a), env.symbols().resolve_definition(b));
-    let (Some(a_name), Some(b_name)) = (declaration::link_name(a_def), declaration::link_name(b_def))
-    else {
+    let (Some(a_name), Some(b_name)) = (
+        declaration::link_name(a, a_def),
+        declaration::link_name(b, b_def),
+    ) else {
         return Ok(false);
     };
     if a_name != b_name

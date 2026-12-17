@@ -108,7 +108,7 @@ fn argument_view(
         .resolve_definition(def)
         .declarations()
         .iter()
-        .find_map(|decl| match decl.kind()? {
+        .find_map(|decl| match decl.kind() {
             HMIRDefKind::Function(function) if function.def().is_some() => Some(function),
             _ => None,
         })?;

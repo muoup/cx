@@ -14,7 +14,6 @@ use chl_pipeline_data::hmir::HMIRUnitRegistry;
 use chl_pipeline_data::GlobalCompilationContext;
 use chl_tokens::token::{Token, TokenKind};
 use chl_tokens::TokenRange;
-use chl_util::identifier::CHLIdent;
 use rustc_hash::FxHashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -103,7 +102,7 @@ impl Indexer<'_> {
 
         for (id, def) in unit.defs() {
             let class = def_class(def);
-            let name = source_name(&def.name().name);
+            let name = def.name().name.as_str();
             let targets = self.declaration_sites(*id, def);
 
             for declaration in def.declarations() {
@@ -205,7 +204,7 @@ impl Indexer<'_> {
                     let Some(def) = owner.resolve_def(*def_id) else {
                         continue;
                     };
-                    let name = source_name(&def.name().name).to_string();
+                    let name = def.name().name.to_string();
                     let class = def_class(def);
                     (name, class, self.declaration_sites(*def_id, def), value_type(class, ty))
                 }
@@ -286,7 +285,7 @@ impl Indexer<'_> {
         if let Some(sites) = self.sites.get(&id) {
             return sites.clone();
         }
-        let name = source_name(&def.name().name);
+        let name = def.name().name.as_str();
         let tokens = (def_class(def) == SymbolClass::Type).then(|| self.tokens(id)).flatten();
         let sites = def
             .declarations()
@@ -407,7 +406,7 @@ fn declaration_bodies(
     declaration: &HMIRDeclaration,
 ) -> Vec<(&HMIRBodyContext, &[HMIRLocalID])> {
     match declaration.kind() {
-        Some(HMIRDefKind::Function(function)) => {
+        HMIRDefKind::Function(function) => {
             let contract = function.signature().contract();
             vec![
                 (function.body(), function.params()),
@@ -415,9 +414,8 @@ fn declaration_bodies(
                 (function.prototype().defaults(), &[]),
             ]
         }
-        Some(HMIRDefKind::Global(global)) => vec![(global.body(), &[])],
-        Some(HMIRDefKind::ComptimeGlobal(global)) => vec![(global.body(), &[])],
-        None => vec![],
+        HMIRDefKind::Global(global) => vec![(global.body(), &[])],
+        HMIRDefKind::ComptimeGlobal(global) => vec![(global.body(), &[])],
     }
 }
 
@@ -428,7 +426,7 @@ fn def_class(def: &HMIRDef) -> SymbolClass {
     let function = def
         .declarations()
         .iter()
-        .any(|declaration| matches!(declaration.kind(), Some(HMIRDefKind::Function(_))));
+        .any(|declaration| matches!(declaration.kind(), HMIRDefKind::Function(_)));
     match function {
         true => SymbolClass::Function,
         false => SymbolClass::Global,
@@ -441,8 +439,4 @@ fn empty_declaration() -> Declaration {
         name_end: 0,
         doc: None,
     }
-}
-
-fn source_name(name: &CHLIdent) -> &str {
-    name.as_str().rsplit(' ').next().unwrap_or_default()
 }

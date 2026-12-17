@@ -16,18 +16,21 @@ use chl_hmir::{
         aggregate::{HMIRDeclaredMove, HMIRTypeSemantics},
         intrinsic::HMIRIntType,
     },
-    unit::function::{HMIRFnDefinition, HMIRFnParam},
+    unit::{
+        def::HMIRDeclarationPoint,
+        function::{HMIRFnDefinition, HMIRFnParam},
+    },
 };
 use chl_log::{CHLResult, catalogue::typecheck};
-use chl_namespace::module::{NamespacePath, QualifiedName};
+use chl_namespace::module::QualifiedName;
 use chl_tokens::TokenRange;
 use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
 
 use crate::{
+    builder::HMIRUnitBuilder,
     expr::{lower_expr, lower_initial_value},
     log::log_hir_error,
     ty::lower_type,
-    unit::UnitContext,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -60,8 +63,8 @@ struct Scope<'a> {
 }
 
 pub(crate) struct BodyLowering<'a> {
-    unit: &'a UnitContext,
-    namespace: NamespacePath,
+    unit: &'a mut HMIRUnitBuilder,
+    point: HMIRDeclarationPoint,
     body: HMIRBodyContext,
     scopes: Vec<Scope<'a>>,
     comptime: bool,
@@ -81,10 +84,14 @@ impl<'a> Scope<'a> {
 }
 
 impl<'a> BodyLowering<'a> {
-    pub(crate) fn new(unit: &'a UnitContext, namespace: NamespacePath, comptime: bool) -> Self {
+    pub(crate) fn new(
+        unit: &'a mut HMIRUnitBuilder,
+        point: HMIRDeclarationPoint,
+        comptime: bool,
+    ) -> Self {
         Self {
             unit,
-            namespace,
+            point,
             body: HMIRBodyContext::new(),
             scopes: vec![Scope::new(ScopeKind::Plain)],
             comptime,
@@ -92,11 +99,6 @@ impl<'a> BodyLowering<'a> {
             address_labels: Vec::new(),
             parameter_holes: None,
         }
-    }
-
-    pub(crate) fn at(mut self, point: Option<chl_hmir::unit::def::HMIRDeclarationPoint>) -> Self {
-        self.body = self.body.at(point);
-        self
     }
 
     pub(crate) fn owned_by(mut self, owner: HMIRDefID) -> Self {
@@ -113,10 +115,6 @@ impl<'a> BodyLowering<'a> {
         self.control(HMIRControlOp::LabelAddress { function, name }, span)
     }
 
-    pub(crate) fn unit(&self) -> &'a UnitContext {
-        self.unit
-    }
-
     fn bind_static(&mut self, name: &CHLIdent, def: HMIRDefID) {
         self.scopes
             .last_mut()
@@ -131,8 +129,7 @@ impl<'a> BodyLowering<'a> {
 
     // A lowering for a body of its own, which sees none of the locals of this one
     pub(crate) fn detached(&mut self, comptime: bool) -> BodyLowering<'_> {
-        BodyLowering::new(self.unit, self.namespace.clone(), comptime)
-            .at(self.body.visible_through())
+        BodyLowering::new(self.unit, self.point, comptime)
     }
 
     // The signature parameters that the locals of a definition were declared from
@@ -454,9 +451,7 @@ pub(crate) fn lower_static(
     section: Option<String>,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    let id = context.unit.next_static();
-    let mut global = BodyLowering::new(context.unit, context.namespace.clone(), false)
-        .at(context.body.visible_through());
+    let mut global = BodyLowering::new(context.unit, context.point, false);
     global.owner = context.owner;
 
     let global_ty = lower_type(&mut global, ty)?;
@@ -465,27 +460,21 @@ pub(crate) fn lower_static(
         None => None,
     };
     let labels = mem::take(&mut global.address_labels);
-    let link_name = match linkage {
-        LinkageMode::Extern => name.clone(),
-        _ => CHLIdent::from(format!("{name}.{}", id.index()).as_str()),
-    };
     let global = HMIRGlobal::new(
         global.finish(),
         global_ty,
         initializer,
         linkage,
-        link_name,
         false,
         section,
     );
 
-    let qualified = QualifiedName::new(context.namespace.clone(), name.clone());
+    let qualified = QualifiedName::new(context.unit.namespace().clone(), name.clone());
     let kind = HMIRDefKind::Global(Box::new(global));
     let id = if linkage == LinkageMode::Extern {
-        context.unit.push_extern(qualified, span, kind, context.body.visible_through())
+        context.unit.push_extern(qualified, context.point, span, kind)
     } else {
-        context.unit.push_static(qualified, span, kind, context.body.visible_through());
-        id
+        context.unit.push_static(qualified, context.point, span, kind)
     };
     for label in labels {
         if !context.address_labels.contains(&label) {

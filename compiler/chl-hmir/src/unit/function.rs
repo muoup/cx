@@ -22,7 +22,6 @@ pub struct HMIRFnDefinition {
 
 #[derive(Debug, Clone)]
 pub struct HMIRFnPrototype {
-    symbol_name: CHLIdent,
     linkage: LinkageMode,
     constexpr: bool,
     section: Option<String>,
@@ -192,7 +191,6 @@ impl HMIRFunction {
 
 impl HMIRFnPrototype {
     pub fn new(
-        symbol_name: CHLIdent,
         linkage: LinkageMode,
         constexpr: bool,
         section: Option<String>,
@@ -201,7 +199,6 @@ impl HMIRFnPrototype {
         defaults: HMIRBodyContext,
     ) -> Self {
         Self {
-            symbol_name,
             linkage,
             constexpr,
             section,
@@ -217,10 +214,6 @@ impl HMIRFnPrototype {
 
     pub fn defaults(&self) -> &HMIRBodyContext {
         &self.defaults
-    }
-
-    pub fn symbol_name(&self) -> &CHLIdent {
-        &self.symbol_name
     }
 
     pub fn linkage(&self) -> LinkageMode {

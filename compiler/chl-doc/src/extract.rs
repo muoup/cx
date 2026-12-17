@@ -147,7 +147,7 @@ fn kind(def: &HMIRDef) -> ItemKind {
     let function = def
         .declarations()
         .iter()
-        .any(|declaration| matches!(declaration.kind(), Some(HMIRDefKind::Function(_))));
+        .any(|declaration| matches!(declaration.kind(), HMIRDefKind::Function(_)));
     match function {
         true => ItemKind::Function,
         false => ItemKind::Global,
@@ -172,14 +172,9 @@ fn item_name(def: &HMIRDef, module: &NamespacePath) -> String {
         .segments()
         .iter()
         .map(|segment| segment.as_str())
-        .chain(iter::once(source_name(name.name.as_str())))
+        .chain(iter::once(name.name.as_str()))
         .collect::<Vec<_>>()
         .join("::")
-}
-
-// Tagged names carry their tag ('struct point')
-fn source_name(name: &str) -> &str {
-    name.rsplit(' ').next().unwrap_or_default()
 }
 
 fn unknown_parameters<'a>(
@@ -187,7 +182,7 @@ fn unknown_parameters<'a>(
     doc: &'a DocComment,
 ) -> impl Iterator<Item = &'a str> {
     let names = match declaration.kind() {
-        Some(HMIRDefKind::Function(function)) => function
+        HMIRDefKind::Function(function) => function
             .prototype()
             .params()
             .iter()

@@ -36,7 +36,7 @@ pub struct HMIRDeclaration {
     tag: Option<HIRTagKind>,
     visibility: VisibilityMode,
     naming: Option<HIRSymbolNameScheme>,
-    kind: Option<HMIRDefKind>,
+    kind: HMIRDefKind,
     overwrite: bool,
 }
 
@@ -56,6 +56,20 @@ impl HMIRDef {
         &self.name
     }
 
+    pub fn tag(&self) -> Option<HIRTagKind> {
+        self.declarations.first().and_then(HMIRDeclaration::tag)
+    }
+
+    pub fn display_name(&self) -> String {
+        match self.tag() {
+            Some(tag) if self.name.namespace.is_root() => {
+                format!("{} {}", tag.prefix(), self.name.name)
+            }
+            Some(tag) => format!("{}::{} {}", self.name.namespace, tag.prefix(), self.name.name),
+            None => self.name.to_string(),
+        }
+    }
+
     pub fn declarations(&self) -> &[HMIRDeclaration] {
         &self.declarations
     }
@@ -65,9 +79,9 @@ impl HMIRDef {
         self.declarations.iter().any(|declaration| {
             declaration.tag.is_some()
                 || match &declaration.kind {
-                    Some(HMIRDefKind::ComptimeGlobal(global)) => global.declares_type(),
-                    Some(HMIRDefKind::Function(function)) => function.returns_type(),
-                    _ => false,
+                    HMIRDefKind::ComptimeGlobal(global) => global.declares_type(),
+                    HMIRDefKind::Function(function) => function.returns_type(),
+                    HMIRDefKind::Global(_) => false,
                 }
         })
     }
@@ -87,7 +101,7 @@ impl HMIRDeclaration {
         tag: Option<HIRTagKind>,
         visibility: VisibilityMode,
         naming: Option<HIRSymbolNameScheme>,
-        kind: Option<HMIRDefKind>,
+        kind: HMIRDefKind,
         overwrite: bool,
     ) -> Self {
         Self {
@@ -126,8 +140,8 @@ impl HMIRDeclaration {
         self.naming
     }
 
-    pub fn kind(&self) -> Option<&HMIRDefKind> {
-        self.kind.as_ref()
+    pub fn kind(&self) -> &HMIRDefKind {
+        &self.kind
     }
 
     pub fn overwrites(&self) -> bool {

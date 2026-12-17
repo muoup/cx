@@ -61,7 +61,7 @@ pub(crate) fn lower<'hmir>(
     let root = emit::open_scope(&mut context);
     let scopes = context.runtime_mut().scopes_mut();
     scopes.control_mut(root).set_return(id.brand());
-    let completion = definition(&mut context, function, &signature, comptime_bindings, span);
+    let completion = definition(&mut context, id, function, &signature, comptime_bindings, span);
     emit::close_scope(&mut context, span);
     flow::top(flow::catch_diverged(completion))?;
 
@@ -72,6 +72,7 @@ pub(crate) fn lower<'hmir>(
 
 fn definition(
     context: &mut LocalLoweringContext,
+    def: HMIRDefID,
     function: &HMIRFunction,
     signature: &HMIRFnSignature<HMIRTypeID>,
     comptime_bindings: &[HMIRValue],
@@ -94,5 +95,5 @@ fn definition(
     }
     contract::enter(context, function.params(), span)?;
 
-    call::dependent::body(context, function)
+    call::dependent::body(context, def, function)
 }

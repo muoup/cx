@@ -13,7 +13,6 @@ use crate::{
 };
 use chl_hir::ast::{
     global_var::{HIREnumDefinition, HIREnumVariant, HIRGlobalVariable},
-    modifiers::LinkageMode,
     types::{
         HIRAggregateAttributes, HIRField, HIRMoveSemantics, HIRTagKind, HIRTaggedVariant,
         HIRType, HIRTypeKind, HIRTypeLookup, ANONYMOUS_MEMBER_PREFIX,
@@ -168,9 +167,7 @@ fn register_tag(
     range: TokenRange,
 ) {
     data.add_stmt(HIRStmt::TypeDefinition {
-        symbol_naming: data.naming(LinkageMode::Standard),
         name: Some(name),
-        visibility: data.visibility,
         ty,
         tag: Some(tag),
         range,
@@ -286,12 +283,10 @@ pub(super) fn parse_tag(data: &mut ParserData, scope: TagScope) -> CHLResult<HIR
             }),
         };
         data.add_stmt(HIRStmt::GlobalVariableDefinition {
-            visibility: data.visibility,
             variable: HIRGlobalVariable::EnumDefinition(HIREnumDefinition {
                 name,
                 underlying,
                 variants,
-                symbol_naming: data.naming(LinkageMode::Standard),
                 range: range.clone(),
             }),
         });

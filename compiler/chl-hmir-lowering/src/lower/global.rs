@@ -29,7 +29,7 @@ pub(crate) fn declare(
 ) -> CHLResult<MIRGlobalID> {
     declaration::referenced(env, def);
     let source = env.symbols().resolve_definition(def);
-    let symbol_name = declaration::link_name(source).expect("a global has a symbol name");
+    let symbol_name = declaration::link_name(def, source).expect("a global has a symbol name");
     let linkage = declaration::linkage(source);
     let section = declaration::section(source);
     let mir_ty = lower_type(env, ty, span)?;
@@ -64,7 +64,7 @@ pub(crate) fn lower(env: &mut HMIREnvironment, def: HMIRDefID) -> CHLResult<()> 
         .owner(def.brand())
         .expect("global owner exists");
     let declared = unit.resolve_def(def).unwrap();
-    let Some(HMIRDefKind::Global(source)) = declaration::canonical(declared).kind() else {
+    let HMIRDefKind::Global(source) = declaration::canonical(declared).kind() else {
         unreachable!("a global is declared as one");
     };
     let linkage = declaration::linkage(declared);
@@ -74,10 +74,8 @@ pub(crate) fn lower(env: &mut HMIREnvironment, def: HMIRDefID) -> CHLResult<()> 
         return Ok(());
     }
     if !matches!(env.module().global(id).state(), MIRGlobalState::External) {
-        let subject = (
-            format!("global '{}'", source.symbol_name()),
-            "this unit".into(),
-        );
+        let name = declaration::link_name(def, declared).expect("a global has a symbol name");
+        let subject = (format!("global '{name}'"), "this unit".into());
         return Err(hmir_error(
             &span,
             &catalogue::mir::DUPLICATE_ENTITY,

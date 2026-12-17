@@ -12,7 +12,7 @@ use crate::{
 
 pub(super) fn write_def(f: &mut Formatter<'_>, unit: &HMIRUnit, def: HMIRDefID) -> fmt::Result {
     match unit.resolve_def(def) {
-        Some(def) => write!(f, "@{}", def.name()),
+        Some(def) => write!(f, "@{}", def.display_name()),
         None => write!(f, "@{def}"),
     }
 }
