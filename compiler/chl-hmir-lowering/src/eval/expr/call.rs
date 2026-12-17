@@ -70,7 +70,7 @@ pub(crate) fn apply_type(
     let HMIRTypeKind::Function { signature, .. } = env.resolve_kind(ty) else {
         return Ok(Evaluation::Ready(callee));
     };
-    if !context.is_comptime()
+    if signature.stage() != HMIRFunctionStage::Comptime
         || signature.is_variadic()
         || !matches!(
             env.resolve_kind(*signature.return_type()),

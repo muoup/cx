@@ -188,7 +188,7 @@ pub fn reference_load(
     emit::storage::read(context, &value, span)
 }
 
-pub(super) fn integer(
+pub(crate) fn integer(
     context: &mut LocalLoweringContext,
     ty: HMIRTypeID,
     span: &TokenRange,

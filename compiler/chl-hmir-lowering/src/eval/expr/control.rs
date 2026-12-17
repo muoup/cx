@@ -13,7 +13,7 @@ pub(crate) use matching::eval_match;
 pub(crate) use switch::{eval_case, eval_switch, seek};
 
 use chl_hmir::{
-    HMIRBinaryOp, HMIRBodyContext, HMIRControlOp,
+    HMIRBodyContext, HMIRControlOp,
     expr::HMIRExprID,
     ty::{HMIRTypeID, HMIRTypeKind, PointerKind, aggregate::HMIRTypeSemantics, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
@@ -314,12 +314,11 @@ pub(crate) fn eval_short_circuit(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     span: &TokenRange,
-    op: HMIRBinaryOp,
+    or: bool,
     lhs: HMIRExprID,
     rhs: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let left = eval_truthy(context, body, span, lhs)?.ready()?;
-    let or = op == HMIRBinaryOp::LOr;
     if !context.is_runtime() {
         return match comptime_truth(&left) == or {
             true => Ok(Evaluation::Ready(left)),

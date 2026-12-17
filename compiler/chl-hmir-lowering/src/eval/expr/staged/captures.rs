@@ -136,6 +136,9 @@ impl Locals<'_> {
                 self.bind(*local);
                 children.extend(initializer);
             }
+            HMIRExprKind::Assign { target, value, .. } => {
+                children.extend([*target, *value]);
+            }
             HMIRExprKind::Call {
                 callee,
                 args,
@@ -189,9 +192,12 @@ impl Locals<'_> {
                     HMIRBuiltinOp::UnOp { ty, operand, .. } => {
                         children.extend([*ty, *operand]);
                     }
+                    HMIRBuiltinOp::LAnd { lhs, rhs } | HMIRBuiltinOp::LOr { lhs, rhs } => {
+                        children.extend([*lhs, *rhs]);
+                    }
+                    HMIRBuiltinOp::LNot(operand) => children.push(*operand),
                     HMIRBuiltinOp::Coerce { value, target, .. }
-                    | HMIRBuiltinOp::EnumMember { value, target }
-                    | HMIRBuiltinOp::Assign { value, target, .. } => {
+                    | HMIRBuiltinOp::EnumMember { value, target } => {
                         children.extend([*value, *target]);
                     }
                     HMIRBuiltinOp::AddressOf { operand, .. }

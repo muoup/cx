@@ -3,7 +3,7 @@ use chl_hmir::{
     expr::{HMIRExprID, HMIRExprKind},
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
-use chl_log::{CHLResult, catalogue::typecheck};
+use chl_log::{CHLResult, catalogue::typecheck, error::CHLError};
 use chl_tokens::TokenRange;
 
 use crate::{
@@ -14,12 +14,11 @@ use crate::{
             PointerOffsetOp, PointerOp,
         },
     },
-    env::function::{LocalLoweringContext, memory::layout},
-    eval::{
-        EvalResult, coerce, control, eval, eval_type, expr,
-        flow::Evaluation,
-        staged, types,
+    env::{
+        function::{LocalLoweringContext, memory::layout},
+        resolver::demand,
     },
+    eval::{EvalResult, call, coerce, eval, eval_type, expr, flow::Evaluation, staged, types},
     log::hmir_error,
     value::{self, HMIRValue},
 };
@@ -43,44 +42,43 @@ pub(crate) fn eval_operand(
     let span = span.clone();
 
     eval(context, body, expr)?.map(context, move |context, value| {
-        coerce::arithmetic(context, value, &span)
-    })
-}
-
-fn eval_value_operand(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    span: &TokenRange,
-    expr: HMIRExprID,
-) -> EvalResult<Evaluation<HMIRValue>> {
-    let operand = body.expr(expr);
-    if matches!(
-        operand.kind(),
-        HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote {
-            qualifier: Some(_),
-            ..
-        }))
-    ) {
-        return Err(staged::direct_emit(operand.span()).into());
-    }
-    let span = span.clone();
-
-    eval(context, body, expr)?.map(context, move |context, value| {
         coerce::promotion::operand(context, value, &span)
     })
 }
 
-fn is_comparison(op: HMIRBinaryOp) -> bool {
-    match op {
-        HMIRBinaryOp::Eq
-        | HMIRBinaryOp::Neq
-        | HMIRBinaryOp::Lt
-        | HMIRBinaryOp::Le
-        | HMIRBinaryOp::Gt
-        | HMIRBinaryOp::Ge => true,
-
-        _ => false,
+fn eval_target(
+    context: &mut LocalLoweringContext,
+    body: &HMIRBodyContext,
+    ty: HMIRExprID,
+) -> EvalResult<Option<HMIRTypeID>> {
+    match body.expr(ty).kind() {
+        HMIRExprKind::Hole(_) => Ok(None),
+        _ => Ok(Some(eval_type(context, body, ty)?.ready()?)),
     }
+}
+
+fn is_comparison(op: HMIRBinaryOp) -> bool {
+    matches!(
+        op,
+        HMIRBinaryOp::Eq
+            | HMIRBinaryOp::Neq
+            | HMIRBinaryOp::Lt
+            | HMIRBinaryOp::Le
+            | HMIRBinaryOp::Gt
+            | HMIRBinaryOp::Ge
+    )
+}
+
+fn is_integral_only(op: HMIRBinaryOp) -> bool {
+    matches!(
+        op,
+        HMIRBinaryOp::Mod
+            | HMIRBinaryOp::BAnd
+            | HMIRBinaryOp::BOr
+            | HMIRBinaryOp::BXor
+            | HMIRBinaryOp::LShift
+            | HMIRBinaryOp::RShift
+    )
 }
 
 fn int_op(op: HMIRBinaryOp, signed: bool) -> IntBinaryOp {
@@ -109,9 +107,6 @@ fn int_op(op: HMIRBinaryOp, signed: bool) -> IntBinaryOp {
         (HMIRBinaryOp::LShift, _) => IntBinaryOp::LShift,
         (HMIRBinaryOp::RShift, true) => IntBinaryOp::ARShift,
         (HMIRBinaryOp::RShift, false) => IntBinaryOp::LRShift,
-        (HMIRBinaryOp::LAnd | HMIRBinaryOp::LOr, _) => {
-            unreachable!("logical operators evaluate as short circuits")
-        }
     }
 }
 
@@ -143,6 +138,31 @@ fn pointer_op(op: HMIRBinaryOp) -> PointerCompareOp {
     }
 }
 
+fn invalid_binary_operands(
+    context: &LocalLoweringContext,
+    span: &TokenRange,
+    op: HMIRBinaryOp,
+    lhs: HMIRTypeID,
+    rhs: HMIRTypeID,
+) -> CHLError {
+    let operands = (
+        op.path().into(),
+        types::name(context.env(), lhs),
+        types::name(context.env(), rhs),
+    );
+    hmir_error(span, &typecheck::INVALID_BINARY_OPERANDS, operands)
+}
+
+fn invalid_operand(
+    context: &LocalLoweringContext,
+    span: &TokenRange,
+    action: String,
+    ty: HMIRTypeID,
+) -> CHLError {
+    let operand = (action, types::name(context.env(), ty));
+    hmir_error(span, &typecheck::INVALID_OPERAND, operand)
+}
+
 pub(crate) fn eval_binary(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
@@ -152,172 +172,20 @@ pub(crate) fn eval_binary(
     lhs: HMIRExprID,
     rhs: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    if !matches!(body.expr(ty).kind(), HMIRExprKind::Hole(_)) {
-        return eval_typed_binary(context, body, span, op, ty, lhs, rhs);
+    let target = eval_target(context, body, ty)?;
+    let mut lhs = eval_operand(context, body, span, lhs)?.ready()?;
+    let mut rhs = eval_operand(context, body, span, rhs)?.ready()?;
+    if matches!(op, HMIRBinaryOp::Eq | HMIRBinaryOp::Neq) {
+        lhs = call::apply_type(context, body, span, lhs)?.ready()?;
+        rhs = call::apply_type(context, body, span, rhs)?.ready()?;
     }
-    if matches!(op, HMIRBinaryOp::LAnd | HMIRBinaryOp::LOr) {
-        return control::eval_short_circuit(context, body, span, op, lhs, rhs);
-    }
-    let lhs = (eval_operand(context, body, span, lhs))?.ready()?;
-    let rhs = (eval_operand(context, body, span, rhs))?.ready()?;
-    if matches!(op, HMIRBinaryOp::Eq | HMIRBinaryOp::Neq)
-        && let (Some(a), Some(b)) = (value::as_type(&lhs), value::as_type(&rhs))
-    {
-        return Ok(Evaluation::Ready(type_equality(context, span, op, a, b)));
-    }
-    Ok(Evaluation::Ready(binary_operands(
-        context, span, op, lhs, rhs,
-    )?))
-}
-
-fn eval_type_equality(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    span: &TokenRange,
-    op: HMIRBinaryOp,
-    lhs: HMIRExprID,
-    rhs: HMIRExprID,
-) -> EvalResult<Evaluation<HMIRValue>> {
-    let lhs = eval_type(context, body, lhs)?.ready()?;
-    let rhs = eval_type(context, body, rhs)?.ready()?;
-    Ok(Evaluation::Ready(type_equality(context, span, op, lhs, rhs)))
-}
-
-fn type_equality(
-    context: &mut LocalLoweringContext,
-    span: &TokenRange,
-    op: HMIRBinaryOp,
-    lhs: HMIRTypeID,
-    rhs: HMIRTypeID,
-) -> HMIRValue {
-    let equal = types::alike(context.env(), lhs, rhs, true);
-    let result = match op {
-        HMIRBinaryOp::Eq => equal,
-        HMIRBinaryOp::Neq => !equal,
-        _ => unreachable!(),
+    let target = match target {
+        Some(ty) => ty,
+        None => deduce_binary_type(context, span, op, &lhs, &rhs)?,
     };
-    let ty = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
-    value::int(context.env(), result as i128, ty)
-}
-
-fn eval_typed_binary(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    span: &TokenRange,
-    op: HMIRBinaryOp,
-    ty: HMIRExprID,
-    lhs: HMIRExprID,
-    rhs: HMIRExprID,
-) -> EvalResult<Evaluation<HMIRValue>> {
-    let target = eval_type(context, body, ty)?.ready()?;
-    let kind = context.env().resolve_kind(target).clone();
-    match kind {
-        HMIRTypeKind::Type(_) if matches!(op, HMIRBinaryOp::Eq | HMIRBinaryOp::Neq) => {
-            eval_type_equality(context, body, span, op, lhs, rhs)
-        }
-        HMIRTypeKind::Int(_) if matches!(op, HMIRBinaryOp::LAnd | HMIRBinaryOp::LOr) => {
-            let value = control::eval_short_circuit(context, body, span, op, lhs, rhs)?.ready()?;
-            Ok(Evaluation::Ready(coerce::implicit::standard(
-                context, value, target, span,
-            )?))
-        }
-        HMIRTypeKind::PointerTo { inner: element, .. }
-            if matches!(op, HMIRBinaryOp::Add | HMIRBinaryOp::Sub) =>
-        {
-            let lhs = eval_value_operand(context, body, span, lhs)?.ready()?;
-            let lhs = coerce::implicit::standard(context, lhs, target, span)?;
-            let rhs = eval_operand(context, body, span, rhs)?.ready()?;
-            if !context.env().is_int(rhs.ty()) {
-                let operands = (
-                    op.path().into(),
-                    types::name(context.env(), lhs.ty()),
-                    types::name(context.env(), rhs.ty()),
-                );
-                return Err(hmir_error(span, &typecheck::INVALID_BINARY_OPERANDS, operands).into());
-            }
-            Ok(Evaluation::Ready(pointer_offset(
-                context,
-                span,
-                lhs,
-                rhs,
-                element,
-                op == HMIRBinaryOp::Sub,
-            )?))
-        }
-        HMIRTypeKind::PointerTo { .. } if is_comparison(op) => {
-            let lhs = eval_value_operand(context, body, span, lhs)?.ready()?;
-            let rhs = eval_value_operand(context, body, span, rhs)?.ready()?;
-            let lhs = coerce::implicit::standard(context, lhs, target, span)?;
-            let rhs = coerce::implicit::standard(context, rhs, target, span)?;
-            let bool_ty = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
-            Ok(Evaluation::Ready(binary(
-                context, op, &lhs, &rhs, bool_ty, span,
-            )?))
-        }
-        HMIRTypeKind::Int(_) => {
-            let lhs = eval_value_operand(context, body, span, lhs)?.ready()?;
-            let rhs = eval_value_operand(context, body, span, rhs)?.ready()?;
-            if op == HMIRBinaryOp::Sub
-                && let (
-                    HMIRTypeKind::PointerTo { inner: element, .. },
-                    HMIRTypeKind::PointerTo { .. },
-                ) = (
-                    context.env().resolve_kind(lhs.ty()).clone(),
-                    context.env().resolve_kind(rhs.ty()).clone(),
-                )
-            {
-                let diff_ty = types::int(context.env_mut(), HMIRIntWidth::I64, true, span);
-                let diff = difference(context, &lhs, &rhs, element, diff_ty, span)?;
-                return Ok(Evaluation::Ready(coerce::implicit::standard(
-                    context, diff, target, span,
-                )?));
-            }
-            let lhs = coerce::implicit::standard(context, lhs, target, span)?;
-            let rhs = coerce::implicit::standard(context, rhs, target, span)?;
-            let result = match is_comparison(op) {
-                true => types::int(context.env_mut(), HMIRIntWidth::I1, false, span),
-                false => target,
-            };
-            Ok(Evaluation::Ready(binary(
-                context, op, &lhs, &rhs, result, span,
-            )?))
-        }
-        HMIRTypeKind::Float(_) => {
-            if is_integral_only(op) {
-                return Err(hmir_error(span, &typecheck::FLOATING_OPERAND, op.path().into()).into());
-            }
-            let lhs = eval_value_operand(context, body, span, lhs)?.ready()?;
-            let rhs = eval_value_operand(context, body, span, rhs)?.ready()?;
-            let lhs = coerce::implicit::standard(context, lhs, target, span)?;
-            let rhs = coerce::implicit::standard(context, rhs, target, span)?;
-            let result = match is_comparison(op) {
-                true => types::int(context.env_mut(), HMIRIntWidth::I1, false, span),
-                false => target,
-            };
-            Ok(Evaluation::Ready(binary(
-                context, op, &lhs, &rhs, result, span,
-            )?))
-        }
-        _ => {
-            let operand = (
-                format!("apply '{}' to", op.path()),
-                types::name(context.env(), target),
-            );
-            Err(hmir_error(span, &typecheck::INVALID_OPERAND, operand).into())
-        }
-    }
-}
-
-fn is_integral_only(op: HMIRBinaryOp) -> bool {
-    matches!(
-        op,
-        HMIRBinaryOp::Mod
-            | HMIRBinaryOp::BAnd
-            | HMIRBinaryOp::BOr
-            | HMIRBinaryOp::BXor
-            | HMIRBinaryOp::LShift
-            | HMIRBinaryOp::RShift
-    )
+    Ok(Evaluation::Ready(apply_binary(
+        context, span, op, target, lhs, rhs,
+    )?))
 }
 
 pub(crate) fn binary_operands(
@@ -327,97 +195,163 @@ pub(crate) fn binary_operands(
     lhs: HMIRValue,
     rhs: HMIRValue,
 ) -> CHLResult<HMIRValue> {
-    let env = context.env();
-    match (env.resolve_kind(lhs.ty()), env.resolve_kind(rhs.ty())) {
-        (HMIRTypeKind::PointerTo { inner: element, .. }, HMIRTypeKind::Int(_))
-            if matches!(op, HMIRBinaryOp::Add | HMIRBinaryOp::Sub) =>
-        {
-            pointer_offset(context, span, lhs, rhs, *element, op == HMIRBinaryOp::Sub)
-        }
-        (HMIRTypeKind::Int(_), HMIRTypeKind::PointerTo { inner: element, .. })
-            if op == HMIRBinaryOp::Add =>
-        {
-            pointer_offset(context, span, rhs, lhs, *element, false)
-        }
-        (HMIRTypeKind::PointerTo { inner: element, .. }, HMIRTypeKind::PointerTo { .. })
-            if op == HMIRBinaryOp::Sub =>
-        {
-            let element = *element;
-            let ty = types::int(context.env_mut(), HMIRIntWidth::I64, true, span);
-            difference(context, &lhs, &rhs, element, ty, span)
-        }
-        (left, right)
-            if is_comparison(op)
-                && matches!(
-                    (left, right),
-                    (HMIRTypeKind::PointerTo { .. }, _) | (_, HMIRTypeKind::PointerTo { .. })
-                ) =>
-        {
-            let (lhs, rhs) = match (left, right) {
-                (
-                    HMIRTypeKind::PointerTo { inner: left, .. },
-                    HMIRTypeKind::PointerTo { inner: right, .. },
-                ) => {
-                    let ty = coerce::pointer(context, *left, *right, span);
-                    let lhs = coerce::implicit::standard(context, lhs, ty, span)?;
-                    (lhs, coerce::implicit::standard(context, rhs, ty, span)?)
-                }
-                (HMIRTypeKind::PointerTo { .. }, _) => {
-                    let ty = types::raw_pointer(context.env_mut(), lhs.ty(), span);
-                    let lhs = coerce::implicit::standard(context, lhs, ty, span)?;
-                    (lhs, coerce::implicit::standard(context, rhs, ty, span)?)
-                }
-                (_, HMIRTypeKind::PointerTo { .. }) => {
-                    let ty = types::raw_pointer(context.env_mut(), rhs.ty(), span);
-                    let lhs = coerce::implicit::standard(context, lhs, ty, span)?;
-                    (lhs, coerce::implicit::standard(context, rhs, ty, span)?)
-                }
-                _ => unreachable!(),
-            };
-            let ty = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
-            binary(context, op, &lhs, &rhs, ty, span)
-        }
-        _ => promoted(context, span, op, lhs, rhs),
-    }
+    let target = deduce_binary_type(context, span, op, &lhs, &rhs)?;
+    apply_binary(context, span, op, target, lhs, rhs)
 }
 
-fn promoted(
+fn deduce_binary_type(
     context: &mut LocalLoweringContext,
     span: &TokenRange,
     op: HMIRBinaryOp,
+    lhs: &HMIRValue,
+    rhs: &HMIRValue,
+) -> CHLResult<HMIRTypeID> {
+    let kinds = (
+        context.env().resolve_kind(lhs.ty()).clone(),
+        context.env().resolve_kind(rhs.ty()).clone(),
+    );
+    match kinds {
+        (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::Int(_))
+            if matches!(op, HMIRBinaryOp::Add | HMIRBinaryOp::Sub) =>
+        {
+            Ok(lhs.ty())
+        }
+        (HMIRTypeKind::Int(_), HMIRTypeKind::PointerTo { .. }) if op == HMIRBinaryOp::Add => {
+            Ok(rhs.ty())
+        }
+        (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::PointerTo { .. })
+            if op == HMIRBinaryOp::Sub =>
+        {
+            Ok(types::int(context.env_mut(), HMIRIntWidth::I64, true, span))
+        }
+        (
+            HMIRTypeKind::PointerTo { inner: left, .. },
+            HMIRTypeKind::PointerTo { inner: right, .. },
+        ) if is_comparison(op) => Ok(coerce::pointer(context, left, right, span)),
+        (HMIRTypeKind::PointerTo { .. }, _) if is_comparison(op) => {
+            Ok(types::raw_pointer(context.env_mut(), lhs.ty(), span))
+        }
+        (_, HMIRTypeKind::PointerTo { .. }) if is_comparison(op) => {
+            Ok(types::raw_pointer(context.env_mut(), rhs.ty(), span))
+        }
+        (HMIRTypeKind::Type(_), HMIRTypeKind::Type(_))
+            if matches!(op, HMIRBinaryOp::Eq | HMIRBinaryOp::Neq) =>
+        {
+            Ok(lhs.ty())
+        }
+        _ => {
+            let rhs_ty = match op {
+                HMIRBinaryOp::LShift | HMIRBinaryOp::RShift => lhs.ty(),
+                _ => rhs.ty(),
+            };
+            coerce::promotion::common(context, lhs.ty(), rhs_ty, span)
+                .ok_or_else(|| invalid_binary_operands(context, span, op, lhs.ty(), rhs.ty()))
+        }
+    }
+}
+
+fn expect_type(
+    context: &LocalLoweringContext,
+    value: &HMIRValue,
+    span: &TokenRange,
+) -> CHLResult<HMIRTypeID> {
+    value::as_type(value).ok_or_else(|| {
+        let found = format!(
+            "expression of type '{}'",
+            types::name(context.env(), value.ty())
+        );
+        hmir_error(span, &typecheck::EXPECTED_TYPE, found)
+    })
+}
+
+fn apply_binary(
+    context: &mut LocalLoweringContext,
+    span: &TokenRange,
+    op: HMIRBinaryOp,
+    target: HMIRTypeID,
     lhs: HMIRValue,
     rhs: HMIRValue,
 ) -> CHLResult<HMIRValue> {
-    let operand = match op {
-        HMIRBinaryOp::LShift | HMIRBinaryOp::RShift => lhs.ty(),
-        _ => rhs.ty(),
-    };
-    let Some(common) = coerce::promotion::common(context, lhs.ty(), operand, span) else {
-        let operands = (
-            op.path().into(),
-            types::name(context.env(), lhs.ty()),
-            types::name(context.env(), rhs.ty()),
-        );
-        return Err(hmir_error(
+    match context.env().resolve_kind(target).clone() {
+        HMIRTypeKind::Type(_) if matches!(op, HMIRBinaryOp::Eq | HMIRBinaryOp::Neq) => {
+            let a = expect_type(context, &lhs, span)?;
+            let b = expect_type(context, &rhs, span)?;
+            demand::prepare(context.env_mut(), a)?;
+            demand::prepare(context.env_mut(), b)?;
+            let equal = types::alike(context.env(), a, b, true);
+            let result = match op {
+                HMIRBinaryOp::Eq => equal,
+                HMIRBinaryOp::Neq => !equal,
+                _ => unreachable!(),
+            };
+            let ty = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
+            Ok(value::int(context.env(), result as i128, ty))
+        }
+        HMIRTypeKind::PointerTo { inner: element, .. }
+            if matches!(op, HMIRBinaryOp::Add | HMIRBinaryOp::Sub) =>
+        {
+            let (ptr, index) = if op == HMIRBinaryOp::Add
+                && context.env().is_int(lhs.ty())
+                && context.env().is_pointer(rhs.ty())
+            {
+                (rhs, lhs)
+            } else {
+                (lhs, rhs)
+            };
+            let ptr = coerce::implicit::standard(context, ptr, target, span)?;
+            if !context.env().is_int(index.ty()) {
+                return Err(invalid_binary_operands(
+                    context,
+                    span,
+                    op,
+                    ptr.ty(),
+                    index.ty(),
+                ));
+            }
+            pointer_offset(context, span, ptr, index, element, op == HMIRBinaryOp::Sub)
+        }
+        HMIRTypeKind::PointerTo { .. } if is_comparison(op) => {
+            let lhs = coerce::implicit::standard(context, lhs, target, span)?;
+            let rhs = coerce::implicit::standard(context, rhs, target, span)?;
+            let bool_ty = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
+            binary(context, op, &lhs, &rhs, bool_ty, span)
+        }
+        HMIRTypeKind::Int(_)
+            if op == HMIRBinaryOp::Sub
+                && context.env().is_pointer(lhs.ty())
+                && context.env().is_pointer(rhs.ty()) =>
+        {
+            let element = context
+                .env()
+                .pointer_inner(lhs.ty())
+                .expect("checked pointer");
+            let diff_ty = types::int(context.env_mut(), HMIRIntWidth::I64, true, span);
+            let diff = difference(context, &lhs, &rhs, element, diff_ty, span)?;
+            coerce::implicit::standard(context, diff, target, span)
+        }
+        HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) => {
+            if is_integral_only(op) && context.env().is_float(target) {
+                return Err(hmir_error(
+                    span,
+                    &typecheck::FLOATING_OPERAND,
+                    op.path().into(),
+                ));
+            }
+            let lhs = coerce::implicit::standard(context, lhs, target, span)?;
+            let rhs = coerce::implicit::standard(context, rhs, target, span)?;
+            let result = match is_comparison(op) {
+                true => types::int(context.env_mut(), HMIRIntWidth::I1, false, span),
+                false => target,
+            };
+            binary(context, op, &lhs, &rhs, result, span)
+        }
+        _ => Err(invalid_operand(
+            context,
             span,
-            &typecheck::INVALID_BINARY_OPERANDS,
-            operands,
-        ));
-    };
-    if is_integral_only(op) && context.env().is_float(common) {
-        return Err(hmir_error(
-            span,
-            &typecheck::FLOATING_OPERAND,
-            op.path().into(),
-        ));
+            format!("apply '{}' to", op.path()),
+            target,
+        )),
     }
-    let lhs = coerce::implicit::standard(context, lhs, common, span)?;
-    let rhs = coerce::implicit::standard(context, rhs, common, span)?;
-    let result = match is_comparison(op) {
-        true => types::int(context.env_mut(), HMIRIntWidth::I1, false, span),
-        false => common,
-    };
-    binary(context, op, &lhs, &rhs, result, span)
 }
 
 fn pointer_offset(
@@ -473,7 +407,6 @@ pub(crate) fn unary(
     }
     let op = match op {
         HMIRUnaryOp::Neg => IntUnaryOp::Neg,
-        HMIRUnaryOp::LNot => IntUnaryOp::LNot,
         HMIRUnaryOp::BNot => IntUnaryOp::BNot,
         _ => unreachable!("'{}' is not a value operator", op.path()),
     };
@@ -529,6 +462,26 @@ pub(crate) fn difference(
     )
 }
 
+pub(crate) fn eval_lnot(
+    context: &mut LocalLoweringContext,
+    body: &HMIRBodyContext,
+    span: &TokenRange,
+    operand: HMIRExprID,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    let value = eval(context, body, operand)?.ready()?;
+    let value = coerce::condition(context, value, span)?;
+    let ty = value.ty();
+    Ok(Evaluation::Ready(intrinsics::int(
+        context,
+        &IntOp::Unary {
+            op: IntUnaryOp::LNot,
+            value,
+        },
+        ty,
+        span,
+    )?))
+}
+
 pub(crate) fn eval_unary(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
@@ -537,91 +490,8 @@ pub(crate) fn eval_unary(
     ty: HMIRExprID,
     operand: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    if !matches!(body.expr(ty).kind(), HMIRExprKind::Hole(_)) {
-        return eval_typed_unary(context, body, span, op, ty, operand);
-    }
+    let target = eval_target(context, body, ty)?;
     match op {
-        HMIRUnaryOp::LNot => {
-            let value = (eval(context, body, operand))?.ready()?;
-            let value = coerce::condition(context, value, span)?;
-            Ok(Evaluation::Ready(unary(context, op, &value, span)?))
-        }
-        HMIRUnaryOp::PreIncrement
-        | HMIRUnaryOp::PreDecrement
-        | HMIRUnaryOp::PostIncrement
-        | HMIRUnaryOp::PostDecrement => {
-            expr::require_impure(context, span, "increment or decrement")?;
-            let value = (eval(context, body, operand))?.ready()?;
-            let value = coerce::collapse(context, value, span)?;
-            Ok(Evaluation::Ready(increment(context, span, op, value)?))
-        }
-        HMIRUnaryOp::Neg | HMIRUnaryOp::BNot => {
-            let value = (eval_operand(context, body, span, operand))?.ready()?;
-            match (op, context.env().resolve_kind(value.ty())) {
-                (HMIRUnaryOp::Neg, HMIRTypeKind::Float(_) | HMIRTypeKind::Int(_))
-                | (HMIRUnaryOp::BNot, HMIRTypeKind::Int(_)) => {
-                    Ok(Evaluation::Ready(unary(context, op, &value, span)?))
-                }
-                (_, HMIRTypeKind::Float(_)) => {
-                    Err(hmir_error(span, &typecheck::FLOATING_OPERAND, op.path().into()).into())
-                }
-                _ => {
-                    let operand = (
-                        format!("apply '{}' to", op.path()),
-                        types::name(context.env(), value.ty()),
-                    );
-                    Err(hmir_error(span, &typecheck::INVALID_OPERAND, operand).into())
-                }
-            }
-        }
-    }
-}
-
-fn eval_typed_unary(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    span: &TokenRange,
-    op: HMIRUnaryOp,
-    ty: HMIRExprID,
-    operand: HMIRExprID,
-) -> EvalResult<Evaluation<HMIRValue>> {
-    let target = eval_type(context, body, ty)?.ready()?;
-    match op {
-        HMIRUnaryOp::LNot => {
-            if !context.env().is_int(target) {
-                let subject = (
-                    format!("apply '{}' to", op.path()),
-                    types::name(context.env(), target),
-                );
-                return Err(hmir_error(span, &typecheck::INVALID_OPERAND, subject).into());
-            }
-            let value = eval(context, body, operand)?.ready()?;
-            let value = coerce::condition(context, value, span)?;
-            let result = unary(context, op, &value, span)?;
-            Ok(Evaluation::Ready(coerce::implicit::standard(
-                context, result, target, span,
-            )?))
-        }
-        HMIRUnaryOp::Neg | HMIRUnaryOp::BNot => {
-            match (op, context.env().resolve_kind(target)) {
-                (HMIRUnaryOp::Neg, HMIRTypeKind::Float(_) | HMIRTypeKind::Int(_))
-                | (HMIRUnaryOp::BNot, HMIRTypeKind::Int(_)) => {
-                    let value = eval_value_operand(context, body, span, operand)?.ready()?;
-                    let value = coerce::implicit::standard(context, value, target, span)?;
-                    Ok(Evaluation::Ready(unary(context, op, &value, span)?))
-                }
-                (_, HMIRTypeKind::Float(_)) => {
-                    Err(hmir_error(span, &typecheck::FLOATING_OPERAND, op.path().into()).into())
-                }
-                _ => {
-                    let subject = (
-                        format!("apply '{}' to", op.path()),
-                        types::name(context.env(), target),
-                    );
-                    Err(hmir_error(span, &typecheck::INVALID_OPERAND, subject).into())
-                }
-            }
-        }
         HMIRUnaryOp::PreIncrement
         | HMIRUnaryOp::PreDecrement
         | HMIRUnaryOp::PostIncrement
@@ -630,9 +500,32 @@ fn eval_typed_unary(
             let value = eval(context, body, operand)?.ready()?;
             let value = coerce::collapse(context, value, span)?;
             let result = increment(context, span, op, value)?;
-            Ok(Evaluation::Ready(coerce::implicit::standard(
-                context, result, target, span,
-            )?))
+            let result = match target {
+                Some(target) => coerce::implicit::standard(context, result, target, span)?,
+                None => result,
+            };
+            Ok(Evaluation::Ready(result))
+        }
+        HMIRUnaryOp::Neg | HMIRUnaryOp::BNot => {
+            let value = eval_operand(context, body, span, operand)?.ready()?;
+            let target =
+                target.unwrap_or_else(|| coerce::promotion::integer(context, value.ty(), span));
+            match (op, context.env().resolve_kind(target)) {
+                (HMIRUnaryOp::Neg, HMIRTypeKind::Float(_) | HMIRTypeKind::Int(_))
+                | (HMIRUnaryOp::BNot, HMIRTypeKind::Int(_)) => {
+                    let value = coerce::implicit::standard(context, value, target, span)?;
+                    Ok(Evaluation::Ready(unary(context, op, &value, span)?))
+                }
+                (_, HMIRTypeKind::Float(_)) => {
+                    Err(hmir_error(span, &typecheck::FLOATING_OPERAND, op.path().into()).into())
+                }
+                _ => {
+                    Err(
+                        invalid_operand(context, span, format!("apply '{}' to", op.path()), target)
+                            .into(),
+                    )
+                }
+            }
         }
     }
 }

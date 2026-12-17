@@ -15,6 +15,17 @@ pub enum HMIRBuiltinOp {
         ty: HMIRExprID,
         operand: HMIRExprID,
     },
+    
+    LAnd {
+        lhs: HMIRExprID,
+        rhs: HMIRExprID,
+    },
+    LOr {
+        lhs: HMIRExprID,
+        rhs: HMIRExprID,
+    },
+    LNot(HMIRExprID),
+    
     Coerce {
         mode: HMIRCoerceMode,
         value: HMIRExprID,
@@ -23,11 +34,6 @@ pub enum HMIRBuiltinOp {
     EnumMember {
         value: HMIRExprID,
         target: HMIRExprID,
-    },
-    Assign {
-        target: HMIRExprID,
-        op: Option<HMIRBinaryOp>,
-        value: HMIRExprID,
     },
     AddressOf {
         operand: HMIRExprID,
@@ -58,8 +64,6 @@ pub enum HMIRBinaryOp {
     Gt,
     Ge,
 
-    LAnd,
-    LOr,
     BAnd,
     BOr,
     BXor,
@@ -71,7 +75,6 @@ pub enum HMIRBinaryOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HMIRUnaryOp {
     Neg,
-    LNot,
     BNot,
     PreIncrement,
     PreDecrement,
@@ -112,8 +115,6 @@ impl HMIRBinaryOp {
             Self::Le => "builtin.le",
             Self::Gt => "builtin.gt",
             Self::Ge => "builtin.ge",
-            Self::LAnd => "builtin.l_and",
-            Self::LOr => "builtin.l_or",
             Self::BAnd => "builtin.b_and",
             Self::BOr => "builtin.b_or",
             Self::BXor => "builtin.b_xor",
@@ -127,7 +128,6 @@ impl HMIRUnaryOp {
     pub fn path(self) -> &'static str {
         match self {
             Self::Neg => "builtin.neg",
-            Self::LNot => "builtin.l_not",
             Self::BNot => "builtin.b_not",
             Self::PreIncrement => "builtin.pre_inc",
             Self::PreDecrement => "builtin.pre_dec",

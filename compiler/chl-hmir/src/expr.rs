@@ -4,7 +4,7 @@ use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use crate::{
-    HMIRDefID, HMIROp, HMIRPattern,
+    HMIRBinaryOp, HMIRDefID, HMIROp, HMIRPattern,
     body::{HMIRBodyID, HMIRHoleID, HMIRLocalID},
     expr::literal::HMIRLiteral,
     ty::HMIRExprType,
@@ -51,6 +51,11 @@ pub enum HMIRExprKind {
     Let {
         local: HMIRLocalID,
         initializer: Option<HMIRExprID>,
+    },
+    Assign {
+        target: HMIRExprID,
+        op: Option<HMIRBinaryOp>,
+        value: HMIRExprID,
     },
     Call {
         callee: HMIRExprID,

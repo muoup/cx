@@ -81,6 +81,9 @@ impl BodyPrinter<'_> {
                 };
                 (op.path().to_string(), vec![Arg::Value(*ty), operand])
             }
+            HMIRBuiltinOp::LAnd { lhs, rhs } => ("builtin.l_and".to_string(), values(&[*lhs, *rhs])),
+            HMIRBuiltinOp::LOr { lhs, rhs } => ("builtin.l_or".to_string(), values(&[*lhs, *rhs])),
+            HMIRBuiltinOp::LNot(operand) => ("builtin.l_not".to_string(), values(&[*operand])),
             HMIRBuiltinOp::Coerce {
                 mode,
                 value,
@@ -93,13 +96,6 @@ impl BodyPrinter<'_> {
                 format!("builtin.enum_member<{}>", self.inline(*target)),
                 values(&[*value]),
             ),
-            HMIRBuiltinOp::Assign { target, op, value } => {
-                let head = match op {
-                    Some(op) => format!("builtin.assign<{}>", op.path()),
-                    None => "builtin.assign".to_string(),
-                };
-                (head, vec![Arg::Place(*target), Arg::Value(*value)])
-            }
             HMIRBuiltinOp::AddressOf { operand, .. } => {
                 ("builtin.address_of".to_string(), vec![Arg::Place(*operand)])
             }

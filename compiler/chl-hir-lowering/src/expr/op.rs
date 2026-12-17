@@ -2,7 +2,7 @@ use chl_hir::ast::expression::{HIRBinOp, HIRExprKind, HIRExpression, HIRUnOp};
 use chl_hmir::{
     HMIRAggregateOp, HMIRBinaryOp, HMIRBuiltinOp, HMIRCoerceMode, HMIROwnershipOp, HMIRStageOp,
     HMIRUnaryOp,
-    expr::HMIRExprID,
+    expr::{HMIRExprID, HMIRExprKind},
 };
 use chl_log::{
     CHLResult,
@@ -30,8 +30,6 @@ fn binary_op(op: &HIRBinOp) -> Option<HMIRBinaryOp> {
         HIRBinOp::GreaterEqual => HMIRBinaryOp::Ge,
         HIRBinOp::Equal => HMIRBinaryOp::Eq,
         HIRBinOp::NotEqual => HMIRBinaryOp::Neq,
-        HIRBinOp::LAnd => HMIRBinaryOp::LAnd,
-        HIRBinOp::LOr => HMIRBinaryOp::LOr,
         HIRBinOp::BitAnd => HMIRBinaryOp::BAnd,
         HIRBinOp::BitOr => HMIRBinaryOp::BOr,
         HIRBinOp::BitXor => HMIRBinaryOp::BXor,
@@ -56,6 +54,16 @@ pub(crate) fn lower_binop<'a>(
     }
 
     match op {
+        HIRBinOp::LAnd => {
+            let lhs = lower_expr(context, lhs)?;
+            let rhs = lower_expr(context, rhs)?;
+            Ok(context.builtin(HMIRBuiltinOp::LAnd { lhs, rhs }, span))
+        }
+        HIRBinOp::LOr => {
+            let lhs = lower_expr(context, lhs)?;
+            let rhs = lower_expr(context, rhs)?;
+            Ok(context.builtin(HMIRBuiltinOp::LOr { lhs, rhs }, span))
+        }
         // The value of an unscoped block is that of its last statement
         HIRBinOp::Comma | HIRBinOp::GroupedComma => {
             let statement = lower_expr(context, lhs)?;
@@ -81,7 +89,7 @@ pub(crate) fn lower_binop<'a>(
             };
             let target = lower_expr(context, lhs)?;
             let value = lower_expr(context, rhs)?;
-            Ok(context.builtin(HMIRBuiltinOp::Assign { target, op, value }, span))
+            Ok(context.push(HMIRExprKind::Assign { target, op, value }, span))
         }
         HIRBinOp::Access { indirect } => {
             let HIRExprKind::Identifier { name, .. } = &rhs.kind else {
@@ -138,7 +146,7 @@ pub(crate) fn lower_unop<'a>(
         ),
         HIRUnOp::Negative => unary(context, HMIRUnaryOp::Neg),
         HIRUnOp::BNot => unary(context, HMIRUnaryOp::BNot),
-        HIRUnOp::LNot => unary(context, HMIRUnaryOp::LNot),
+        HIRUnOp::LNot => context.builtin(HMIRBuiltinOp::LNot(value), span),
         HIRUnOp::Move => context.ownership(HMIROwnershipOp::Move(value), span),
         HIRUnOp::ExplicitCast(ty) => {
             let target = lower_type(context, ty)?;

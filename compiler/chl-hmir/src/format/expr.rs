@@ -57,6 +57,16 @@ impl Emitter<'_> {
                 ));
                 printer.local(*local)
             }
+            HMIRExprKind::Assign { target, op, value } => {
+                let target = printer.place_with(*target, &mut |id| self.atom(id));
+                let value = self.atom(*value);
+                let line = match op {
+                    Some(op) => format!("{target} {}= {value}", assign_op(*op)),
+                    None => format!("{target} = {value}"),
+                };
+                self.line(line);
+                target
+            }
 
             HMIRExprKind::Block { .. }
             | HMIRExprKind::If { .. }
@@ -171,15 +181,18 @@ impl Emitter<'_> {
                 format!("reify({signature}, {value})")
             }
             HMIROp::StageOp(HMIRStageOp::Escape(_)) => self.flow(id, true),
-            HMIROp::BuiltinOp(HMIRBuiltinOp::BinOp {
-                op: op @ (HMIRBinaryOp::LAnd | HMIRBinaryOp::LOr),
-                lhs,
-                rhs,
-                ..
-            }) => {
+            HMIROp::BuiltinOp(HMIRBuiltinOp::LAnd { lhs, rhs }) => {
                 let lhs = self.atom(*lhs);
                 let temp = self.fresh(id);
-                self.open(format!("{temp} = {} {lhs} {{", op.path()));
+                self.open(format!("{temp} = builtin.l_and {lhs} {{"));
+                self.yield_atom(*rhs);
+                self.close();
+                temp
+            }
+            HMIROp::BuiltinOp(HMIRBuiltinOp::LOr { lhs, rhs }) => {
+                let lhs = self.atom(*lhs);
+                let temp = self.fresh(id);
+                self.open(format!("{temp} = builtin.l_or {lhs} {{"));
                 self.yield_atom(*rhs);
                 self.close();
                 temp
@@ -194,11 +207,10 @@ impl Emitter<'_> {
             }
             _ => {
                 let (head, args) = printer.native_parts(op);
-                let mut args = self.render(&args);
+                let args = self.render(&args);
                 let effect = matches!(
                     op,
-                    HMIROp::BuiltinOp(HMIRBuiltinOp::Assign { .. })
-                        | HMIROp::ControlOp(_)
+                    HMIROp::ControlOp(_)
                         | HMIROp::InternalOp(
                             HMIRInternalOp::Assert { .. }
                                 | HMIRInternalOp::Assume(_)
@@ -210,18 +222,30 @@ impl Emitter<'_> {
                     true => head,
                     false => format!("{head} {}", args.join(", ")),
                 };
-                match (effect, op) {
-                    (false, _) => self.assign_temp(id, text),
-                    (true, HMIROp::BuiltinOp(HMIRBuiltinOp::Assign { .. })) => {
-                        self.line(text);
-                        args.swap_remove(0)
-                    }
-                    (true, _) => {
+                match effect {
+                    false => self.assign_temp(id, text),
+                    true => {
                         self.line(text);
                         "()".to_string()
                     }
                 }
             }
         }
+    }
+}
+
+fn assign_op(op: HMIRBinaryOp) -> &'static str {
+    match op {
+        HMIRBinaryOp::Add => "+",
+        HMIRBinaryOp::Sub => "-",
+        HMIRBinaryOp::Mul => "*",
+        HMIRBinaryOp::Div => "/",
+        HMIRBinaryOp::Mod => "%",
+        HMIRBinaryOp::BAnd => "&",
+        HMIRBinaryOp::BOr => "|",
+        HMIRBinaryOp::BXor => "^",
+        HMIRBinaryOp::LShift => "<<",
+        HMIRBinaryOp::RShift => ">>",
+        _ => op.path(),
     }
 }

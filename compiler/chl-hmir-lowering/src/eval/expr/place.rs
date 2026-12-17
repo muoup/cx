@@ -51,7 +51,7 @@ pub(crate) fn eval_assign(
 
     let value = match op {
         Some(op) => {
-            let current = coerce::arithmetic(context, target.clone(), span)?;
+            let current = coerce::promotion::operand(context, target.clone(), span)?;
             let operand = (eval_operand(context, body, span, value))?.ready()?;
             binary_operands(context, span, op, current, operand)?
         }

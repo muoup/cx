@@ -667,11 +667,10 @@ fn complete(
         return Err(require_constexpr_error(context, def, span).into());
     }
     // A type generator yields one type for the same arguments, however often it is called
-    let generator = !spliced
-        && matches!(
-            context.env().resolve_kind(*signature.return_type()),
-            HMIRTypeKind::Type(_)
-        );
+    let generator = matches!(
+        context.env().resolve_kind(*signature.return_type()),
+        HMIRTypeKind::Type(_)
+    );
     let mut run = |context: &mut LocalLoweringContext, defining| {
         frame.enter(context, span, |child| {
             execute(child, function, &signature, &args, def, defining, span)

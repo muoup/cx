@@ -63,8 +63,6 @@ fn lower_builtin_intrinsic<'a>(
         "le" => Some(HMIRBinaryOp::Le),
         "gt" => Some(HMIRBinaryOp::Gt),
         "ge" => Some(HMIRBinaryOp::Ge),
-        "l_and" => Some(HMIRBinaryOp::LAnd),
-        "l_or" => Some(HMIRBinaryOp::LOr),
         "b_and" => Some(HMIRBinaryOp::BAnd),
         "b_or" => Some(HMIRBinaryOp::BOr),
         "b_xor" => Some(HMIRBinaryOp::BXor),
@@ -81,7 +79,6 @@ fn lower_builtin_intrinsic<'a>(
 
     if let Some(op) = match next_path {
         "neg" => Some(HMIRUnaryOp::Neg),
-        "l_not" => Some(HMIRUnaryOp::LNot),
         "b_not" => Some(HMIRUnaryOp::BNot),
         "pre_inc" => Some(HMIRUnaryOp::PreIncrement),
         "pre_dec" => Some(HMIRUnaryOp::PreDecrement),
@@ -96,6 +93,22 @@ fn lower_builtin_intrinsic<'a>(
     }
 
     match next_path {
+        "l_and" => {
+            let [lhs, rhs] = exact_args(args, path, span)?;
+            let lhs = lower_expr(context, lhs)?;
+            let rhs = lower_expr(context, rhs)?;
+            Ok(HMIRBuiltinOp::LAnd { lhs, rhs })
+        }
+        "l_or" => {
+            let [lhs, rhs] = exact_args(args, path, span)?;
+            let lhs = lower_expr(context, lhs)?;
+            let rhs = lower_expr(context, rhs)?;
+            Ok(HMIRBuiltinOp::LOr { lhs, rhs })
+        }
+        "l_not" => {
+            let [operand] = exact_args(args, path, span)?;
+            Ok(HMIRBuiltinOp::LNot(lower_expr(context, operand)?))
+        }
         "size_of" => {
             let [subject] = exact_args(args, path, span)?;
             Ok(HMIRBuiltinOp::SizeOf(lower_expr(context, subject)?))

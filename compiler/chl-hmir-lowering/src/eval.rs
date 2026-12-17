@@ -86,6 +86,9 @@ pub(crate) fn eval_expected(
         HMIRExprKind::Let { local, initializer } => {
             binding::eval_let(context, body, span, *local, *initializer)
         }
+        HMIRExprKind::Assign { target, op, value } => {
+            place::eval_assign(context, body, span, *target, *op, *value)
+        }
         HMIRExprKind::Block {
             statements,
             scoped,
@@ -143,6 +146,15 @@ pub(crate) fn eval_expected(
                 HMIRBuiltinOp::UnOp { op, ty, operand } => {
                     arithmetic::eval_unary(context, body, span, *op, *ty, *operand)
                 }
+                HMIRBuiltinOp::LAnd { lhs, rhs } => {
+                    control::eval_short_circuit(context, body, span, false, *lhs, *rhs)
+                }
+                HMIRBuiltinOp::LOr { lhs, rhs } => {
+                    control::eval_short_circuit(context, body, span, true, *lhs, *rhs)
+                }
+                HMIRBuiltinOp::LNot(operand) => {
+                    arithmetic::eval_lnot(context, body, span, *operand)
+                }
                 HMIRBuiltinOp::Coerce {
                     mode,
                     value,
@@ -150,9 +162,6 @@ pub(crate) fn eval_expected(
                 } => coerce::eval_coerce(context, body, span, *mode, *value, *target),
                 HMIRBuiltinOp::EnumMember { value, target } => {
                     symbol::eval_enum_member(context, body, span, *value, *target)
-                }
-                HMIRBuiltinOp::Assign { target, op, value } => {
-                    place::eval_assign(context, body, span, *target, *op, *value)
                 }
                 HMIRBuiltinOp::AddressOf { operand, kind } => {
                     place::eval_address_of(context, body, span, *operand, *kind)
