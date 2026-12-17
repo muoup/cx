@@ -220,7 +220,7 @@ fn tagged(
     if declaration.role() == HMIRDeclarationRole::Definition {
         resolver.set_pending(ty, Some(id));
     }
-    type_value(context, ty, declaration.span())
+    Ok(type_value(context, ty, declaration.span()))
 }
 
 fn function_value(

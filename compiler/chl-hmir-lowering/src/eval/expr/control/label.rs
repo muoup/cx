@@ -7,7 +7,6 @@ use chl_log::{
     CHLResult,
     catalogue::{self, typecheck},
 };
-use chl_mir::{MIRBlockTarget, MIRInstructionKind};
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
@@ -23,12 +22,7 @@ use crate::{
         types,
     },
     log::hmir_error,
-    lower::types::lower_prototype,
-    value::{
-        HMIRValue,
-        address::{Addressable, HMIRAddress},
-        immediate::HMIRImmValue,
-    },
+    value::HMIRValue,
 };
 
 pub(crate) fn eval_label(
@@ -38,14 +32,10 @@ pub(crate) fn eval_label(
     name: &CHLIdent,
     statement: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let evaluated = !context.is_unevaluated();
     let ctx = require_jumpable_context(context, span)?;
-
-    if evaluated {
-        let target = ctx.label(name);
-        emit::runtime::flow::jump(context, target, span);
-        emit::runtime::flow::switch_to(context, target);
-    }
+    let target = ctx.label(name);
+    emit::runtime::flow::jump(context, target, span);
+    emit::runtime::flow::switch_to(context, target);
 
     eval(context, body, statement)
 }
@@ -55,13 +45,9 @@ pub(super) fn eval_goto(
     span: &TokenRange,
     name: &CHLIdent,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let evaluated = !context.is_unevaluated();
     let ctx = require_jumpable_context(context, span)?;
-
-    if evaluated {
-        let target = ctx.label(name);
-        emit::runtime::flow::jump(context, target, span);
-    }
+    let target = ctx.label(name);
+    emit::runtime::flow::jump(context, target, span);
 
     flow::diverged()
 }
@@ -72,28 +58,13 @@ pub(super) fn eval_indirect_goto(
     span: &TokenRange,
     target: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let evaluated = context.is_unevaluated();
-
     require_nonsafe(context, span, "indirect jump")?;
     require_jumpable_context(context, span)?;
 
-    if evaluated {
-        let ty = void_ptr_type(context, true, span);
-        let addr = eval(context, body, target)?.ready()?;
-
-        let value = coerce::implicit::standard(context, addr, ty, span)?;
-
-        let address = emit::runtime::value(context, &value, span)?;
-        let builder = context.runtime().builder();
-        let targets = builder
-            .address_labels()
-            .iter()
-            .map(|(_, block)| MIRBlockTarget::new(*block))
-            .collect();
-        
-        let jump = MIRInstructionKind::IndirectJump { address, targets };
-        context.runtime_mut().emit(jump, span.clone());
-    }
+    let ty = void_ptr_type(context, true, span);
+    let addr = eval(context, body, target)?.ready()?;
+    let value = coerce::implicit::standard(context, addr, ty, span)?;
+    emit::runtime::flow::indirect_jump(context, &value, span)?;
 
     flow::diverged()
 }
@@ -104,24 +75,14 @@ pub(super) fn eval_label_address(
     function: Option<HMIRDefID>,
     name: &CHLIdent,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let prototype = match (function, context.context()) {
-        (Some(def), _) => lower_prototype(context.env_mut(), def, span)?,
-        (None, FnContext::Runtime(runtime)) => runtime.builder().prototype().clone(),
-        (None, FnContext::Comptime(_)) => {
-            let required = ("label address".into(), "a function".into());
-            return Err(hmir_error(span, &typecheck::REQUIRED_CONTEXT, required).into());
-        }
-    };
-    let function = context.env_mut().module_mut().declare_function(prototype);
+    if function.is_none() && context.is_comptime() {
+        let required = ("label address".into(), "a function".into());
+        return Err(hmir_error(span, &typecheck::REQUIRED_CONTEXT, required).into());
+    }
     let ty = void_ptr_type(context, false, span);
-    let label = Addressable::Label {
-        function,
-        label: name.clone(),
-    };
-    Ok(Evaluation::Ready(HMIRValue::new(
-        ty,
-        HMIRImmValue::Address(HMIRAddress::new(label, 0)),
-    )))
+    Ok(Evaluation::Ready(emit::runtime::flow::label_address(
+        context, function, name, ty, span,
+    )?))
 }
 
 fn require_jumpable_context<'a>(

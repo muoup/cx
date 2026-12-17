@@ -4,16 +4,13 @@ use chl_hmir::{
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
 };
 use chl_log::{CHLResult, catalogue::typecheck};
-use chl_mir::{MIRFnPrototype, MIRFnSignature, MIRType, MIRTypeKind};
 use chl_tokens::TokenRange;
-use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
 
 use crate::{
     emit,
     env::{
         function::{
-            FnContext, LocalLoweringContext, RuntimeContext,
-            runtime::{Emission, RuntimeScope},
+            FnContext, LocalLoweringContext, RuntimeContext, runtime::RuntimeScope,
             scope::Bindings,
         },
         resolver::demand,
@@ -50,7 +47,7 @@ pub(crate) fn typed(
     as_is: bool,
     evaluate: impl FnOnce(&mut LocalLoweringContext) -> EvalResult<Evaluation<HMIRValue>>,
 ) -> EvalResult<Evaluation<HMIRTypeID>> {
-    let mut child = detached(context, Emission::Unevaluated, false, span)?;
+    let mut child = detached(context, true, false, span)?;
     let result = match evaluate(&mut child) {
         Err(EvalExit::Stop(StopReason::Runtime(RuntimeStop::Diverged))) => {
             return Ok(Evaluation::Ready(types::realize(
@@ -91,7 +88,7 @@ pub(crate) fn typed(
 
 pub(crate) fn detached<'parent, 'global, 'hmir>(
     context: &'parent mut LocalLoweringContext<'_, 'global, 'hmir>,
-    emission: Emission,
+    unevaluated: bool,
     deferred: bool,
     span: &TokenRange,
 ) -> CHLResult<LocalLoweringContext<'parent, 'global, 'hmir>> {
@@ -123,23 +120,16 @@ pub(crate) fn detached<'parent, 'global, 'hmir>(
             Ok((local, value, owned))
         })
         .collect::<CHLResult<Vec<_>>>()?;
-    let void = context
-        .env_mut()
-        .module_mut()
-        .intern_type(MIRType::new(MIRTypeKind::Void));
-    let prototype = MIRFnPrototype::new(
-        MIRFnSignature::new(Vec::new(), void, false, false),
-        LinkageMode::Static,
-        None,
-        CHLIdent::new("__chl_unevaluated"),
-        None,
-    );
-    let mut runtime = RuntimeContext::new(prototype, HMIRPlaceBrand::DETACHED);
-    runtime.set_emission(emission);
+    let mut runtime = RuntimeContext::unevaluated(HMIRPlaceBrand::DETACHED);
     runtime.set_from_comptime(from_comptime);
     runtime.freeze(frozen.clone());
     let evaluation = context.evaluation();
+    let expectations = match unevaluated {
+        true => context.expectations().unevaluated(),
+        false => context.expectations(),
+    };
     let mut child = context.child(None, FnContext::Runtime(runtime), Some(evaluation));
+    child.set_expectations(expectations);
     for (local, value) in runtime_captures {
         let value = shadow(&mut child, value, span)?;
         emit::storage::bind_local(&mut child, local, value);
@@ -167,7 +157,7 @@ pub(crate) fn detached<'parent, 'global, 'hmir>(
     Ok(child)
 }
 
-pub(crate) fn shadow(
+fn shadow(
     context: &mut LocalLoweringContext,
     value: HMIRValue,
     span: &TokenRange,

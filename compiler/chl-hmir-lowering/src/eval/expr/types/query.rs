@@ -13,10 +13,11 @@ use crate::{
     eval::{
         EvalResult, deduce, eval, eval_type,
         flow::Evaluation,
+        name::type_value,
         types::{self, qualify},
     },
     log::hmir_error,
-    value::{self, HMIRValue, immediate::HMIRImmValue},
+    value::{self, HMIRValue},
 };
 
 pub(crate) fn eval_type_op(
@@ -137,11 +138,6 @@ fn decay(context: &mut LocalLoweringContext, ty: HMIRTypeID, span: &TokenRange) 
         Some(pointee) => types::pointer(context.env_mut(), pointee, PointerKind::Standard, span),
         None => ty,
     }
-}
-
-fn type_value(context: &mut LocalLoweringContext, ty: HMIRTypeID, span: &TokenRange) -> HMIRValue {
-    let universe = types::universe(context.env_mut(), ty, span);
-    HMIRValue::new(universe, HMIRImmValue::Type(ty))
 }
 
 fn boolean(context: &mut LocalLoweringContext, holds: bool, span: &TokenRange) -> HMIRValue {

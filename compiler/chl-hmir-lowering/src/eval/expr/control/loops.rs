@@ -1,8 +1,7 @@
 use chl_hmir::{HMIRBodyContext, expr::HMIRExprID};
-use chl_mir::MIRInstructionKind;
 use chl_tokens::TokenRange;
 
-use super::{closing, comptime_truth, eval_condition, eval_truthy};
+use super::{closing, comptime_truth, eval_truthy};
 use crate::{
     emit,
     env::function::{LocalLoweringContext, runtime::Exit},
@@ -73,22 +72,21 @@ pub(crate) fn eval_while(
 
     emit::runtime::flow::switch_to(context, condition_block);
     let scope = emit::open_scope(context);
+    let cond_span = body.expr(condition).span();
     let Some(condition) =
-        flow::catch_diverged(eval_condition(context, body, condition))?.ready()?
+        flow::catch_diverged(eval_truthy(context, body, cond_span, condition))?.ready()?
     else {
         for block in [Some(body_block), increment_block, Some(exit)]
             .into_iter()
             .flatten()
         {
             emit::runtime::flow::switch_to(context, block);
-            context
-                .runtime_mut()
-                .emit(MIRInstructionKind::Unreachable, span.clone());
+            emit::runtime::flow::unreachable(context, span);
         }
         emit::close_scope(context, span);
         return flow::diverged();
     };
-    emit::runtime::flow::branch(context, condition, body_block, exit, span);
+    emit::runtime::flow::branch(context, &condition, body_block, exit, span)?;
 
     let continue_block = increment_block.unwrap_or(condition_block);
     let exits = Exit::new(exit, Some(continue_block), Vec::new());

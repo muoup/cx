@@ -14,7 +14,7 @@ use chl_tokens::TokenRange;
 use crate::{
     emit,
     env::{
-        function::{EvaluationID, FnContext, LocalLoweringContext, runtime::Emission},
+        function::{EvaluationID, FnContext, LocalLoweringContext},
         resolver::demand,
     },
     eval::{
@@ -266,6 +266,9 @@ fn declare(
         let hint = "take the function's address with '&' to store it";
         return Err(hmir_error(span, &typecheck::TYPE_REQUIREMENT, requirement).with_note(hint, None));
     }
+    if context.is_runtime() {
+        types::require_runtime(context.env(), ty, span)?;
+    }
     if !demand::complete(context.env_mut(), ty)? {
         let subject = format!("variable of type '{}'", types::name(context.env(), ty));
         return Err(hmir_error(span, &typecheck::INCOMPLETE_TYPE, subject));
@@ -375,16 +378,14 @@ fn eval_statements(
         ) {
             if final_statement {
                 // A yield can leave its block open until the enclosing expression merges its result.
-                if !context.is_unevaluated() {
-                    context.runtime_mut().set_emission(Emission::Suppressed);
-                }
+                context.runtime_mut().terminate();
                 return result;
             }
             dead = true;
-            unreachable(context);
+            emit::runtime::flow::enter_unreachable(context);
             continue;
         }
-        if last && dead && !reachable(context) {
+        if last && dead && !emit::runtime::flow::is_reachable(context) {
             result?;
             return flow::diverged();
         }
@@ -402,6 +403,17 @@ fn eval_statements(
             }
             result => {
                 let value = (result)?.ready()?;
+                if context.is_runtime()
+                    && !context.expectations().is_unevaluated()
+                    && let Some(ty) = value::as_type(&value)
+                {
+                    let subject = (
+                        format!("type '{}'", types::name(context.env(), ty)),
+                        "a runtime expression".into(),
+                    );
+                    let span = body.expr(*statement).span();
+                    return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, subject).into());
+                }
                 if !context.env().is_reference(value.ty()) && context.env().is_nodrop(value.ty()) {
                     let ty = types::name(context.env(), value.ty());
                     let span = body.expr(*statement).span();
@@ -410,22 +422,10 @@ fn eval_statements(
             }
         };
     }
-    if dead && !reachable(context) {
+    if dead && !emit::runtime::flow::is_reachable(context) {
         return flow::diverged();
     }
     Ok(Evaluation::Ready(value::unit(context.env())))
-}
-
-// Code after a divergence is still checked, in a block nothing jumps to unless a label or case inside it is entered
-fn unreachable(context: &mut LocalLoweringContext) {
-    if !context.is_unevaluated() {
-        let block = emit::runtime::flow::block(context, "unreachable");
-        emit::runtime::flow::switch_to(context, block);
-    }
-}
-
-fn reachable(context: &LocalLoweringContext) -> bool {
-    !context.is_unevaluated() && context.runtime().builder().current_block_reachable()
 }
 
 // Evaluates an expression in a scope of its own; a 'place' result is kept as the place it designates, unless the

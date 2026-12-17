@@ -7,7 +7,6 @@ use crate::{
     emit,
     env::function::{FnContext, LocalLoweringContext},
     eval::types,
-    lower::types::lower_type,
     value::{self, HMIRValue, place::HMIRPlaceID},
 };
 
@@ -28,35 +27,34 @@ pub(crate) fn initialize(
 pub(crate) fn tracked(
     context: &mut LocalLoweringContext,
     target: &HMIRValue,
-    span: &TokenRange,
+    _span: &TokenRange,
 ) -> CHLResult<Option<HMIRPlaceID>> {
     let Some(place) = value::as_place(target) else {
         return Ok(None);
     };
-    
+
     if types::bitfield(context.env(), target.ty()).is_some() {
         return Ok(None);
     }
-    
+
     let ty = context.env().referent(target.ty());
     let tracked = match context.context() {
         FnContext::Runtime(runtime) => {
-            if place.brand() != runtime.brand() {
+            let Some(meta) = runtime.place_meta(place) else {
                 return Ok(None);
-            }
-            let decl = runtime.builder().place(runtime.place(place));
-            let (stored, nodrop) = (decl.ty(), decl.nodrop());
-            let needs_nodrop = context.env().is_nodrop(ty);
-            let ty = lower_type(context.env_mut(), ty, span)?;
-            let module = context.env().module();
-            needs_nodrop == nodrop
-                && module.resolve_type(stored).kind() == module.resolve_type(ty).kind()
+            };
+            let env = context.env();
+            env.is_nodrop(ty) == meta.nodrop
+                && env.same_type(
+                    env.representation(meta.ty),
+                    env.representation(ty),
+                )
         }
         FnContext::Comptime(comptime) => comptime
             .slot(place)
             .is_some_and(|slot| context.env().same_type(slot.ty(), ty)),
     };
-    
+
     Ok(tracked.then_some(place))
 }
 

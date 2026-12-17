@@ -17,7 +17,7 @@ use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 
 use crate::{
-    env::function::{LocalLoweringContext, Permission},
+    env::function::LocalLoweringContext,
     log::hmir_error,
     value::{self, HMIRValue},
 };
@@ -54,7 +54,7 @@ pub(crate) fn require_nonsafe(
     span: &TokenRange,
     operation: &str,
 ) -> CHLResult<()> {
-    if !context.is_unevaluated() && context.permission() < Permission::Nonsafe {
+    if !context.expectations().allows_nonsafe() {
         return Err(hmir_error(
             span,
             &typecheck::UNSAFE_OPERATION,
@@ -69,7 +69,7 @@ pub(crate) fn require_impure(
     span: &TokenRange,
     operation: &str,
 ) -> CHLResult<()> {
-    if !context.is_unevaluated() && !context.expectations().allows_impure() {
+    if !context.expectations().allows_impure() {
         return Err(hmir_error(
             span,
             &typecheck::IMPURE_OPERATION,

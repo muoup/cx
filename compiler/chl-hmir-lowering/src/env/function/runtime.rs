@@ -1,6 +1,9 @@
 use rustc_hash::FxHashMap;
 
-use chl_hmir::body::{HMIRBodyID, HMIRLocalID};
+use chl_hmir::{
+    body::{HMIRBodyID, HMIRLocalID},
+    ty::HMIRTypeID,
+};
 use chl_mir::{
     MIRBasicBlockID, MIRFnPrototype, MIRFunction, MIRInstructionKind, MIRIntrinsic, MIRPlaceID,
     MIRRegister,
@@ -24,40 +27,66 @@ mod scope;
 
 pub(crate) use scope::{Defer, Exit, RuntimeScope};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Emission {
-    Enabled,
-    Suppressed,
-    Unevaluated,
+#[derive(Debug)]
+pub enum RuntimeSink {
+    Emit(MIRFunctionBuilder),
+    Unevaluated {
+        next_register: usize,
+        next_place: usize,
+        next_block: usize,
+        current_block: MIRBasicBlockID,
+    },
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PlaceMeta {
+    pub(crate) ty: HMIRTypeID,
+    pub(crate) nodrop: bool,
 }
 
 #[derive(Debug)]
 pub struct RuntimeContext {
-    builder: MIRFunctionBuilder,
+    sink: RuntimeSink,
     brand: HMIRPlaceBrand,
-    emission: Emission,
+    terminated: bool,
     from_comptime: bool,
-    splice_effects: Option<Vec<(usize, EscapeEffect)>>,
+    splice_effects: Vec<(usize, EscapeEffect)>,
     // The values known of the locals a detached context binds placeholders for
     frozen: Bindings,
 
     scopes: Scopes<RuntimeScope>,
     declared: usize,
+    places: Vec<PlaceMeta>,
     labels: FxHashMap<String, MIRBasicBlockID>,
 }
 
 impl RuntimeContext {
     pub fn new(prototype: MIRFnPrototype, brand: HMIRPlaceBrand) -> Self {
+        Self::with_sink(RuntimeSink::Emit(MIRFunctionBuilder::new(prototype)), brand)
+    }
+
+    pub fn unevaluated(brand: HMIRPlaceBrand) -> Self {
+        let sink = RuntimeSink::Unevaluated {
+            next_register: 0,
+            next_place: 0,
+            next_block: 1,
+            current_block: MIRBasicBlockID::new(0),
+        };
+        Self::with_sink(sink, brand)
+    }
+
+    fn with_sink(sink: RuntimeSink, brand: HMIRPlaceBrand) -> Self {
         Self {
-            builder: MIRFunctionBuilder::new(prototype),
+            sink,
             brand,
-            emission: Emission::Enabled,
+            terminated: false,
             from_comptime: false,
-            splice_effects: None,
+            splice_effects: Vec::new(),
             frozen: Bindings::default(),
 
             scopes: Scopes::default(),
             declared: 0,
+            places: Vec::new(),
             labels: FxHashMap::default(),
         }
     }
@@ -70,20 +99,46 @@ impl RuntimeContext {
         self.frozen = frozen;
     }
 
+    pub fn is_emitting(&self) -> bool {
+        matches!(self.sink, RuntimeSink::Emit(_))
+    }
+
+    pub fn is_terminated(&self) -> bool {
+        self.terminated
+    }
+
+    pub fn terminate(&mut self) {
+        self.terminated = true;
+    }
+
+    pub fn resume(&mut self) {
+        self.terminated = false;
+    }
+
+    pub fn sink(&self) -> &RuntimeSink {
+        &self.sink
+    }
+
+    pub fn sink_mut(&mut self) -> &mut RuntimeSink {
+        &mut self.sink
+    }
+
     pub fn builder(&self) -> &MIRFunctionBuilder {
-        &self.builder
+        match &self.sink {
+            RuntimeSink::Emit(builder) => builder,
+            RuntimeSink::Unevaluated { .. } => {
+                unreachable!("MIR builder requested in an unevaluated context")
+            }
+        }
     }
 
     pub fn builder_mut(&mut self) -> &mut MIRFunctionBuilder {
-        &mut self.builder
-    }
-
-    pub fn emission(&self) -> Emission {
-        self.emission
-    }
-
-    pub fn set_emission(&mut self, emission: Emission) {
-        self.emission = emission;
+        match &mut self.sink {
+            RuntimeSink::Emit(builder) => builder,
+            RuntimeSink::Unevaluated { .. } => {
+                unreachable!("MIR builder requested in an unevaluated context")
+            }
+        }
     }
 
     pub fn from_comptime(&self) -> bool {
@@ -95,13 +150,15 @@ impl RuntimeContext {
     }
 
     pub fn emit(&mut self, kind: MIRInstructionKind, span: TokenRange) {
-        if self.emission != Emission::Enabled {
+        if self.terminated {
             return;
         }
         let terminator = kind.is_terminator();
-        self.builder.emit(kind, span);
+        if let RuntimeSink::Emit(builder) = &mut self.sink {
+            builder.emit(kind, span);
+        }
         if terminator {
-            self.emission = Emission::Suppressed;
+            self.terminated = true;
         }
     }
 
@@ -120,6 +177,18 @@ impl RuntimeContext {
     pub(crate) fn place(&self, id: HMIRPlaceID) -> MIRPlaceID {
         debug_assert_eq!(id.brand(), self.brand, "a place of another function");
         MIRPlaceID::new(id.index())
+    }
+
+    pub(crate) fn record_place(&mut self, id: HMIRPlaceID, ty: HMIRTypeID, nodrop: bool) {
+        debug_assert_eq!(id.brand(), self.brand, "a place of another function");
+        debug_assert_eq!(id.index(), self.places.len(), "places are allocated sequentially");
+        self.places.push(PlaceMeta { ty, nodrop });
+    }
+
+    pub(crate) fn place_meta(&self, id: HMIRPlaceID) -> Option<PlaceMeta> {
+        (id.brand() == self.brand)
+            .then(|| self.places.get(id.index()).copied())
+            .flatten()
     }
 
     pub(crate) fn scopes(&self) -> &Scopes<RuntimeScope> {
@@ -164,34 +233,22 @@ impl RuntimeContext {
         None
     }
 
-    pub(crate) fn checking_splices(&self) -> bool {
-        self.splice_effects.is_some()
-    }
-
-    pub(crate) fn check_splices(&mut self) {
-        self.splice_effects = Some(Vec::new());
-    }
-
     pub(crate) fn begin_splice(&mut self) {
-        if let Some(effects) = &mut self.splice_effects {
-            effects.push((self.scopes.len(), EscapeEffect::Closed));
-        }
+        self.splice_effects
+            .push((self.scopes.len(), EscapeEffect::Closed));
     }
 
     pub(crate) fn end_splice(&mut self) -> EscapeEffect {
         self.splice_effects
-            .as_mut()
-            .and_then(Vec::pop)
-            .expect("a splice is being checked")
+            .pop()
+            .expect("a splice is open")
             .1
     }
 
     pub(crate) fn record_escape(&mut self, target: usize, jump: &'static str, span: &TokenRange) {
-        if let Some(effects) = &mut self.splice_effects {
-            for (boundary, effect) in effects {
-                if target < *boundary {
-                    effect.include(jump, span);
-                }
+        for (boundary, effect) in &mut self.splice_effects {
+            if target < *boundary {
+                effect.include(jump, span);
             }
         }
     }
@@ -235,7 +292,10 @@ impl RuntimeContext {
     }
 
     pub(crate) fn yield_value(&mut self, depth: usize, value: HMIRValue) {
-        let block = self.builder.current_block();
+        let block = match &self.sink {
+            RuntimeSink::Emit(builder) => builder.current_block(),
+            RuntimeSink::Unevaluated { current_block, .. } => *current_block,
+        };
         self.scopes.control_mut(depth).push_yield(block, value);
     }
 
@@ -243,12 +303,24 @@ impl RuntimeContext {
         if let Some(block) = self.labels.get(name.as_str()) {
             return *block;
         }
-        let block = self.builder.add_block(Some(name.clone()));
+        let block = match &mut self.sink {
+            RuntimeSink::Emit(builder) => builder.add_block(Some(name.clone())),
+            RuntimeSink::Unevaluated { next_block, .. } => {
+                let id = MIRBasicBlockID::new(*next_block);
+                *next_block += 1;
+                id
+            }
+        };
         self.labels.insert(name.to_string(), block);
         block
     }
 
     pub fn finish(self) -> MIRFunction {
-        self.builder.finish()
+        match self.sink {
+            RuntimeSink::Emit(builder) => builder.finish(),
+            RuntimeSink::Unevaluated { .. } => {
+                unreachable!("an unevaluated context cannot produce MIR")
+            }
+        }
     }
 }

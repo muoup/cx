@@ -12,7 +12,7 @@ use crate::{
     emit,
     env::function::{
         FnContext, LocalLoweringContext,
-        runtime::{Defer, Emission, RuntimeScope},
+        runtime::{Defer, RuntimeScope},
         scope::Bindings,
     },
     eval::{
@@ -44,7 +44,7 @@ pub(super) fn eval_defer(
         return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, invalid).into());
     }
     let operand_span = body.expr(operand).span();
-    let mut child = deduce::detached(context, Emission::Enabled, true, operand_span)?;
+    let mut child = deduce::detached(context, false, true, operand_span)?;
     let operand_span = operand_span.clone();
     match flow::catch(deferred(&mut child, body, operand), move |_| {
         Err(hmir_error(&operand_span, &typecheck::DEFER_FALLTHROUGH, ()).into())

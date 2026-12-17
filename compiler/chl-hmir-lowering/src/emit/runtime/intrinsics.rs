@@ -83,6 +83,12 @@ pub fn int(
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    if !context.runtime().is_emitting() {
+        return Ok(HMIRValue::new(
+            result,
+            runtime::register(context, result, span)?,
+        ));
+    }
     let (instruction, output) = match intrinsic {
         IntOp::Binary { op, lhs, rhs } => {
             let ((out, lhs, rhs), output) = binary(context, lhs, rhs, result, span)?;
@@ -158,6 +164,12 @@ pub fn float(
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    if !context.runtime().is_emitting() {
+        return Ok(HMIRValue::new(
+            result,
+            runtime::register(context, result, span)?,
+        ));
+    }
     let (instruction, output) = match intrinsic {
         FloatOp::Binary { op, lhs, rhs } => {
             let ((out, lhs, rhs), output) = binary(context, lhs, rhs, result, span)?;
@@ -205,6 +217,19 @@ pub fn pointer(
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    if !context.runtime().is_emitting() {
+        if let PointerOp::Diff { element, .. } = intrinsic {
+            let stride = layout(context.env_mut(), *element, span)?.size();
+            if stride == 0 {
+                let subject = ("a zero-sized element".into(), "pointer subtraction".into());
+                return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, subject));
+            }
+        }
+        return Ok(HMIRValue::new(
+            result,
+            runtime::register(context, result, span)?,
+        ));
+    }
     let (instruction, output) = match intrinsic {
         PointerOp::ToInt { ptr, target } => {
             let target_ty = lower_type(context.env_mut(), *target, span)?;
@@ -258,6 +283,12 @@ pub fn aggregate(
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    if !context.runtime().is_emitting() {
+        return Ok(HMIRValue::new(
+            result,
+            runtime::register(context, result, span)?,
+        ));
+    }
     let (instruction, output) = match intrinsic {
         AggregateOp::SumIndex { value, sum } => {
             let sum_ty = lower_type(context.env_mut(), *sum, span)?;
@@ -317,6 +348,19 @@ pub fn internal(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let unit = HMIRValue::new(result, HMIRImmValue::Unit);
+    if !context.runtime().is_emitting() {
+        return match intrinsic {
+            InternalOp::Bitcast { .. } => Ok(HMIRValue::new(
+                result,
+                runtime::register(context, result, span)?,
+            )),
+            InternalOp::Trap => {
+                context.runtime_mut().terminate();
+                Ok(unit)
+            }
+            InternalOp::Assert { .. } | InternalOp::Assume { .. } => Ok(unit),
+        };
+    }
     match intrinsic {
         InternalOp::Bitcast { value, target } => {
             let target_ty = lower_type(context.env_mut(), *target, span)?;
@@ -349,6 +393,15 @@ pub fn va(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let unit = HMIRValue::new(result, HMIRImmValue::Unit);
+    if !context.runtime().is_emitting() {
+        return match intrinsic {
+            VAOp::Start { .. } | VAOp::End { .. } => Ok(unit),
+            VAOp::Arg { .. } => Ok(HMIRValue::new(
+                result,
+                runtime::register(context, result, span)?,
+            )),
+        };
+    }
     match intrinsic {
         VAOp::Start { list, last } => {
             let list = runtime::value(context, list, span)?;

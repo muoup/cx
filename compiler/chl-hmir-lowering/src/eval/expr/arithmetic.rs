@@ -1,5 +1,5 @@
 use chl_hmir::{
-    HMIRBinaryOp, HMIRBodyContext, HMIROp, HMIRStageOp, HMIRTypeOp, HMIRUnaryOp,
+    HMIRBinaryOp, HMIRBodyContext, HMIROp, HMIRStageOp, HMIRUnaryOp,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
@@ -158,81 +158,16 @@ pub(crate) fn eval_binary(
     if matches!(op, HMIRBinaryOp::LAnd | HMIRBinaryOp::LOr) {
         return control::eval_short_circuit(context, body, span, op, lhs, rhs);
     }
-    if matches!(op, HMIRBinaryOp::Eq | HMIRBinaryOp::Neq)
-        && context.is_runtime()
-        && (is_type_expr(context, body, lhs) || is_type_expr(context, body, rhs))
-    {
-        return eval_type_equality(context, body, span, op, lhs, rhs);
-    }
     let lhs = (eval_operand(context, body, span, lhs))?.ready()?;
     let rhs = (eval_operand(context, body, span, rhs))?.ready()?;
     if matches!(op, HMIRBinaryOp::Eq | HMIRBinaryOp::Neq)
         && let (Some(a), Some(b)) = (value::as_type(&lhs), value::as_type(&rhs))
     {
-        let equal = types::alike(context.env(), a, b, true);
-        let result = match op {
-            HMIRBinaryOp::Eq => equal,
-            HMIRBinaryOp::Neq => !equal,
-            _ => unreachable!(),
-        };
-        let ty = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
-        return Ok(Evaluation::Ready(value::int(
-            context.env(),
-            result as i128,
-            ty,
-        )));
+        return Ok(Evaluation::Ready(type_equality(context, span, op, a, b)));
     }
     Ok(Evaluation::Ready(binary_operands(
         context, span, op, lhs, rhs,
     )?))
-}
-
-fn is_type_expr(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    expr: HMIRExprID,
-) -> bool {
-    match body.expr(expr).kind() {
-        HMIRExprKind::Type(_) => true,
-        HMIRExprKind::Op(HMIROp::TypeOp(
-            HMIRTypeOp::AsType(_)
-            | HMIRTypeOp::PointerInner(_)
-            | HMIRTypeOp::ReferenceInner(_)
-            | HMIRTypeOp::Member { .. }
-            | HMIRTypeOp::TypeOf(_)
-            | HMIRTypeOp::Decay(_)
-            | HMIRTypeOp::Unqualify(_)
-            | HMIRTypeOp::Aggregate { .. },
-        )) => true,
-        HMIRExprKind::Local(local) => context
-            .get_local(local)
-            .is_some_and(|value| value::as_type(value).is_some()),
-        HMIRExprKind::Def(def) => context
-            .env()
-            .symbols()
-            .resolve_definition(*def)
-            .declares_type(),
-        HMIRExprKind::Name { name: ident, tag } => {
-            if tag.is_some() {
-                return true;
-            }
-            let source = context.source();
-            let ids = context.env_mut().symbols_mut().lookup(source, ident, None);
-            if let Some(first) = ids.first() {
-                return context
-                    .env()
-                    .symbols()
-                    .resolve_definition(*first)
-                    .declares_type();
-            }
-            ident.root_name_ref().is_some_and(|root| {
-                chl_hir::intrinsic_types::INTRINSIC_TYPES
-                    .iter()
-                    .any(|(builtin, _)| *builtin == root.as_str())
-            })
-        }
-        _ => false,
-    }
 }
 
 fn eval_type_equality(
@@ -245,6 +180,16 @@ fn eval_type_equality(
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let lhs = eval_type(context, body, lhs)?.ready()?;
     let rhs = eval_type(context, body, rhs)?.ready()?;
+    Ok(Evaluation::Ready(type_equality(context, span, op, lhs, rhs)))
+}
+
+fn type_equality(
+    context: &mut LocalLoweringContext,
+    span: &TokenRange,
+    op: HMIRBinaryOp,
+    lhs: HMIRTypeID,
+    rhs: HMIRTypeID,
+) -> HMIRValue {
     let equal = types::alike(context.env(), lhs, rhs, true);
     let result = match op {
         HMIRBinaryOp::Eq => equal,
@@ -252,11 +197,7 @@ fn eval_type_equality(
         _ => unreachable!(),
     };
     let ty = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
-    Ok(Evaluation::Ready(value::int(
-        context.env(),
-        result as i128,
-        ty,
-    )))
+    value::int(context.env(), result as i128, ty)
 }
 
 fn eval_typed_binary(

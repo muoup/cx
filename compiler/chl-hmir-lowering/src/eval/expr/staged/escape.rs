@@ -2,13 +2,13 @@ use chl_log::catalogue::{mir, typecheck};
 use chl_tokens::TokenRange;
 
 use crate::{
-    env::function::{FnContext, LocalLoweringContext, runtime::Emission},
+    env::function::{FnContext, LocalLoweringContext},
     eval::{
-        EvalResult, deduce,
+        EvalResult,
         flow::{self, EvalExit, Evaluation},
     },
     log::hmir_error,
-    value::{HMIRValue, HMIRValueKind, immediate::HMIRImmValue, staged::EscapeEffect},
+    value::{HMIRValue, staged::EscapeEffect},
 };
 
 use super::expand;
@@ -20,23 +20,7 @@ pub(crate) fn materialize(
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let expectations = context.expectations();
     let allowed = expectations.allows_escape() || code.allows_escape();
-    let checking = context.is_runtime() && context.runtime().checking_splices();
-    if context.is_runtime()
-        && !context.is_unevaluated()
-        && matches!(
-            code.kind(),
-            HMIRValueKind::Quote(_)
-                | HMIRValueKind::Application(_)
-                | HMIRValueKind::Immediate(
-                    HMIRImmValue::Quote(_) | HMIRImmValue::Application(_) | HMIRImmValue::Opaque
-                )
-        )
-    {
-        let mut child = deduce::detached(context, Emission::Unevaluated, false, span)?;
-        child.runtime_mut().check_splices();
-        let code = deduce::shadow(&mut child, code.clone(), span)?.with_escape(allowed);
-        flow::catch_diverged(materialize(&mut child, code, span))?.ready()?;
-    }
+    let checking = context.is_runtime() && !expectations.is_unevaluated();
 
     if checking {
         context.runtime_mut().begin_splice();

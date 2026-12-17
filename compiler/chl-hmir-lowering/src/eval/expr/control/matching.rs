@@ -7,9 +7,7 @@ use chl_hmir::{
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
 };
 use chl_log::{CHLResult, catalogue::typecheck};
-use chl_mir::{
-    MIRBasicBlockID, MIRBlockTarget, MIRInstructionKind, expr::instruction::MIRInvalidationKind,
-};
+use chl_mir::{MIRBasicBlockID, expr::instruction::MIRInvalidationKind};
 use chl_tokens::TokenRange;
 
 use super::{closing, merge};
@@ -97,22 +95,22 @@ pub(crate) fn eval_match(
             None => emit::runtime::flow::block(context, "match.unreachable"),
         };
         let signed = matches!(context.env().resolve_kind(dispatch.ty()), HMIRTypeKind::Int(ty) if ty.signed());
-        let branch = MIRInstructionKind::CaseBranch {
-            value: emit::runtime::value(context, &dispatch, span)?,
+        let branches = cases
+            .iter()
+            .zip(&blocks)
+            .filter_map(|(case, block)| case.map(|value| (value, *block)))
+            .collect();
+        emit::runtime::flow::case_branch(
+            context,
+            &dispatch,
             signed,
-            cases: cases
-                .iter()
-                .zip(&blocks)
-                .filter_map(|(case, block)| case.map(|value| (value, MIRBlockTarget::new(*block))))
-                .collect(),
-            default: Some(MIRBlockTarget::new(default)),
-        };
-        context.runtime_mut().emit(branch, span.clone());
+            branches,
+            Some(default),
+            span,
+        )?;
         if catchall.is_none() {
             emit::runtime::flow::switch_to(context, default);
-            context
-                .runtime_mut()
-                .emit(MIRInstructionKind::Unreachable, span.clone());
+            emit::runtime::flow::unreachable(context, span);
         }
         let state = Match {
             subject,

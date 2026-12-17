@@ -52,16 +52,6 @@ pub(crate) fn eval_internal(
         }
     };
 
-    if context.is_unevaluated() {
-        return match context.env().resolve_kind(result) {
-            HMIRTypeKind::Unreachable => flow::diverged(),
-            _ => Ok(Evaluation::Ready(HMIRValue::new(
-                result,
-                emit::runtime::register(context, result, span)?,
-            ))),
-        };
-    }
-
     let value = emit::intrinsics::internal(context, &emit_op, result, span)?;
     match context.env().resolve_kind(result) {
         HMIRTypeKind::Unreachable => flow::diverged(),

@@ -179,7 +179,7 @@ pub(crate) fn define_aggregate(
                 .resolver_mut()
                 .reserve_nominal(placeholder, specialization)
         });
-        let value = type_value(context, reserved, span)?;
+        let value = type_value(context, reserved, span);
         storage::bind_local(context, local, value);
     }
     construct_type(context, body, aggregate.ty, reserved)

@@ -31,7 +31,7 @@ pub(crate) fn define(
         Some(name.clone()),
     );
     let reserved = context.env_mut().resolver_mut().reserve_nominal(placeholder, None);
-    let provisional = type_value(context, reserved, span)?;
+    let provisional = type_value(context, reserved, span);
     publish(context.env_mut(), provisional);
     let defined = evaluate(context, reserved);
     let recorded = context
@@ -53,7 +53,7 @@ pub(crate) fn define(
     if let Some(recorded) = recorded {
         types::verify_symbolic_layout(context.env_mut(), defined, recorded, span)?;
     }
-    type_value(context, defined, span)
+    Ok(type_value(context, defined, span))
 }
 
 fn reaches(

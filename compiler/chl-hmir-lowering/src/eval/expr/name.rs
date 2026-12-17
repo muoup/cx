@@ -64,16 +64,9 @@ pub(crate) fn type_value(
     context: &mut LocalLoweringContext,
     ty: HMIRTypeID,
     span: &TokenRange,
-) -> CHLResult<HMIRValue> {
-    if context.is_runtime() && !context.is_unevaluated() {
-        let subject = (
-            format!("type '{}'", types::name(context.env(), ty)),
-            "a runtime expression".into(),
-        );
-        return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, subject));
-    }
+) -> HMIRValue {
     let universe = types::universe(context.env_mut(), ty, span);
-    Ok(HMIRValue::new(universe, HMIRImmValue::Type(ty)))
+    HMIRValue::new(universe, HMIRImmValue::Type(ty))
 }
 
 pub(crate) fn intrinsic_type(

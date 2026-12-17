@@ -21,7 +21,7 @@ use chl_log::{CHLResult, catalogue::mir};
 use crate::{
     emit,
     env::{
-        function::{FnContext, LocalLoweringContext, runtime::Emission},
+        function::{FnContext, LocalLoweringContext},
         resolver::NominalSite,
     },
     eval::flow::Evaluation,
@@ -219,22 +219,25 @@ pub(crate) fn eval_expected(
         HMIRExprKind::Comptime(inner) => comptime::explicit(context, body, *inner, span, expected),
     }?;
 
-    result.chain(
-        context,
-        body,
-        None,
-        |value| Some(value.clone()),
-        move |context, _, value, _| match context.context() {
-            FnContext::Runtime(runtime) if runtime.emission() == Emission::Suppressed => {
-                flow::diverged()
-            }
-            FnContext::Runtime(_) => {
-                emit::runtime::record_expr(context, id, &value);
-                Ok(Evaluation::Ready(value))
-            }
-            FnContext::Comptime(_) => Ok(Evaluation::Ready(value)),
-        },
-    )
+    let finish = move |context: &mut LocalLoweringContext, value: HMIRValue| match context.context()
+    {
+        FnContext::Runtime(runtime) if runtime.is_terminated() => flow::diverged(),
+        FnContext::Runtime(_) => {
+            emit::runtime::record_expr(context, id, &value);
+            Ok(Evaluation::Ready(value))
+        }
+        FnContext::Comptime(_) => Ok(Evaluation::Ready(value)),
+    };
+    match result {
+        Evaluation::Ready(value) => finish(context, value),
+        Evaluation::Incomplete(_) => result.chain(
+            context,
+            body,
+            None,
+            |value| Some(value.clone()),
+            move |context, _, value, _| finish(context, value),
+        ),
+    }
 }
 
 pub(crate) fn eval_annotation(

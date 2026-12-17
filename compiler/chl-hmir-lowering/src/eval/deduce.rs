@@ -3,7 +3,7 @@ pub(crate) mod pattern;
 pub(crate) mod signature;
 
 pub(crate) use super::flow::{Incomplete, IncompleteReason};
-pub(crate) use super::subject::{detached, placeholder, shadow, shadowed, subject, typed};
+pub(crate) use super::subject::{detached, placeholder, shadowed, subject, typed};
 pub(crate) use arguments::{
     Deduction, Pending, bind, blocking, generated, generates_type, infer, infer_from_types,
     undeduced,
@@ -32,7 +32,7 @@ pub(crate) fn type_result(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let value = type_value(context, ty, span)?;
+    let value = type_value(context, ty, span);
     Ok(match array_bound(context, ty, span) {
         Some(bound) => Evaluation::Incomplete(
             bound.project(move |ty| HMIRValue::new(value.ty(), HMIRImmValue::Type(ty))),
@@ -95,7 +95,7 @@ pub(crate) fn hole_bound(
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let undefined = types::undefined_array(context, body, ty, element)?;
-    let universe = type_value(context, undefined, span)?.ty();
+    let universe = type_value(context, undefined, span).ty();
     let pending =
         array_bound(context, undefined, span).expect("an undefined array has a bound to infer");
     Ok(Evaluation::Incomplete(pending.without_fallback().project(
@@ -113,18 +113,9 @@ pub(crate) fn eval_hole(
         span,
         IncompleteReason::ExpectedType,
         None,
-        move |context, _, expected| Ok(Evaluation::Ready(type_constant(context, expected, &hole))),
+        move |context, _, expected| Ok(Evaluation::Ready(type_value(context, expected, &hole))),
     );
     Ok(Evaluation::Incomplete(incomplete))
-}
-
-pub(super) fn type_constant(
-    context: &mut LocalLoweringContext,
-    ty: HMIRTypeID,
-    span: &TokenRange,
-) -> HMIRValue {
-    let universe = types::universe(context.env_mut(), ty, span);
-    HMIRValue::new(universe, HMIRImmValue::Type(ty))
 }
 
 // Completes an evaluation from the type expected of it, unless a type is expected and the evaluation describes one

@@ -154,6 +154,15 @@ impl<'env, 'global, 'hmir> LocalLoweringContext<'env, 'global, 'hmir> {
         self.source
     }
 
+    pub(crate) fn without_signature<R>(&mut self, scoped: impl FnOnce(&mut Self) -> R) -> R {
+        let signature = self.signature.take();
+        let return_type = self.return_type.take();
+        let result = scoped(self);
+        self.signature = signature;
+        self.return_type = return_type;
+        result
+    }
+
     pub(crate) fn relocated<R>(
         &mut self,
         source: HMIRUnitID,
@@ -245,8 +254,8 @@ impl<'env, 'global, 'hmir> LocalLoweringContext<'env, 'global, 'hmir> {
         matches!(self.context, FnContext::Comptime(_))
     }
 
-    pub fn is_unevaluated(&self) -> bool {
-        matches!(&self.context, FnContext::Runtime(runtime) if runtime.emission() == runtime::Emission::Unevaluated)
+    pub fn is_emitting(&self) -> bool {
+        matches!(&self.context, FnContext::Runtime(runtime) if runtime.is_emitting())
     }
 
     pub fn detached_from_comptime(&self) -> bool {
@@ -265,12 +274,12 @@ impl<'env, 'global, 'hmir> LocalLoweringContext<'env, 'global, 'hmir> {
         self.evaluation
     }
 
-    pub fn permission(&self) -> Permission {
-        self.expectations.permission()
-    }
-
     pub fn expectations(&self) -> Expectations {
         self.expectations
+    }
+
+    pub fn set_expectations(&mut self, expectations: Expectations) {
+        self.expectations = expectations;
     }
 
     pub fn with_expectations<R>(

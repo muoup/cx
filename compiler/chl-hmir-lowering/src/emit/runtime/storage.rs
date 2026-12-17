@@ -116,17 +116,19 @@ pub fn adopt(
     source: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let address = runtime::value(context, source, span)?;
     let nodrop = context.env().is_nodrop(ty);
     let place = runtime::place(context, ty, name, nodrop, true, span)?;
     context.runtime_mut().declare(place);
 
-    let adopt = MIRInternalIntrinsic::AdoptPlace {
-        place: context.runtime().place(place),
-        address,
-    };
-    context.runtime_mut().emit_intrinsic(adopt, span.clone());
-    initialize(context, place, span);
+    if context.runtime().is_emitting() {
+        let address = runtime::value(context, source, span)?;
+        let adopt = MIRInternalIntrinsic::AdoptPlace {
+            place: context.runtime().place(place),
+            address,
+        };
+        context.runtime_mut().emit_intrinsic(adopt, span.clone());
+        initialize(context, place, span);
+    }
     Ok(declared(context, place, ty, span))
 }
 
@@ -183,6 +185,13 @@ pub fn lift(
     source: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    let inner = context.env().referent(source.ty());
+    if !context.runtime().is_emitting() {
+        return Ok(HMIRValue::new(
+            inner,
+            runtime::register(context, inner, span)?,
+        ));
+    }
     let origin = match source.kind() {
         HMIRValueKind::Reference(address) => {
             MIRBindable::Place(context.runtime().place(*address.base()))
@@ -199,7 +208,6 @@ pub fn lift(
             unreachable!("a lift reads out of local storage")
         }
     };
-    let inner = context.env().referent(source.ty());
     let source = target(context, source, span)?;
     let (out, result) = runtime::output(context, inner, span)?;
     let MIRTarget::Register(out) = out else {
@@ -223,6 +231,12 @@ pub fn read(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let inner = context.env().referent(source.ty());
+    if !context.runtime().is_emitting() {
+        return Ok(HMIRValue::new(
+            inner,
+            runtime::register(context, inner, span)?,
+        ));
+    }
     let unaligned = types::is_unaligned(context.env(), source.ty());
     let bitfield = types::bitfield(context.env(), source.ty())
         .map(|bitfield| MIRStoreBitfield::Source(access(context, inner, bitfield)));
@@ -240,6 +254,9 @@ pub fn write(
     value: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<()> {
+    if !context.runtime().is_emitting() {
+        return Ok(());
+    }
     let unaligned = types::is_unaligned(context.env(), target.ty());
     let bitfield = types::bitfield(context.env(), target.ty())
         .map(|bitfield| MIRStoreBitfield::Target(access(context, value.ty(), bitfield)));

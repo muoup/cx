@@ -15,11 +15,8 @@ use crate::{
     env::function::LocalLoweringContext,
     eval::{
         call::{self, dependent::Frame},
-        deduce::{
-            self,
-            pattern::{self, Form},
-        },
-        eval, staged, symbol, types,
+        deduce::pattern::{self, Form},
+        eval, name, staged, symbol, types,
     },
     log::hmir_error,
     value::{self, HMIRValue},
@@ -42,7 +39,7 @@ pub(super) fn unify(
         HMIRExprKind::Local(_) => {
             if let Some(index) = parameter(deduction.function, form) {
                 let actual = argument_type(context, form, actual, span);
-                let actual = deduce::type_constant(context, actual, span);
+                let actual = name::type_value(context, actual, span);
                 record(deduction, context, frame, index, actual, span)?;
             }
             Ok(())

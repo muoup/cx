@@ -20,7 +20,7 @@ use chl_util::identifier::CHLIdent;
 use crate::{
     env::function::{
         LocalLoweringContext,
-        runtime::{Emission, RuntimeScope},
+        runtime::{RuntimeScope, RuntimeSink},
         scope::Bindings,
     },
     eval::{aggregate::variant, call, staged, symbol, types},
@@ -62,7 +62,9 @@ pub(crate) fn record_expr(
     id: HMIRExprID,
     value: &HMIRValue,
 ) {
-    if context.runtime().emission() != Emission::Enabled
+    let runtime = context.runtime();
+    if !runtime.is_emitting()
+        || runtime.is_terminated()
         || !context
             .env()
             .lsp()
@@ -81,7 +83,9 @@ pub(crate) fn record_local(
     id: HMIRLocalID,
     value: &HMIRValue,
 ) {
-    if context.runtime().emission() != Emission::Enabled
+    let runtime = context.runtime();
+    if !runtime.is_emitting()
+        || runtime.is_terminated()
         || !context
             .env()
             .lsp()
@@ -239,6 +243,16 @@ pub fn immediate(
                 context, &callee, &args, ty, span,
             )?)
         }
+        (
+            HMIRImmValue::Type(_) | HMIRImmValue::Quote(_) | HMIRImmValue::Opaque,
+            _,
+        ) => {
+            return Err(hmir_error(
+                span,
+                &typecheck::COMPTIME_ONLY_TYPE,
+                types::name(context.env(), ty),
+            ));
+        }
         (immediate, _) => unreachable!("{immediate:?} has no runtime form"),
     })
 }
@@ -286,13 +300,23 @@ pub(crate) fn register(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRRegisterID> {
-    let ty = lower_type(context.env_mut(), ty, span)?;
-    let register = context
-        .runtime_mut()
-        .builder_mut()
-        .allocate_register(MIRRegisterDecl::new(ty, None));
+    let id = match context.runtime_mut().sink_mut() {
+        RuntimeSink::Emit(_) => {
+            let ty = lower_type(context.env_mut(), ty, span)?;
+            context
+                .runtime_mut()
+                .builder_mut()
+                .allocate_register(MIRRegisterDecl::new(ty, None))
+                .0
+        }
+        RuntimeSink::Unevaluated { next_register, .. } => {
+            let id = *next_register;
+            *next_register += 1;
+            id
+        }
+    };
 
-    Ok(HMIRRegisterID::new(register.0))
+    Ok(HMIRRegisterID::new(id))
 }
 
 // A fresh register for the result of an instruction, which holds it once the instruction is emitted
@@ -315,11 +339,23 @@ pub(crate) fn place(
     adopted: bool,
     span: &TokenRange,
 ) -> CHLResult<HMIRPlaceID> {
-    let ty = lower_type(context.env_mut(), ty, span)?;
-    let place = context
-        .runtime_mut()
-        .builder_mut()
-        .allocate_place(MIRPlaceDecl::new(ty, name, nodrop, adopted));
+    let id = match context.runtime_mut().sink_mut() {
+        RuntimeSink::Emit(_) => {
+            let mir_ty = lower_type(context.env_mut(), ty, span)?;
+            context
+                .runtime_mut()
+                .builder_mut()
+                .allocate_place(MIRPlaceDecl::new(mir_ty, name, nodrop, adopted))
+                .0
+        }
+        RuntimeSink::Unevaluated { next_place, .. } => {
+            let id = *next_place;
+            *next_place += 1;
+            id
+        }
+    };
+    let place = HMIRPlaceID::new(context.runtime().brand(), id);
+    context.runtime_mut().record_place(place, ty, nodrop);
 
-    Ok(HMIRPlaceID::new(context.runtime().brand(), place.0))
+    Ok(place)
 }

@@ -11,6 +11,7 @@ pub struct Expectations {
     pure: bool,
     escaping: bool,
     constexpr_only: bool,
+    unevaluated: bool,
 }
 
 impl Expectations {
@@ -20,7 +21,17 @@ impl Expectations {
             pure: false,
             escaping: false,
             constexpr_only: false,
+            unevaluated: false,
         }
+    }
+
+    pub fn unevaluated(mut self) -> Self {
+        self.unevaluated = true;
+        self
+    }
+
+    pub fn is_unevaluated(self) -> bool {
+        self.unevaluated
     }
 
     pub fn allowing_escape(mut self) -> Self {
@@ -46,10 +57,6 @@ impl Expectations {
         self.constexpr_only
     }
 
-    pub fn permission(self) -> Permission {
-        self.permission
-    }
-
     pub fn permitting(mut self, permission: Permission) -> Self {
         self.permission = permission;
         self
@@ -61,6 +68,10 @@ impl Expectations {
     }
 
     pub fn allows_impure(self) -> bool {
-        !self.pure || self.permission == Permission::Unsafe
+        self.unevaluated || !self.pure || self.permission == Permission::Unsafe
+    }
+
+    pub fn allows_nonsafe(self) -> bool {
+        self.unevaluated || self.permission >= Permission::Nonsafe
     }
 }

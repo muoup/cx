@@ -17,7 +17,7 @@ use chl_hmir::{
     expr::HMIRExprID,
     ty::{HMIRTypeID, HMIRTypeKind, PointerKind, aggregate::HMIRTypeSemantics, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
-use chl_mir::{MIRBasicBlockID, MIRValue};
+use chl_mir::MIRBasicBlockID;
 use chl_tokens::TokenRange;
 
 use crate::{
@@ -121,8 +121,9 @@ fn branch(
             };
 
             let declared = context.runtime().declared_places();
-            let condition = eval_condition(context, body, condition)?.ready()?;
-            emit::runtime::flow::branch(context, condition, then_block, else_block, span);
+            let cond_span = body.expr(condition).span();
+            let condition = eval_truthy(context, body, cond_span, condition)?.ready()?;
+            emit::runtime::flow::branch(context, &condition, then_block, else_block, span)?;
 
             emit::runtime::flow::switch_to(context, then_block);
             let place = else_branch.is_some();
@@ -209,6 +210,16 @@ pub(crate) fn merge(
             }
         }
     };
+    if let Some(ty) = ty
+        && matches!(context.env().resolve_kind(ty), HMIRTypeKind::Type(_))
+    {
+        return Err(crate::log::hmir_error(
+            span,
+            &chl_log::catalogue::typecheck::COMPTIME_ONLY_TYPE,
+            types::name(context.env(), ty),
+        )
+        .into());
+    }
     let result = match ty {
         Some(ty) => Some(emit::storage::scratch(context, ty, span)?),
         None => None,
@@ -289,18 +300,6 @@ pub(super) fn comptime_truth(condition: &HMIRValue) -> bool {
     value::as_int(condition).expect("a comptime condition reads as an integer constant") != 0
 }
 
-fn eval_condition(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    condition: HMIRExprID,
-) -> EvalResult<Evaluation<MIRValue>> {
-    let span = body.expr(condition).span();
-    let value = eval_truthy(context, body, span, condition)?.ready()?;
-    Ok(Evaluation::Ready(emit::runtime::value(
-        context, &value, span,
-    )?))
-}
-
 fn eval_truthy(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
@@ -328,13 +327,12 @@ pub(crate) fn eval_short_circuit(
         };
     }
 
-    let condition = emit::runtime::value(context, &left, span)?;
     let rhs_block = emit::runtime::flow::block(context, "logical.rhs");
     let short_block = emit::runtime::flow::block(context, "logical.short");
     let merge = emit::runtime::flow::block(context, "logical.merge");
     match or {
-        true => emit::runtime::flow::branch(context, condition, short_block, rhs_block, span),
-        false => emit::runtime::flow::branch(context, condition, rhs_block, short_block, span),
+        true => emit::runtime::flow::branch(context, &left, short_block, rhs_block, span)?,
+        false => emit::runtime::flow::branch(context, &left, rhs_block, short_block, span)?,
     }
 
     emit::runtime::flow::switch_to(context, rhs_block);

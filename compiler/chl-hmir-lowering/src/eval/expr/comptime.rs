@@ -126,7 +126,7 @@ fn evaluate(
             deduce::described_type(context, body, value, &span)?
                 .description()?
                 .and_then(context, body, move |context, _, ty| {
-                    Ok(Evaluation::Ready(type_value(context, ty, &span)?))
+                    Ok(Evaluation::Ready(type_value(context, ty, &span)))
                 })?
         }
         None => deduce::complete(context, body, value, expected, span)?,

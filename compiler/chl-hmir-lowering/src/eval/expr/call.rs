@@ -12,7 +12,6 @@ use chl_log::{
     CHLResult,
     catalogue::{mir, typecheck},
 };
-use chl_mir::MIRInstructionKind;
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
@@ -488,11 +487,9 @@ pub(crate) fn hmir_call(
             let value = variant::construct(context, ty, variant, payload, span)?;
             Ok(Evaluation::Ready(value))
         }
-        (None, Some(def)) if !context.is_unevaluated() => {
-            contract::call(context, def, &values, span, |context| {
-                finish(context, &callee, &values, return_type, span)
-            })
-        }
+        (None, Some(def)) => contract::call(context, def, &values, span, |context| {
+            finish(context, &callee, &values, return_type, span)
+        }),
         _ => finish(context, &callee, &values, return_type, span),
     }
 }
@@ -596,20 +593,11 @@ pub fn finish(
     if context.expectations().requires_constexpr() {
         require_constexpr_callee(context, callee, span)?;
     }
-    let result = match context.is_unevaluated() {
-        true => HMIRValue::new(
-            return_type,
-            emit::runtime::register(context, return_type, span)?,
-        ),
-        false => emit::call(context, callee, args, return_type, span)?,
-    };
+    let result = emit::call(context, callee, args, return_type, span)?;
 
     match context.env().resolve_kind(return_type) {
         HMIRTypeKind::Unreachable => {
-            context
-                .runtime_mut()
-                .emit(MIRInstructionKind::Unreachable, span.clone());
-
+            emit::runtime::flow::unreachable(context, span);
             flow::diverged()
         }
 
