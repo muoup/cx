@@ -125,22 +125,32 @@ fn comptime_while(
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let mut checks = pre_eval;
     let span = body.expr(condition).span();
+    
     loop {
-        if checks && !comptime_truth(&eval_truthy(context, body, span, condition)?.ready()?) {
-            break;
+        if checks {
+            let cond = eval_truthy(context, body, span, condition)?.ready()?;
+
+            if !comptime_truth(&cond) {
+                break;
+            }
         }
         checks = true;
 
         match eval_scoped(context, body, loop_body, false, None) {
-            Ok(Evaluation::Ready(_)) => {}
-            Ok(Evaluation::Incomplete(incomplete)) => return Err(incomplete.error().into()),
-            Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Break))) => break,
+            Ok(Evaluation::Ready(_)) |
             Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Continue))) => {}
+
+            Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Break))) => break,
+            Ok(Evaluation::Incomplete(incomplete)) => return Err(incomplete.error().into()),
+
+            // Miscellaneous propogated 'errors' like yield
             Err(exit) => return Err(exit),
         }
+        
         if let Some(increment) = increment {
             eval(context, body, increment)?.ready()?;
         }
     }
+    
     Ok(Evaluation::Ready(value::unit(context.env())))
 }

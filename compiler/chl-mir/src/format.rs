@@ -15,8 +15,8 @@ use crate::{
     },
     immediate::{MIRAddressable, MIRImmediate},
     ty::{
-        MIRBitfieldAccess, MIRField, MIRFloatType, MIRUndefined, MIRIntType, MIRTypeID, MIRTypeKind,
-        interface::MTRegistry,
+        MIRBitfieldAccess, MIRField, MIRFloatType, MIRIntType, MIRTypeID, MIRTypeKind,
+        MIRUndefined, interface::MTRegistry,
     },
     unit::{
         MIRGlobalID, MIRGlobalState, MIRGlobalVariable, MIRUnit,
@@ -24,8 +24,7 @@ use crate::{
         function::{MIRFnSignature, MIRFunction},
     },
     value::{
-        MIRBindable, MIRBlockTarget, MIRGlobalRef, MIRPlaceID, MIRRegisterID,
-        MIRTarget, MIRValue,
+        MIRBindable, MIRBlockTarget, MIRGlobalRef, MIRPlaceID, MIRRegisterID, MIRTarget, MIRValue,
     },
 };
 
@@ -263,7 +262,9 @@ impl<'a, T: MTRegistry + Sized> TypePrinter<'a, T> {
                     }
                 }
             }
-            MIRTypeKind::Builtin { name, layout } => write!(f, "builtin {name}[{} bytes]", layout.size()),
+            MIRTypeKind::Builtin { name, layout } => {
+                write!(f, "builtin {name}[{} bytes]", layout.size())
+            }
         }
     }
 
@@ -319,7 +320,9 @@ fn is_aggregate(kind: &MIRTypeKind) -> bool {
 fn aggregate_fields(kind: &MIRTypeKind) -> Option<&[MIRField]> {
     match kind {
         MIRTypeKind::Structured { fields, .. }
-        | MIRTypeKind::Union { variants: fields, .. }
+        | MIRTypeKind::Union {
+            variants: fields, ..
+        }
         | MIRTypeKind::TaggedUnion { variants: fields } => Some(fields),
         _ => None,
     }

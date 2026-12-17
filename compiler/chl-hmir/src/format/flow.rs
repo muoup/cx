@@ -134,7 +134,7 @@ impl Emitter<'_> {
                 self.close();
                 temp.unwrap_or_else(|| NONE.to_string())
             }
-            HMIRExprKind::Op(HMIROp::Control(
+            HMIRExprKind::Op(HMIROp::ControlOp(
                 op @ (HMIRControlOp::Defer(body)
                 | HMIRControlOp::Unsafe(body)
                 | HMIRControlOp::Escape(body)),

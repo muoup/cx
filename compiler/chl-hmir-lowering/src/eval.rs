@@ -150,7 +150,7 @@ pub(crate) fn eval_expected(
             HMIROp::EnumMember { value, target } => {
                 symbol::eval_enum_member(context, body, span, *value, *target)
             }
-            HMIROp::Control(control) => {
+            HMIROp::ControlOp(control) => {
                 control::eval_control(context, body, span, control, expected)
             }
             HMIROp::Assign { target, op, value } => {
@@ -162,7 +162,7 @@ pub(crate) fn eval_expected(
             HMIROp::Dereference(pointer) => place::eval_dereference(context, body, span, *pointer),
             HMIROp::StrConcat { lhs, rhs } => expr::string::concat(context, body, span, *lhs, *rhs),
             HMIROp::OwnershipOp(op) => place::eval_ownership(context, body, span, op),
-            HMIROp::Type(op) => types::query::eval_type_op(context, body, span, op),
+            HMIROp::TypeOp(op) => types::query::eval_type_op(context, body, span, op),
             HMIROp::AggregateOp(aggregate) => {
                 aggregate::eval_aggregate(context, body, span, aggregate)
             }

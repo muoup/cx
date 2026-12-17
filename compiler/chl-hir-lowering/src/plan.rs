@@ -19,6 +19,7 @@ use chl_util::identifier::CHLIdent;
 
 use crate::log::log_hir_error;
 
+
 pub(crate) enum DefSource<'h> {
     Type {
         ty: &'h HIRType,

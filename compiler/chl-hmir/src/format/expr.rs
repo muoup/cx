@@ -114,7 +114,7 @@ impl Emitter<'_> {
             | HMIRExprKind::Label { .. } => {
                 self.flow(id, false);
             }
-            HMIRExprKind::Op(HMIROp::Control(
+            HMIRExprKind::Op(HMIROp::ControlOp(
                 HMIRControlOp::Defer(_) | HMIRControlOp::Unsafe(_) | HMIRControlOp::Escape(_),
             )) => {
                 self.flow(id, false);
@@ -153,7 +153,7 @@ impl Emitter<'_> {
 
     pub(super) fn yield_atom(&mut self, id: HMIRExprID) {
         match self.printer.body().expr(id).kind() {
-            HMIRExprKind::Op(HMIROp::Control(_)) => self.stmt(id),
+            HMIRExprKind::Op(HMIROp::ControlOp(_)) => self.stmt(id),
             _ => {
                 let atom = self.atom(id);
                 self.line(format!("yield {atom}"));
@@ -185,10 +185,10 @@ impl Emitter<'_> {
                 self.close();
                 temp
             }
-            HMIROp::Control(HMIRControlOp::Defer(_) | HMIRControlOp::Unsafe(_) | HMIRControlOp::Escape(_)) => {
+            HMIROp::ControlOp(HMIRControlOp::Defer(_) | HMIRControlOp::Unsafe(_) | HMIRControlOp::Escape(_)) => {
                 self.flow(id, true)
             }
-            HMIROp::Control(HMIRControlOp::LabelAddress { .. }) => {
+            HMIROp::ControlOp(HMIRControlOp::LabelAddress { .. }) => {
                 let (head, args) = printer.native_parts(op);
                 let args = self.render(&args);
                 self.assign_temp(id, format!("{head} {}", args.join(", ")))
@@ -196,7 +196,7 @@ impl Emitter<'_> {
             _ => {
                 let (head, args) = printer.native_parts(op);
                 let mut args = self.render(&args);
-                let effect = matches!(op, HMIROp::Assign { .. } | HMIROp::Control(_));
+                let effect = matches!(op, HMIROp::Assign { .. } | HMIROp::ControlOp(_));
                 let text = match args.is_empty() {
                     true => head,
                     false => format!("{head} {}", args.join(", ")),

@@ -217,7 +217,7 @@ impl Locals<'_> {
                 HMIROp::Coerce { value, target, .. }
                 | HMIROp::EnumMember { value, target }
                 | HMIROp::Assign { value, target, .. } => children.extend([*value, *target]),
-                HMIROp::Control(control) => match control {
+                HMIROp::ControlOp(control) => match control {
                     HMIRControlOp::Return(value) | HMIRControlOp::Yield(value) => {
                         children.extend(value)
                     }
@@ -251,7 +251,7 @@ impl Locals<'_> {
                         }
                     }
                 },
-                HMIROp::Type(op) => match op {
+                HMIROp::TypeOp(op) => match op {
                     HMIRTypeOp::Equal(lhs, rhs) => children.extend([*lhs, *rhs]),
                     HMIRTypeOp::Aggregate { ty, pairs } => {
                         children.push(*ty);

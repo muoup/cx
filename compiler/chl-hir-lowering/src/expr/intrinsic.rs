@@ -1,21 +1,20 @@
-use std::slice::Iter;
-
-use chl_hir::ast::expression::{HIRExprKind, HIRExpression};
-use chl_hmir::expr::{
-    HMIRExprID, HMIRExprKind,
-    literal::HMIRLiteral,
-    op::{HMIROp, HMIROwnershipOp::{Adopt, Copy, Leak}, HMIRTypeOp},
+use chl_hir::ast::expression::HIRExpression;
+use chl_hmir::{
+    HMIRControlOp, HMIROwnershipOp, expr::{
+        HMIRExprID, HMIRExprKind, op::{
+            HMIROp,
+            HMIROwnershipOp::{Adopt, Copy, Leak},
+        },
+    },
 };
-use chl_intrinsics::{Intrinsic, IntrinsicSource};
 use chl_log::{
     CHLResult,
     catalogue::{parse, typecheck},
-    error::CHLError,
 };
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
-use crate::{body::BodyLowering, expr::lower_expr, log::log_hir_error};
+use crate::{body::BodyLowering, expr::lower_expr, log::log_hir_error} ;
 
 pub(crate) fn lower_intrinsic<'a>(
     context: &mut BodyLowering<'a>,
@@ -23,90 +22,70 @@ pub(crate) fn lower_intrinsic<'a>(
     args: &'a [HIRExpression],
     span: &TokenRange,
 ) -> CHLResult<HMIRExprID> {
-    let subject = format!("intrinsic '@{path}'");
-    let mut source = Arguments {
-        context,
-        args: args.iter(),
-        subject: &subject,
-        demanded: 0,
-        span,
+    let (start, next) = path.as_str().split_once('.').unwrap_or_else(|| (path.as_str(), ""));
+
+    let expr : HMIROp = match start {
+        "ownership" => lower_ownership_intrinsic(context, path, next, args, span)?.into(),
+        "control" => lower_control_intrinsic(context, path, next, args, span)?.into(),
+
+        _ => return log_hir_error(span, &parse::UNKNOWN_NAME, ("operator".into(), path.as_string()))
     };
-    let kind = match path.as_str() {
-        "adopt" => Some(HMIRExprKind::Op(HMIROp::OwnershipOp(Adopt(source.value()?)))),
-        "copy" => Some(HMIRExprKind::Op(HMIROp::OwnershipOp(Copy(source.value()?)))),
-        "leak" => Some(HMIRExprKind::Op(HMIROp::OwnershipOp(Leak(source.value()?)))),
-        "str.concat" => Some(HMIRExprKind::Op(HMIROp::StrConcat {
-            lhs: source.value()?,
-            rhs: source.value()?,
-        })),
-        path if path.starts_with("type.") => HMIRTypeOp::from_path(path, &mut source)?
-            .map(|op| HMIRExprKind::Op(HMIROp::Type(op))),
-        path => Intrinsic::from_path(path, &mut source)?.map(HMIRExprKind::Intrinsic),
-    };
-    let Some(kind) = kind else {
-        return log_hir_error(span, &parse::UNKNOWN_NAME, ("intrinsic".into(), format!("@{path}")));
-    };
-    if source.demanded != args.len() {
-        let count = (subject.clone(), source.demanded, args.len(), false);
-        return log_hir_error(span, &typecheck::ARGUMENT_COUNT, count);
-    }
-    Ok(source.context.push(kind, span))
+
+    Ok(context.push(HMIRExprKind::Op(expr), span))
 }
 
-struct Arguments<'c, 'a> {
-    context: &'c mut BodyLowering<'a>,
-    args: Iter<'a, HIRExpression>,
-    subject: &'c str,
-    demanded: usize,
-    span: &'c TokenRange,
-}
+fn lower_ownership_intrinsic<'a>(
+    context: &mut BodyLowering<'a>,
+    path: &CHLIdent,
+    next_path: &str,
+    args: &'a [HIRExpression],
+    span: &TokenRange,
+) -> CHLResult<HMIROwnershipOp> {
+    match next_path {
+        "adopt" => standard_single_op(context, args, span).map(HMIROwnershipOp::Adopt),
+        "leak" => standard_single_op(context, args, span).map(HMIROwnershipOp::Leak),
+        "move" => standard_single_op(context, args, span).map(HMIROwnershipOp::Move),
+        "copy" => standard_single_op(context, args, span).map(HMIROwnershipOp::Copy),
 
-impl<'a> Arguments<'_, 'a> {
-    fn next(&mut self) -> Option<&'a HIRExpression> {
-        self.demanded += 1;
-        self.args.next()
-    }
-
-    fn lowered(&mut self) -> CHLResult<HMIRExprID> {
-        match self.next() {
-            Some(arg) => lower_expr(self.context, arg),
-            None => Ok(self.context.push(HMIRExprKind::Literal(HMIRLiteral::Unit), self.span)),
-        }
-    }
-
-    fn not_literal<T>(&self, arg: &HIRExpression, literal: &str) -> CHLResult<T> {
-        let subject = format!("argument {} of {}", self.demanded, self.subject);
-        log_hir_error(&arg.range, &typecheck::UNEXPECTED_KIND, (subject, literal.into()))
+        _ => return log_hir_error(span, &parse::UNKNOWN_NAME, ("ownership intrinsic".into(), path.as_string()))
     }
 }
 
-impl IntrinsicSource<HMIRExprID, HMIRExprID> for Arguments<'_, '_> {
-    type Error = CHLError;
+fn lower_control_intrinsic<'a>(
+    _: &mut BodyLowering<'a>,
+    path: &CHLIdent,
+    next_path: &str,
+    args: &'a [HIRExpression],
+    span: &TokenRange,
+) -> CHLResult<HMIRControlOp> {
+    match next_path {
+        "break" => standard_unitary_op(args, span).map(|_| HMIRControlOp::Break),
+        "continue" => standard_unitary_op(args, span).map(|_| HMIRControlOp::Continue),
+        "unreachable" => standard_unitary_op(args, span).map(|_| HMIRControlOp::Unreachable),
 
-    fn value(&mut self) -> CHLResult<HMIRExprID> {
-        self.lowered()
+        _ => return log_hir_error(span, &parse::UNKNOWN_NAME, ("control intrinsic".into(), path.as_string()))
+    }
+}
+
+fn standard_unitary_op<'a>(
+    args: &'a [HIRExpression],
+    span: &TokenRange,
+) -> CHLResult<()> {
+    if args.len() != 0 {
+        return log_hir_error(span, &typecheck::ARGUMENT_COUNT, ("intrinsic".into(), 0, args.len(), false));
     }
 
-    fn ty(&mut self) -> CHLResult<HMIRExprID> {
-        self.lowered()
+    Ok(())
+}
+
+fn standard_single_op<'a>(
+    context: &mut BodyLowering<'a>,
+    args: &'a [HIRExpression],
+    span: &TokenRange,
+) -> CHLResult<HMIRExprID> {
+    if args.len() != 1 {
+        return log_hir_error(span, &typecheck::ARGUMENT_COUNT, ("intrinsic".into(), 1, args.len(), false));
     }
 
-    fn bool(&mut self) -> CHLResult<bool> {
-        match self.next() {
-            Some(HIRExpression { kind: HIRExprKind::BoolLiteral(value), .. }) => Ok(*value),
-            Some(arg) => self.not_literal(arg, "a bool literal"),
-            None => Ok(false),
-        }
-    }
-
-    fn string(&mut self) -> CHLResult<Option<String>> {
-        let Some(arg) = self.args.as_slice().first() else {
-            return Ok(None);
-        };
-        self.next();
-        match &arg.kind {
-            HIRExprKind::StringLiteral { val, .. } => Ok(Some(val.clone())),
-            _ => self.not_literal(arg, "a string literal"),
-        }
-    }
+    lower_expr(context, &args[0])
 }

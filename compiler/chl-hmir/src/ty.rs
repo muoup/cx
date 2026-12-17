@@ -70,22 +70,26 @@ pub struct HMIRGenericType<T, L, M, Q> {
 #[derive(Debug, Clone)]
 pub enum HMIRGenericTypeKind<T, L, Q> {
     // U_0
-    Void,
     Unreachable,
-    Str(Option<u64>),
+    Undefined(HMIRUndefined<T>),
+
+    Builtin { name: String, size: usize, alignment: usize }, // A complete type of unguaranteed layout, usable w/ intrinsics
+    
+    Void,
     Int(HMIRIntType),
     Float(HMIRFloatType),
     PointerTo { inner: T, kind: PointerKind },
     ReferenceTo { inner: T, bitfield: Option<HMIRBitfield>, unaligned: bool },
+    Str(Option<u64>), // not a const char* but a built-in 'str', indicating a zero-terminated unsized byte string
     Array { element: T, length: L },
     Function { signature: HMIRFnSignature<T>, decays: bool },
     Struct { fields: Vec<HMIRFieldDef<T>>, packed: bool },
     Union { fields: Vec<HMIRFieldDef<T>>, packed: bool },
     TaggedUnion { fields: Vec<HMIRFieldDef<T>> },
-    Undefined(HMIRUndefined<T>),
-    Builtin { name: String, size: usize, alignment: usize }, // A complete type whose structure only intrinsics interpret
-    Nominal { inner: T, strong_identifier: Option<NominalID> },
     Strong { inner: T, binding: Option<HMIRLocalID> },
+
+    // U_0 - transparent refs
+    Nominal { inner: T, strong_identifier: Option<NominalID> },
     Aligned { inner: T, alignment: L },
 
     // U_1

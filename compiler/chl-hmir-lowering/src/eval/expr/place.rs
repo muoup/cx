@@ -180,7 +180,7 @@ pub(crate) fn adoption(body: &HMIRBodyContext, expr: HMIRExprID) -> Option<(HMIR
         HMIRExprKind::Op(HMIROp::OwnershipOp(HMIROwnershipOp::Adopt(operand))) => {
             Some((*operand, false))
         }
-        HMIRExprKind::Op(HMIROp::Control(HMIRControlOp::Unsafe(inner))) => {
+        HMIRExprKind::Op(HMIROp::ControlOp(HMIRControlOp::Unsafe(inner))) => {
             adoption(body, *inner).map(|(operand, _)| (operand, true))
         }
         _ => None,

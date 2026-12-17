@@ -387,7 +387,7 @@ impl<'a> BodyLowering<'a> {
     }
 
     pub(crate) fn control(&mut self, op: HMIRControlOp, span: &TokenRange) -> HMIRExprID {
-        self.op(HMIROp::Control(op), span)
+        self.op(HMIROp::ControlOp(op), span)
     }
 
     pub(crate) fn ownership(&mut self, op: HMIROwnershipOp, span: &TokenRange) -> HMIRExprID {
@@ -403,7 +403,7 @@ impl<'a> BodyLowering<'a> {
     }
 
     pub(crate) fn type_op(&mut self, op: HMIRTypeOp, span: &TokenRange) -> HMIRExprID {
-        self.op(HMIROp::Type(op), span)
+        self.op(HMIROp::TypeOp(op), span)
     }
 
     pub(crate) fn expr_type(

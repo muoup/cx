@@ -42,8 +42,8 @@ pub enum HMIROp {
         rhs: HMIRExprID,
     },
 
-    Type(HMIRTypeOp),
-    Control(HMIRControlOp),
+    TypeOp(HMIRTypeOp),
+    ControlOp(HMIRControlOp),
     OwnershipOp(HMIROwnershipOp),
     AggregateOp(HMIRAggregateOp),
 }
@@ -230,10 +230,10 @@ impl HMIRControlOp {
 impl HMIROwnershipOp {
     pub fn path(&self) -> &'static str {
         match self {
-            Self::Adopt(_) => "adopt",
-            Self::Leak(_) => "leak",
-            Self::Move(_) => "move",
-            Self::Copy(_) => "copy",
+            Self::Adopt(_) => "ownership.adopt",
+            Self::Leak(_) => "ownership.leak",
+            Self::Move(_) => "ownership.move",
+            Self::Copy(_) => "ownership.copy",
         }
     }
 }
@@ -265,7 +265,6 @@ impl HMIRTypeOp {
         }
     }
 
-    // The inverse of 'path' for the queries that take only types or values; the structured ones have syntax of their own
     pub fn from_path<S: IntrinsicSource<HMIRExprID, HMIRExprID>>(
         path: &str,
         source: &mut S,
@@ -290,5 +289,29 @@ impl HMIRTypeOp {
             "type.equal" => Self::Equal(source.ty()?, source.ty()?),
             _ => return Ok(None),
         }))
+    }
+}
+
+impl Into<HMIROp> for HMIRAggregateOp {
+    fn into(self) -> HMIROp {
+        HMIROp::AggregateOp(self)
+    }
+}
+
+impl Into<HMIROp> for HMIRControlOp {
+    fn into(self) -> HMIROp {
+        HMIROp::ControlOp(self)
+    }
+}
+
+impl Into<HMIROp> for HMIRTypeOp {
+    fn into(self) -> HMIROp {
+        HMIROp::TypeOp(self)
+    }
+}
+
+impl Into<HMIROp> for HMIROwnershipOp {
+    fn into(self) -> HMIROp {
+        HMIROp::OwnershipOp(self)
     }
 }

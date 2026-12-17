@@ -1,7 +1,5 @@
 use crate::{
-    MIRIntType,
-    ty::{MIRFloatType, MIRTypeID},
-    value::{MIRGlobalRef, MIRPlaceID, MIRTarget, MIRValue},
+    MIRBlockTarget, MIRIntType, ty::{MIRFloatType, MIRTypeID}, value::{MIRGlobalRef, MIRPlaceID, MIRTarget, MIRValue},
 };
 
 #[derive(Debug, Clone)]
