@@ -27,7 +27,7 @@ void select(bool condition) {
     auto value = std::result::if_then_else(emit condition, emit make_owned(calls), emit make_error(calls))
         |> std::result::unwrap();
     int payload = value.value;
-    @leak(value);
+    @ownership.leak(value);
     if (payload != 7) return;
     printf("%d ", calls);
 

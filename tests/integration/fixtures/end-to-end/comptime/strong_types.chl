@@ -32,17 +32,17 @@ int main() {
     Node(int) tail = { .value = 1 };
     Node(int) head = { .next = &tail, .value = 0 };
     payload(long)* p = (payload(long)*)0;
-    printf("%d %d %d %d\n", !@type.equal(meters, int), @type.equal(meters, distance),
-        !@type.equal(meters, seconds), !@type.equal(std::vector(int), std::vector(meters)));
-    printf("%d %d %d %d\n", @type.equal(ignored(int), ignored(float)),
-        !@type.equal(payload(int), payload(float)),
-        !@type.equal(legacy(int), legacy(float)) && !@type.equal(returned(int), returned(float)),
-        !@type.equal(boxed(int), boxed(float)));
+    printf("%d %d %d %d\n", !@builtin.eq(type, meters, int), @builtin.eq(type, meters, distance),
+        !@builtin.eq(type, meters, seconds), !@builtin.eq(type, std::vector(int), std::vector(meters)));
+    printf("%d %d %d %d\n", @builtin.eq(type, ignored(int), ignored(float)),
+        !@builtin.eq(type, payload(int), payload(float)),
+        !@builtin.eq(type, legacy(int), legacy(float)) && !@builtin.eq(type, returned(int), returned(float)),
+        !@builtin.eq(type, boxed(int), boxed(float)));
     printf("%d %d %d\n", (int)d, width(&anonymous) == sizeof(int) && head.next->value == 1, argument_width(p));
     const meters qualified = m;
     StrongData data = { .value = 1 };
-    printf("%d %d %d %d\n", @type.equal(@type.unqualify(const meters), meters),
-        !@type.equal(scalar(int), scalar(float)), (int)qualified == 3 && data.value == 1,
-        @type.equal(compound(int), compound(int)));
+    printf("%d %d %d %d\n", @builtin.eq(type, @type.unqualify(const meters), meters),
+        !@builtin.eq(type, scalar(int), scalar(float)), (int)qualified == 3 && data.value == 1,
+        @builtin.eq(type, compound(int), compound(int)));
     return 0;
 }

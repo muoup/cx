@@ -22,7 +22,7 @@ std::result(socket, std::socket_error) socket::open(socket_kind kind) {
 
 std::result(void, std::socket_error) socket::close(socket this) {
     auto status = std::posix::raw::close(this.fd);
-    @leak(this);
+    @ownership.leak(this);
     return status_result(status);
 }
 

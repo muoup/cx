@@ -26,7 +26,7 @@ comptime type Tree(type T) => @strong struct : @nodrop {
 };
 
 struct AlignArr {
-    u8 buf[@type.align_of(AlignArr)];
+    u8 buf[@builtin.align_of(AlignArr)];
     long x;
 };
 
@@ -40,7 +40,7 @@ struct WithOffset {
 };
 
 void drop_tree(Tree(int) item) {
-    @leak(item);
+    @ownership.leak(item);
 }
 
 int main() {
@@ -49,11 +49,11 @@ int main() {
     @unpack(move root) { children: c, value: v };
     move c |> std::vector::drop_with(drop_tree);
 
-    printf("node %zu\n", @type.align_of(Node));
-    printf("list %zu\n", @type.align_of(List));
-    printf("tree_align %zu\n", @type.align_of(Tree(int)));
+    printf("node %zu\n", @builtin.align_of(Node));
+    printf("list %zu\n", @builtin.align_of(List));
+    printf("tree_align %zu\n", @builtin.align_of(Tree(int)));
     printf("tree_val %d\n", v);
-    printf("arr_align %zu %zu\n", @type.align_of(AlignArr), sizeof(AlignArr));
+    printf("arr_align %zu %zu\n", @builtin.align_of(AlignArr), sizeof(AlignArr));
     printf("offset %zu %zu\n", offsetof(WithOffset, tail), sizeof(WithOffset));
     return 0;
 }

@@ -1,13 +1,10 @@
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::cell::RefCell;
 
 use chl_hmir::{
-    HMIRAggregateOp, HMIRBodyContext, HMIRControlOp, HMIROp, HMIROwnershipOp, HMIRPattern,
+    HMIRAggregateOp, HMIRBodyContext, HMIRBuiltinOp, HMIRControlOp, HMIRInternalOp, HMIRMemberStep,
+    HMIROp, HMIROwnershipOp, HMIRPattern, HMIRStageOp, HMIRTempOp, HMIRTypeOp, HMIRVAOp,
     body::HMIRLocalID,
-    expr::{
-        HMIRExprID, HMIRExprKind,
-        op::{HMIRMemberStep, HMIRTypeOp},
-    },
+    expr::{HMIRExprID, HMIRExprKind},
     ty::aggregate::HMIRDeclaredMove,
 };
 use chl_log::CHLResult;
@@ -135,15 +132,6 @@ impl Locals<'_> {
             HMIRExprKind::ScopeAccess { base, .. }
             | HMIRExprKind::Comptime(base)
             | HMIRExprKind::Piped(base) => children.push(*base),
-            HMIRExprKind::Quote { params, body, .. } => {
-                for local in params {
-                    self.bind(*local);
-                }
-                children.push(*body);
-            }
-            HMIRExprKind::Reify { signature, value } => {
-                children.extend([*signature, *value]);
-            }
             HMIRExprKind::Let { local, initializer } => {
                 self.bind(*local);
                 children.extend(initializer);
@@ -193,36 +181,37 @@ impl Locals<'_> {
                     children.push(*arm);
                 }
             }
-            HMIRExprKind::Intrinsic(intrinsic) => {
-                let ids = RefCell::new(Vec::new());
-                intrinsic.map(
-                    |id| {
-                        ids.borrow_mut().push(*id);
-                        *id
-                    },
-                    |id| {
-                        ids.borrow_mut().push(*id);
-                        *id
-                    },
-                );
-                children.extend(ids.into_inner());
-            }
             HMIRExprKind::Op(op) => match op {
-                HMIROp::BinOp { lhs, rhs, .. } | HMIROp::StrConcat { lhs, rhs } => {
-                    children.extend([*lhs, *rhs]);
-                }
-                HMIROp::UnOp { operand, .. }
-                | HMIROp::AddressOf { operand, .. }
-                | HMIROp::Dereference(operand) => children.push(*operand),
-                HMIROp::Coerce { value, target, .. }
-                | HMIROp::EnumMember { value, target }
-                | HMIROp::Assign { value, target, .. } => children.extend([*value, *target]),
+                HMIROp::BuiltinOp(op) => match op {
+                    HMIRBuiltinOp::BinOp { ty, lhs, rhs, .. } => {
+                        children.extend([*ty, *lhs, *rhs]);
+                    }
+                    HMIRBuiltinOp::UnOp { ty, operand, .. } => {
+                        children.extend([*ty, *operand]);
+                    }
+                    HMIRBuiltinOp::Coerce { value, target, .. }
+                    | HMIRBuiltinOp::EnumMember { value, target }
+                    | HMIRBuiltinOp::Assign { value, target, .. } => {
+                        children.extend([*value, *target]);
+                    }
+                    HMIRBuiltinOp::AddressOf { operand, .. }
+                    | HMIRBuiltinOp::Dereference(operand)
+                    | HMIRBuiltinOp::SizeOf(operand)
+                    | HMIRBuiltinOp::AlignOf(operand) => children.push(*operand),
+                    HMIRBuiltinOp::OffsetOf { ty, member } => {
+                        children.push(*ty);
+                        for step in member {
+                            if let HMIRMemberStep::Index(index) = step {
+                                children.push(*index);
+                            }
+                        }
+                    }
+                },
                 HMIROp::ControlOp(control) => match control {
                     HMIRControlOp::Return(value) | HMIRControlOp::Yield(value) => {
                         children.extend(value)
                     }
                     HMIRControlOp::Unsafe(value)
-                    | HMIRControlOp::Escape(value)
                     | HMIRControlOp::Defer(value)
                     | HMIRControlOp::IndirectGoto(value) => children.push(*value),
                     _ => {}
@@ -233,6 +222,32 @@ impl Locals<'_> {
                     | HMIROwnershipOp::Move(value)
                     | HMIROwnershipOp::Copy(value),
                 ) => children.push(*value),
+                HMIROp::StageOp(stage) => match stage {
+                    HMIRStageOp::Quote { params, body, .. } => {
+                        for local in params {
+                            self.bind(*local);
+                        }
+                        children.push(*body);
+                    }
+                    HMIRStageOp::Reify { signature, value } => {
+                        children.extend([*signature, *value]);
+                    }
+                    HMIRStageOp::Escape(value) => children.push(*value),
+                },
+                HMIROp::InternalOp(internal) => match internal {
+                    HMIRInternalOp::Assert { condition, .. } | HMIRInternalOp::Assume(condition) => {
+                        children.push(*condition);
+                    }
+                    HMIRInternalOp::Trap => {}
+                },
+                HMIROp::VAOp(va) => match va {
+                    HMIRVAOp::Start { list, last } => children.extend([*list, *last]),
+                    HMIRVAOp::End { list } => children.push(*list),
+                    HMIRVAOp::Arg { list, ty } => children.extend([*list, *ty]),
+                },
+                HMIROp::TempOp(HMIRTempOp::StrConcat { lhs, rhs }) => {
+                    children.extend([*lhs, *rhs]);
+                }
                 HMIROp::AggregateOp(op) => match op {
                     HMIRAggregateOp::Member { base, .. } => children.push(*base),
                     HMIRAggregateOp::Index { base, index } => children.extend([*base, *index]),
@@ -252,18 +267,9 @@ impl Locals<'_> {
                     }
                 },
                 HMIROp::TypeOp(op) => match op {
-                    HMIRTypeOp::Equal(lhs, rhs) => children.extend([*lhs, *rhs]),
                     HMIRTypeOp::Aggregate { ty, pairs } => {
                         children.push(*ty);
                         children.extend(pairs.iter().map(|(_, value)| value));
-                    }
-                    HMIRTypeOp::OffsetOf { ty, member } => {
-                        children.push(*ty);
-                        for step in member {
-                            if let HMIRMemberStep::Index(index) = step {
-                                children.push(*index);
-                            }
-                        }
                     }
                     HMIRTypeOp::AsType(value)
                     | HMIRTypeOp::PointerInner(value)
@@ -272,8 +278,6 @@ impl Locals<'_> {
                     | HMIRTypeOp::TypeOf(value)
                     | HMIRTypeOp::Decay(value)
                     | HMIRTypeOp::Unqualify(value)
-                    | HMIRTypeOp::SizeOf(value)
-                    | HMIRTypeOp::AlignOf(value)
                     | HMIRTypeOp::IsInt(value)
                     | HMIRTypeOp::IsFloat(value)
                     | HMIRTypeOp::IsPointer(value)

@@ -49,7 +49,7 @@ pub(super) fn starts_type(data: &mut ParserData, position: TypePosition) -> CHLR
 
         keyword!(Type, Fn) => true,
         TokenKind::CompilerIdentifier(name) if !data.c_mode && !data.in_include() => {
-            matches!(name.as_str(), "strong" | "section")
+            matches!(name.as_str(), "strong" | "type" | "section")
         }
         operator!(Plus) | operator!(Minus) => qualified_type(data),
         operator!(Caret) => !data.c_mode,

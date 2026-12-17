@@ -16,7 +16,7 @@ int main() {
     std::swap(first, second);
     std::swap(second, second);
     printf("%d %d\n", first.value, second.value);
-    @leak(first);
-    @leak(second);
+    @ownership.leak(first);
+    @ownership.leak(second);
     return 0;
 }

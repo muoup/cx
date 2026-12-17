@@ -10,16 +10,18 @@ use chl_hmir::{
         aggregate::HMIRTypeSemantics, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
     },
 };
-use chl_intrinsics::{FloatIntrinsic, IntIntrinsic, InternalIntrinsic, PointerIntrinsic};
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 
 use crate::{
-    emit::{self, intrinsics},
+    emit::{
+        self, intrinsics,
+        op::{FloatOp, IntOp, InternalOp, PointerOp},
+    },
     env::{HMIREnvironment, function::LocalLoweringContext},
     eval::{
         EvalResult, arithmetic, eval_expected, eval_type, flow::Evaluation, place, storage,
-        types::{self, conversion_names},
+        types::{self, alike, conversion_names},
     },
     log::hmir_error,
     value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
@@ -61,7 +63,87 @@ pub(crate) fn eval_coerce(
         HMIRCoerceMode::CCast | HMIRCoerceMode::As => {
             explicit::standard(context, value, target, span)?
         }
+        _ => narrow_cast(context, mode, value, target, span)?,
     }))
+}
+
+fn narrow_cast(
+    context: &mut LocalLoweringContext,
+    mode: HMIRCoerceMode,
+    value: HMIRValue,
+    target: HMIRTypeID,
+    span: &TokenRange,
+) -> CHLResult<HMIRValue> {
+    let value = promotion::operand(context, value, span)?;
+    let path = mode.path();
+    let expect = |context: &LocalLoweringContext, ty: HMIRTypeID, ok: bool, expected: &str| {
+        if ok {
+            return Ok(());
+        }
+        let subject = format!("'{}' operand of '@{path}'", types::name(context.env(), ty));
+        Err(hmir_error(
+            span,
+            &typecheck::UNEXPECTED_KIND,
+            (subject, expected.into()),
+        ))
+    };
+
+    match mode {
+        HMIRCoerceMode::Int => {
+            expect(context, value.ty(), context.env().is_int(value.ty()), "an integer")?;
+            expect(context, target, context.env().is_int(target), "an integer type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::IntToFloat => {
+            expect(context, value.ty(), context.env().is_int(value.ty()), "an integer")?;
+            expect(context, target, context.env().is_float(target), "a floating type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::FloatToInt => {
+            expect(context, value.ty(), context.env().is_float(value.ty()), "a floating value")?;
+            expect(context, target, context.env().is_int(target), "an integer type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::Float => {
+            expect(context, value.ty(), context.env().is_float(value.ty()), "a floating value")?;
+            expect(context, target, context.env().is_float(target), "a floating type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::IntToPtr => {
+            expect(context, value.ty(), context.env().is_int(value.ty()), "an integer")?;
+            expect(context, target, context.env().is_pointer(target), "a pointer type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::PtrToInt => {
+            expect(context, value.ty(), context.env().is_pointer(value.ty()), "a pointer")?;
+            expect(context, target, context.env().is_int(target), "an integer type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::Bitcast => {
+            let env = context.env();
+            let compatible = match (env.resolve_kind(value.ty()), env.resolve_kind(target)) {
+                (
+                    HMIRTypeKind::PointerTo { kind: from, .. },
+                    HMIRTypeKind::PointerTo { kind: to, .. },
+                ) => {
+                    from >= to
+                        && (*to != PointerKind::Ref || alike(env, value.ty(), target, false))
+                }
+                (HMIRTypeKind::Int(from), HMIRTypeKind::Int(to)) => from.width() == to.width(),
+                _ => false,
+            };
+            if !compatible {
+                let subject = format!("'{}' operand of '@{path}'", types::name(env, value.ty()));
+                let expected = format!(
+                    "a pointer or an integer the size of '{}'",
+                    types::name(env, target)
+                );
+                return Err(hmir_error(span, &typecheck::UNEXPECTED_KIND, (subject, expected)));
+            }
+            intrinsics::internal(context, &InternalOp::Bitcast { value, target }, target, span)
+        }
+        HMIRCoerceMode::CCast | HMIRCoerceMode::As => unreachable!(),
+    }
 }
 
 // Collapses a type T&...& to T&, any non-reference type remains unchanged
@@ -110,30 +192,30 @@ pub(crate) fn cast(
     match (env.resolve_kind(value.ty()), env.resolve_kind(target)) {
         (HMIRTypeKind::Int(from), HMIRTypeKind::Int(_)) => {
             let sign_extend = from.signed() && from.width() != HMIRIntWidth::I1;
-            let cast = IntIntrinsic::Cast { value, target, sign_extend };
+            let cast = IntOp::Cast { value, target, sign_extend };
             intrinsics::int(context, &cast, target, span)
         }
         (HMIRTypeKind::Int(from), HMIRTypeKind::Float(_)) => {
-            let cast = IntIntrinsic::ToFloat { value, target, signed: from.signed() };
+            let cast = IntOp::ToFloat { value, target, signed: from.signed() };
             intrinsics::int(context, &cast, target, span)
         }
         (HMIRTypeKind::Int(from), HMIRTypeKind::PointerTo { .. }) => {
-            let cast = IntIntrinsic::ToPtr { value, sign_extend: from.signed() };
+            let cast = IntOp::ToPtr { value, sign_extend: from.signed() };
             intrinsics::int(context, &cast, target, span)
         }
         (HMIRTypeKind::Float(_), HMIRTypeKind::Int(to)) => {
-            let cast = FloatIntrinsic::ToInt { value, target, signed: to.signed() };
+            let cast = FloatOp::ToInt { value, target, signed: to.signed() };
             intrinsics::float(context, &cast, target, span)
         }
         (HMIRTypeKind::Float(_), HMIRTypeKind::Float(_)) => {
-            intrinsics::float(context, &FloatIntrinsic::Cast { value, target }, target, span)
+            intrinsics::float(context, &FloatOp::Cast { value, target }, target, span)
         }
         (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::Int(_)) => {
-            let cast = PointerIntrinsic::ToInt { ptr: value, target };
+            let cast = PointerOp::ToInt { ptr: value, target };
             intrinsics::pointer(context, &cast, target, span)
         }
         (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::PointerTo { .. }) => {
-            let cast = InternalIntrinsic::Bitcast { value, target };
+            let cast = InternalOp::Bitcast { value, target };
             intrinsics::internal(context, &cast, target, span)
         }
         _ => unreachable!("conversions are between scalar types"),

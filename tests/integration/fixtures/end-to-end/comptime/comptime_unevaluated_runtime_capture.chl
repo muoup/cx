@@ -5,7 +5,7 @@
 int main() {
     int runtime = 42;
     usize size = comptime sizeof(runtime);
-    bool same = comptime @type.equal(@type.reference_inner(@type.type_of(runtime)), int);
+    bool same = comptime @builtin.eq(type, @type.reference_inner(@type.type_of(runtime)), int);
     printf("%zu %d\n", size, (int) same);
     return 0;
 }

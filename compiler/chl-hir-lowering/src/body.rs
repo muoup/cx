@@ -7,10 +7,10 @@ use chl_hir::ast::{
     types::{HIRTagKind, HIRType},
 };
 use chl_hmir::{
-    HMIRAggregateOp, HMIRBodyContext, HMIRCoerceMode, HMIRControlOp, HMIRDefID, HMIRDefKind,
-    HMIRGlobal, HMIROp, HMIROwnershipOp,
+    HMIRAggregateOp, HMIRBodyContext, HMIRBuiltinOp, HMIRCoerceMode, HMIRControlOp, HMIRDefID,
+    HMIRDefKind, HMIRGlobal, HMIROp, HMIROwnershipOp, HMIRStageOp, HMIRTypeOp,
     body::{HMIRHole, HMIRLocal, HMIRLocalID},
-    expr::{HMIRExpr, HMIRExprID, HMIRExprKind, literal::HMIRLiteral, op::HMIRTypeOp},
+    expr::{HMIRExpr, HMIRExprID, HMIRExprKind, literal::HMIRLiteral},
     ty::{
         HMIRExprType, HMIRExprTypeKind,
         aggregate::{HMIRDeclaredMove, HMIRTypeSemantics},
@@ -159,8 +159,8 @@ impl<'a> BodyLowering<'a> {
         self.body.push_expr(HMIRExpr::new(kind, span.clone()))
     }
 
-    pub(crate) fn op(&mut self, op: HMIROp, span: &TokenRange) -> HMIRExprID {
-        self.push(HMIRExprKind::Op(op), span)
+    pub(crate) fn op(&mut self, op: impl Into<HMIROp>, span: &TokenRange) -> HMIRExprID {
+        self.push(HMIRExprKind::Op(op.into()), span)
     }
 
     pub(crate) fn hole(&mut self, span: &TokenRange) -> HMIRExprID {
@@ -387,15 +387,23 @@ impl<'a> BodyLowering<'a> {
     }
 
     pub(crate) fn control(&mut self, op: HMIRControlOp, span: &TokenRange) -> HMIRExprID {
-        self.op(HMIROp::ControlOp(op), span)
+        self.op(op, span)
     }
 
     pub(crate) fn ownership(&mut self, op: HMIROwnershipOp, span: &TokenRange) -> HMIRExprID {
-        self.op(HMIROp::OwnershipOp(op), span)
+        self.op(op, span)
     }
 
     pub(crate) fn aggregate_op(&mut self, op: HMIRAggregateOp, span: &TokenRange) -> HMIRExprID {
-        self.op(HMIROp::AggregateOp(op), span)
+        self.op(op, span)
+    }
+
+    pub(crate) fn builtin(&mut self, op: HMIRBuiltinOp, span: &TokenRange) -> HMIRExprID {
+        self.op(op, span)
+    }
+
+    pub(crate) fn stage(&mut self, op: HMIRStageOp, span: &TokenRange) -> HMIRExprID {
+        self.op(op, span)
     }
 
     pub(crate) fn type_of_types(&mut self, span: &TokenRange) -> HMIRExprID {
@@ -403,7 +411,7 @@ impl<'a> BodyLowering<'a> {
     }
 
     pub(crate) fn type_op(&mut self, op: HMIRTypeOp, span: &TokenRange) -> HMIRExprID {
-        self.op(HMIROp::TypeOp(op), span)
+        self.op(op, span)
     }
 
     pub(crate) fn expr_type(
@@ -425,8 +433,8 @@ impl<'a> BodyLowering<'a> {
         target: HMIRExprID,
         span: &TokenRange,
     ) -> HMIRExprID {
-        self.op(
-            HMIROp::Coerce {
+        self.builtin(
+            HMIRBuiltinOp::Coerce {
                 mode,
                 value,
                 target,

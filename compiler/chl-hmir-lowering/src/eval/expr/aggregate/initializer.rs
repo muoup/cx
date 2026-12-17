@@ -6,14 +6,13 @@ use chl_hmir::{
         context::HMIRTypeContext, intrinsic::HMIRIntWidth,
     },
 };
-use chl_intrinsics::AggregateIntrinsic;
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use super::variant;
 use crate::{
-    emit,
+    emit::{self, op::AggregateOp},
     env::function::LocalLoweringContext,
     eval::{EvalResult, coerce, eval_expected, eval_type, flow::{EvalExit, Evaluation}, types},
     log::hmir_error,
@@ -112,7 +111,7 @@ pub(crate) fn initialize(
             hmir_error(span, &typecheck::TYPE_REQUIREMENT, requirement).with_note(note, None),
         );
     }
-    let init = AggregateIntrinsic::Init { ty, fields: fields.to_vec() };
+    let init = AggregateOp::Init { ty, fields: fields.to_vec() };
     emit::intrinsics::aggregate(context, &init, ty, span)
 }
 

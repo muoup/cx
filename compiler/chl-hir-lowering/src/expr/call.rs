@@ -1,6 +1,8 @@
 use chl_hir::ast::expression::{HIRBinOp, HIRExprKind, HIRExpression, HIRUnOp};
-use chl_hmir::{HMIRControlOp, expr::{HMIRExprID, HMIRExprKind}};
-use chl_intrinsics::{Intrinsic, VAIntrinsic};
+use chl_hmir::{
+    HMIRStageOp, HMIRVAOp,
+    expr::{HMIRExprID, HMIRExprKind},
+};
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
@@ -51,7 +53,7 @@ pub(crate) fn lower_call<'a>(
 ) -> CHLResult<HMIRExprID> {
     if let HIRExprKind::UnOp { operator: HIRUnOp::Escape, operand } = &call.kind {
         let lowered = lower_call(context, operand, piped, append)?;
-        return Ok(context.control(HMIRControlOp::Escape(lowered), &call.range));
+        return Ok(context.stage(HMIRStageOp::Escape(lowered), &call.range));
     }
     match &call.kind {
         HIRExprKind::Call { callee, args } => {
@@ -160,19 +162,16 @@ fn lower_builtin_call<'a>(
     args: &[&'a HIRExpression],
     span: &TokenRange,
 ) -> CHLResult<Option<HMIRExprID>> {
-    let intrinsic = match (name, args) {
-        ("va_start" | "__builtin_va_start", [list, last]) => VAIntrinsic::Start {
+    let op = match (name, args) {
+        ("va_start" | "__builtin_va_start", [list, last]) => HMIRVAOp::Start {
             list: lower_expr(context, list)?,
             last: lower_expr(context, last)?,
         },
-        ("va_end" | "__builtin_va_end", [list]) => VAIntrinsic::End {
+        ("va_end" | "__builtin_va_end", [list]) => HMIRVAOp::End {
             list: lower_expr(context, list)?,
         },
         _ => return Ok(None),
     };
 
-    Ok(Some(context.push(
-        HMIRExprKind::Intrinsic(Intrinsic::VA(intrinsic)),
-        span,
-    )))
+    Ok(Some(context.op(op, span)))
 }

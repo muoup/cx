@@ -13,7 +13,7 @@ void apply(comptime type T = _, comptime fn callback(^T) -> ^void, T value) {
 }
 
 int sum(comptime type T = _, T first, T second) {
-    @internal.assert(@type.equal(T, int), "expected an unqualified int");
+    @internal.assert(@builtin.eq(type, T, int), "expected an unqualified int");
     return first + second;
 }
 

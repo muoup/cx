@@ -7,11 +7,11 @@ int main() {
         .data = 1
     };
 
-    Resource adopted = @unsafe(@adopt(value));
+    Resource adopted = @unsafe(@ownership.adopt(value));
     move adopted |> Resource::drop();
     return 0;
 }
 
 void Resource::drop(Resource this) {
-    @leak(this);
+    @ownership.leak(this);
 }

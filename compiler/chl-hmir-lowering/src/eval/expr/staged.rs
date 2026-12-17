@@ -11,7 +11,7 @@ pub(crate) use quote::{
 pub(crate) use reify::{call_closure, eval_reify, function as reify_function};
 
 use chl_hmir::{
-    HMIRBodyContext, HMIRContract, HMIRFnSignature, HMIRFunctionStage,
+    HMIRBodyContext, HMIRContract, HMIRFnSignature, HMIRFunctionStage, HMIROp, HMIRStageOp,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{Contextuality, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
     unit::function::HMIRFnParam,
@@ -230,11 +230,11 @@ pub(crate) fn argument(
     }
     let span = body.expr(operand).span();
     let value = match body.expr(operand).kind() {
-        HMIRExprKind::Quote {
+        HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote {
             params,
             body: root,
             qualifier,
-        } if params.is_empty() => quote::capture(context, body, params, *root, *qualifier, span)?,
+        })) if params.is_empty() => quote::capture(context, body, params, *root, *qualifier, span)?,
         _ if !matches!(context.env().resolve_kind(target), HMIRTypeKind::Staged(..)) => {
             eval_expected(context, body, operand, Some(target))?
         }

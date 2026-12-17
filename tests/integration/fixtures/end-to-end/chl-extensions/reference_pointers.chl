@@ -9,10 +9,10 @@ int update(State ref* state) safe {
     return (*state).value;
 }
 
-bool is_ref(comptime type T = _, T value) => @type.equal(T, State ref*);
-bool is_raw(comptime type T = _, T value) => @type.equal(T, State*);
+bool is_ref(comptime type T = _, T value) => @builtin.eq(type, T, State ref*);
+bool is_raw(comptime type T = _, T value) => @builtin.eq(type, T, State*);
 
-bool matches_pointee(comptime type T = _, T* value) => @type.equal(T, State);
+bool matches_pointee(comptime type T = _, T* value) => @builtin.eq(type, T, State);
 
 bool check_nonnull(int* raw) safe {
     int nonnull* checked = raw as int nonnull*;

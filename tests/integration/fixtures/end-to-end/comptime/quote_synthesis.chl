@@ -24,7 +24,7 @@ comptime ^void synthesized() {
 
 comptime ^void stored() {
     auto g = |^int x| => emit (x + 10);
-    auto h = @copy(g);
+    auto h = @ownership.copy(g);
     return emit .{ use(h); use(dbl); printf("%d\n", g(emit 5)); };
 }
 

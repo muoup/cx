@@ -13,12 +13,12 @@ int main() {
     Pair* ptr = malloc(sizeof(Pair));
     *ptr = (Pair) { .left = 1, .right = 2 };
 
-    Pair alias = @unsafe(@adopt(*ptr));
+    Pair alias = @unsafe(@ownership.adopt(*ptr));
     alias.right = 20;
     printf("%d\n", (*ptr).right);
 
     auto reference = &*ptr;
-    Pair through = @unsafe(@adopt(*reference));
+    Pair through = @unsafe(@ownership.adopt(*reference));
     through.right = 30;
     printf("%d\n", (*ptr).right);
 

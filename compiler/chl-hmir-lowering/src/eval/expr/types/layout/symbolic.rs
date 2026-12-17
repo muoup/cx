@@ -1,6 +1,6 @@
 use chl_hmir::{
-    HMIRBodyContext, HMIRDefID, HMIRDefKind, HMIRFunction,
-    expr::{HMIRExprID, HMIRExprKind, op::HMIRMemberStep},
+    HMIRBodyContext, HMIRDefID, HMIRDefKind, HMIRFunction, HMIRMemberStep,
+    expr::{HMIRExprID, HMIRExprKind},
     ty::{
         HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRFieldDef,
         context::HMIRTypeContext,

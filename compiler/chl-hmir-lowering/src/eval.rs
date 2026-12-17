@@ -12,7 +12,7 @@ pub(crate) use expr::{
 pub(crate) use flow::EvalResult;
 
 use chl_hmir::{
-    HMIRBodyContext, HMIROp,
+    HMIRBodyContext, HMIRBuiltinOp, HMIROp, HMIRStageOp, HMIRTempOp,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{Contextuality, HMIRExprTypeKind, HMIRTypeID},
 };
@@ -136,35 +136,70 @@ pub(crate) fn eval_expected(
         } => control::eval_label(context, body, span, name, *statement),
 
         HMIRExprKind::Op(op) => match op {
-            HMIROp::BinOp { op, lhs, rhs } => {
-                arithmetic::eval_binary(context, body, span, *op, *lhs, *rhs)
-            }
-            HMIROp::UnOp { op, operand } => {
-                arithmetic::eval_unary(context, body, span, *op, *operand)
-            }
-            HMIROp::Coerce {
-                mode,
-                value,
-                target,
-            } => coerce::eval_coerce(context, body, span, *mode, *value, *target),
-            HMIROp::EnumMember { value, target } => {
-                symbol::eval_enum_member(context, body, span, *value, *target)
-            }
+            HMIROp::BuiltinOp(op) => match op {
+                HMIRBuiltinOp::BinOp { op, ty, lhs, rhs } => {
+                    arithmetic::eval_binary(context, body, span, *op, *ty, *lhs, *rhs)
+                }
+                HMIRBuiltinOp::UnOp { op, ty, operand } => {
+                    arithmetic::eval_unary(context, body, span, *op, *ty, *operand)
+                }
+                HMIRBuiltinOp::Coerce {
+                    mode,
+                    value,
+                    target,
+                } => coerce::eval_coerce(context, body, span, *mode, *value, *target),
+                HMIRBuiltinOp::EnumMember { value, target } => {
+                    symbol::eval_enum_member(context, body, span, *value, *target)
+                }
+                HMIRBuiltinOp::Assign { target, op, value } => {
+                    place::eval_assign(context, body, span, *target, *op, *value)
+                }
+                HMIRBuiltinOp::AddressOf { operand, kind } => {
+                    place::eval_address_of(context, body, span, *operand, *kind)
+                }
+                HMIRBuiltinOp::Dereference(pointer) => {
+                    place::eval_dereference(context, body, span, *pointer)
+                }
+                HMIRBuiltinOp::SizeOf(_)
+                | HMIRBuiltinOp::AlignOf(_)
+                | HMIRBuiltinOp::OffsetOf { .. } => {
+                    types::eval_layout(context, body, span, op)
+                }
+            },
             HMIROp::ControlOp(control) => {
                 control::eval_control(context, body, span, control, expected)
             }
-            HMIROp::Assign { target, op, value } => {
-                place::eval_assign(context, body, span, *target, *op, *value)
-            }
-            HMIROp::AddressOf { operand, kind } => {
-                place::eval_address_of(context, body, span, *operand, *kind)
-            }
-            HMIROp::Dereference(pointer) => place::eval_dereference(context, body, span, *pointer),
-            HMIROp::StrConcat { lhs, rhs } => expr::string::concat(context, body, span, *lhs, *rhs),
             HMIROp::OwnershipOp(op) => place::eval_ownership(context, body, span, op),
             HMIROp::TypeOp(op) => types::query::eval_type_op(context, body, span, op),
             HMIROp::AggregateOp(aggregate) => {
                 aggregate::eval_aggregate(context, body, span, aggregate)
+            }
+            HMIROp::StageOp(stage) => match stage {
+                HMIRStageOp::Quote {
+                    params,
+                    body: root,
+                    qualifier,
+                } => staged::eval_quote(context, body, params, *root, *qualifier, span, expected),
+                HMIRStageOp::Reify { signature, value } => {
+                    staged::eval_reify(context, body, span, *signature, *value)
+                }
+                HMIRStageOp::Escape(operand) => {
+                    let expectations = context.expectations().allowing_escape();
+                    flow::scoped(context, expectations, |context| {
+                        eval_expected(context, body, *operand, expected)
+                    })?
+                    .map(context, |context, value| {
+                        let allowed = staged::is_code(context, value.ty());
+                        Ok(value.with_escape(allowed))
+                    })
+                }
+            },
+            HMIROp::InternalOp(internal) => {
+                expr::intrinsic::eval_internal(context, body, span, internal)
+            }
+            HMIROp::VAOp(va) => expr::intrinsic::eval_va(context, body, span, va),
+            HMIROp::TempOp(HMIRTempOp::StrConcat { lhs, rhs }) => {
+                expr::string::concat(context, body, span, *lhs, *rhs)
             }
         },
 
@@ -182,15 +217,6 @@ pub(crate) fn eval_expected(
 
         HMIRExprKind::Hole(_) => deduce::eval_hole(context, span),
         HMIRExprKind::Comptime(inner) => comptime::explicit(context, body, *inner, span, expected),
-        HMIRExprKind::Quote {
-            params,
-            body: root,
-            qualifier,
-        } => staged::eval_quote(context, body, params, *root, *qualifier, span, expected),
-        HMIRExprKind::Reify { signature, value } => {
-            staged::eval_reify(context, body, span, *signature, *value)
-        }
-        HMIRExprKind::Intrinsic(op) => expr::intrinsic::eval_intrinsic(context, body, span, op),
     }?;
 
     result.chain(

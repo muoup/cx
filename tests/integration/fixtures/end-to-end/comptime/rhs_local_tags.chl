@@ -26,6 +26,6 @@ int main() {
     p.second = p.first;
     struct Node global = { .outer = 1 };
     printf("%d %d %d %d %d\n", head.link.next->content, width(wider), p.second.value,
-        Link * 2 + global.outer - 4, @type.equal(label(int), label(int)) && !@type.equal(label(int), label(float)));
+        Link * 2 + global.outer - 4, @builtin.eq(type, label(int), label(int)) && !@builtin.eq(type, label(int), label(float)));
     return 0;
 }

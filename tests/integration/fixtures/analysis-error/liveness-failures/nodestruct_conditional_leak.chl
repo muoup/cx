@@ -9,7 +9,7 @@ int bad() {
     };
 
     if (cond) {
-        @leak(value);
+        @ownership.leak(value);
     }
 
     return 0;

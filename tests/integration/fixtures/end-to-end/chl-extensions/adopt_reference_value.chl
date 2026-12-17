@@ -3,7 +3,7 @@
 int main() {
     int x = 7;
     auto r = &x;
-    int alias = @unsafe(@adopt(*r));
+    int alias = @unsafe(@ownership.adopt(*r));
     alias = 9;
     printf("%d\n", x);
     return 0;

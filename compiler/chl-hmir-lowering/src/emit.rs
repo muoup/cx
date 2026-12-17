@@ -1,5 +1,6 @@
 pub mod comptime;
 pub mod intrinsics;
+pub mod op;
 pub mod runtime;
 pub mod storage;
 

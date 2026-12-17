@@ -3,7 +3,7 @@ struct Resource : @nodrop {
 };
 
 void Resource::drop(Resource this) {
-    @leak(this);
+    @ownership.leak(this);
 }
 
 void destroy_with(void (*destructor)(Resource)) {

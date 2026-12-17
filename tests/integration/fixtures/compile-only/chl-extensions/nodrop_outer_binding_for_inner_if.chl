@@ -5,7 +5,7 @@ struct Resource : @nodrop {
 };
 
 void Resource::drop_resource(Resource value) {
-    @leak(value);
+    @ownership.leak(value);
 }
 
 int main() {

@@ -86,7 +86,7 @@ std::opt(span(T)) span::subspan(comptime type T = _, span(T) this, usize offset,
 
 bool span::equals(span(_: T) first, span(_: U) second)
 where    
-    pre: (@type.equal(@type.unqualify(T), @type.unqualify(U)))
+    pre: (@builtin.eq(type, @type.unqualify(T), @type.unqualify(U)))
 {
     if (span::length(first) != span::length(second)) return false;
 
@@ -96,7 +96,7 @@ where
 
 bool span::starts_with(span(_: T) string, span(_: U) prefix)
 where
-    pre: (@type.equal(@type.unqualify(T), @type.unqualify(U)))
+    pre: (@builtin.eq(type, @type.unqualify(T), @type.unqualify(U)))
 {
     if (span::length(string) < span::length(prefix)) return false;
 
@@ -108,7 +108,7 @@ constexpr span(U) span::reinterpret(comptime type U, span(_: T) this)
 where 
     pre: (sizeof(T) != 0 && sizeof(U) != 0)
 {
-    if ((usize) this.data % @type.align_of(U) != 0) std::panic("Misaligned span reinterpretation");
+    if ((usize) this.data % @builtin.align_of(U) != 0) std::panic("Misaligned span reinterpretation");
     if (this.length > ((usize) -1) / sizeof(T)) std::panic("Span size overflow");
 
     usize bytes = this.length * sizeof(T);

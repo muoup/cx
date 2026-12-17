@@ -1,0 +1,3 @@
+int main() {
+    return @builtin.add(void, 1, 2);
+}

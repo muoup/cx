@@ -9,14 +9,14 @@ enum union MaybeResource : @nodrop {
 
 void Resource::drop(Resource this) safe {
     @unsafe {
-        @leak(this);
+        @ownership.leak(this);
     };
 }
 
 void discard(MaybeResource value) {
     match (move value) {
         some(auto resource) => move resource |> Resource::drop(),
-        auto rest => @leak(rest),
+        auto rest => @ownership.leak(rest),
     }
 }
 

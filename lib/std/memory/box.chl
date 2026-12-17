@@ -5,12 +5,12 @@ import std::memory::{allocation, allocator, allocator::heap} as std;
 public:
 
 comptime auto box::allocator_type(type T) -> type
-    => std::allocator(@type.align_of(T));
+    => std::allocator(@builtin.align_of(T));
 
 comptime auto box::default_allocator(type T) -> @type(box::allocator_type(T))
-    => std::heap_allocator(@type.align_of(T));
+    => std::heap_allocator(@builtin.align_of(T));
 
-comptime type box(type T, std::allocator(@type.align_of(T)) A = box::default_allocator(T))
+comptime type box(type T, std::allocator(@builtin.align_of(T)) A = box::default_allocator(T))
     where pre: (!@type.is_reference(T))
     = @strong struct : @nodrop { void* data; };
 
@@ -24,10 +24,10 @@ box(T, .A = A) box::new(
 {
     auto block = std::allocate(A, sizeof(T));
     memcpy(block.data, &value, sizeof(T));
-    @leak(value);
+    @ownership.leak(value);
 
     void* data = block.data;
-    @leak(block);
+    @ownership.leak(block);
     return { data };
 }
 
@@ -37,22 +37,22 @@ T& box::deref_mut(box(_: T, .A = _)& this) => *((T*) this.data);
 
 T* box::leak(box(_: T, .A = _) this) {
     T* ptr = this.data;
-    @leak(this);
+    @ownership.leak(this);
     return ptr;
 }
 
 void box::drop_with(box(_: T, .A = _: A) this, fn* drop(T) -> void) {
-    T value = @adopt(this |> box::deref_mut());
+    T value = @ownership.adopt(this |> box::deref_mut());
     drop(move value);
     release(T, A, this.data);
-    @leak(this);
+    @ownership.leak(this);
 }
 
 void box::drop(box(_: T, .A = _: A) this)
 where pre: (!@type.is_nodrop(T))
 {
     release(T, A, this.data);
-    @leak(this);
+    @ownership.leak(this);
 }
 
 private:

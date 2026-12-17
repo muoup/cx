@@ -67,7 +67,7 @@ comptime bool opaque_bytes() {
     Overlay target;
     target.raw[1] = source.raw[0];
     target.raw[0] = target.raw[1];
-    bool copied = @type.equal(target.payload.value, int);
+    bool copied = @builtin.eq(type, target.payload.value, int);
     target.word = 123;
     return copied && target.word == 123;
 }

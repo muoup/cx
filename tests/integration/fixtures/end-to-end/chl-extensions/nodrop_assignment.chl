@@ -10,17 +10,17 @@ comptime int replace_local() {
     Resource old = move resource;
     resource = (Resource) { old.value + 1 };
     int value = resource.value;
-    @leak(old);
-    @leak(resource);
+    @ownership.leak(old);
+    @ownership.leak(resource);
     return value;
 }
 
 void replace_adopted(Resource& borrowed) {
-    auto resource = @adopt(borrowed);
+    auto resource = @ownership.adopt(borrowed);
     Resource old = move resource;
     resource = (Resource) { old.value + 1 };
-    @leak(old);
-    @leak(resource);
+    @ownership.leak(old);
+    @ownership.leak(resource);
 }
 
 struct Slot : @nocopy { int value; };
@@ -49,6 +49,6 @@ int main() {
     replace_adopted(resource);
     printf("%d\n", resource.value);
     printf("%d %d %d\n", replace_after_branch(true), replace_after_branch(false), loop_scratch());
-    @leak(resource);
+    @ownership.leak(resource);
     return 0;
 }

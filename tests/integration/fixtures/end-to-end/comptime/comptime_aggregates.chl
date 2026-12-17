@@ -115,16 +115,16 @@ int main() {
     fn* pointer(int) -> int = increment;
     FunctionField field = { pointer };
     Policy* opaque = 0;
-    printf("%d %d %d\n", @type.c_sizeof(Increment) == @type.c_sizeof(void*),
+    printf("%d %d %d\n", @builtin.size_of(Increment) == @builtin.size_of(void*),
         field.callback(9) == 10, opaque == 0);
-    printf("%zu %zu %zu %zu %zu\n", @type.c_sizeof(void), sizeof(increment),
-        @type.c_sizeof(Bare[10]), @type.c_sizeof(Policy[2][3]), @type.c_sizeof(Wrapper));
+    printf("%zu %zu %zu %zu %zu\n", @builtin.size_of(void), sizeof(increment),
+        @builtin.size_of(Bare[10]), @builtin.size_of(Policy[2][3]), @builtin.size_of(Wrapper));
     printf("%d %d %d %d %d %d %d\n",
         apply(policies.policies[0], 20), apply(policies.policies[1], 20),
         selected, projected, from_union, pointer(30),
         field_offset() == __builtin_offsetof(StaticPair, second));
     printf("%d %d %d %d\n", slots(), stored_functions(), folded_stride, function_stride());
-    printf("%zu %zu %zu %zu\n", @type.align_of(Policy), __builtin_offsetof(Policy, amount),
-        __builtin_offsetof(Wrapper, policies[1].alternate), @type.c_sizeof(ValueOnly));
+    printf("%zu %zu %zu %zu\n", @builtin.align_of(Policy), __builtin_offsetof(Policy, amount),
+        __builtin_offsetof(Wrapper, policies[1].alternate), @builtin.size_of(ValueOnly));
     return 0;
 }

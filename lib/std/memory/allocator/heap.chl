@@ -61,7 +61,7 @@ auto heap_allocate(usize size) -> std::opt(std::raw_allocation(MALLOC_ALIGNMENT)
 
 void heap_free(std::raw_allocation(MALLOC_ALIGNMENT) data) {
     free(data.data);
-    @leak(data);
+    @ownership.leak(data);
 }
 
 auto heap_realloc(std::raw_allocation(MALLOC_ALIGNMENT) alloc, usize new_size) -> std::raw_allocation(MALLOC_ALIGNMENT) {
@@ -69,7 +69,7 @@ auto heap_realloc(std::raw_allocation(MALLOC_ALIGNMENT) alloc, usize new_size) -
 
     if (data == NULL) return move alloc;
 
-    @leak(alloc);
+    @ownership.leak(alloc);
     return { .data = data, .size = new_size };
 }
 
@@ -90,5 +90,5 @@ void aligned_heap_free(comptime usize alignment, std::raw_allocation(alignment) 
 #else
     free(alloc.data);
 #endif 
-    @leak(alloc);
+    @ownership.leak(alloc);
 }

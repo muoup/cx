@@ -3,7 +3,7 @@ struct Resource : @nodrop {
 };
 
 void Resource::drop(Resource& this) safe {
-    @leak(this);
+    @ownership.leak(this);
 }
 
 int main() {

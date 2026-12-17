@@ -27,7 +27,7 @@ int main() {
     Holder (*make)(Resource) = Holder::some;
     Resource second = { .value = 4 };
     Holder stored = make(move second);
-    @leak(direct);
-    @leak(stored);
+    @ownership.leak(direct);
+    @ownership.leak(stored);
     return 0;
 }

@@ -23,4 +23,4 @@ comptime ^T& dereference(type T = _, ^T ref* value) => emit *value;
 comptime ^T copy(type T = _, ^T& value)
     where
         pre: (!@type.is_nocopy(T))
-    => emit @copy(value);
+    => emit @ownership.copy(value);

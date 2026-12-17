@@ -14,7 +14,7 @@ int dropped;
 
 void item::drop(item this) {
     dropped += this.value;
-    @leak(this);
+    @ownership.leak(this);
 }
 
 comptime std::pull_stream(std::vector(item), item) items() => {

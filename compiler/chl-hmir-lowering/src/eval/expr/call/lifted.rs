@@ -1,5 +1,5 @@
 use chl_hmir::{
-    HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunctionStage,
+    HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunctionStage, HMIROp, HMIRStageOp,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{Contextuality, HMIRTypeID, HMIRTypeKind, Qualifier, context::HMIRTypeContext},
     unit::function::HMIRFnParam,
@@ -24,10 +24,12 @@ pub fn quotation(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<Contextu
         arg = *inner;
     }
     match body.expr(arg).kind() {
-        HMIRExprKind::Quote { qualifier, .. } => qualifier.map(|q| match q {
-            Qualifier::Contextual => Contextuality::Contextual,
-            _ => Contextuality::Independent,
-        }),
+        HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote { qualifier, .. })) => {
+            qualifier.map(|q| match q {
+                Qualifier::Contextual => Contextuality::Contextual,
+                _ => Contextuality::Independent,
+            })
+        }
         _ => None,
     }
 }

@@ -1,7 +1,9 @@
 use chl_hmir::ty::intrinsic::{HMIRFloatWidth, HMIRIntType, HMIRIntWidth};
-use chl_intrinsics::{IntBinaryOp, IntUnaryOp};
 
-use crate::emit::comptime::ScalarFault;
+use crate::emit::{
+    comptime::ScalarFault,
+    op::{IntBinaryOp, IntUnaryOp},
+};
 
 pub fn normalize(value: i128, ty: HMIRIntType) -> i128 {
     extend(value, bits(ty), signed(ty))
@@ -61,8 +63,6 @@ pub fn binary(op: IntBinaryOp, lhs: i128, rhs: i128, ty: HMIRIntType) -> Result<
         IntBinaryOp::SGt => (sl > sr) as i128,
         IntBinaryOp::SGe => (sl >= sr) as i128,
 
-        IntBinaryOp::LAnd => (ul != 0 && ur != 0) as i128,
-        IntBinaryOp::LOr => (ul != 0 || ur != 0) as i128,
         IntBinaryOp::BAnd => lhs & rhs,
         IntBinaryOp::BOr => lhs | rhs,
         IntBinaryOp::BXor => lhs ^ rhs,

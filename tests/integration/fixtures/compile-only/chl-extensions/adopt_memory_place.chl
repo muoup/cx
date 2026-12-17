@@ -3,14 +3,14 @@ struct Resource : @nodrop {
 };
 
 void consume(Resource value) {
-    @leak(value);
+    @ownership.leak(value);
 }
 
 int main() {
     Resource* ptr = malloc(sizeof(Resource));
     ptr->data = 7;
 
-    Resource value = @unsafe(@adopt(*ptr));
+    Resource value = @unsafe(@ownership.adopt(*ptr));
     consume(move value);
     free(ptr);
     return 0;

@@ -19,8 +19,8 @@ comptime ^R run_args(
     fn callback(^A, ^B, ^C) -> ^R, ^A a, ^B b, ^C c,
 ) => callback(a, b, c);
 
-comptime bool quotes_function(type T = _, ^T) => !@type.equal(T, int);
-comptime bool named_quote(type R = _, ^fn callback() -> R) => @type.equal(R, int);
+comptime bool quotes_function(type T = _, ^T) => !@builtin.eq(type, T, int);
+comptime bool named_quote(type R = _, ^fn callback() -> R) => @builtin.eq(type, R, int);
 comptime bool trailing_quote(^fn() -> int callback) => true;
 
 int main() {

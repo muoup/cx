@@ -64,7 +64,7 @@ int main() {
     int (*same)(int, long) = first(long);
     auto add_three = add(3);
     Callback add_three_ptr = &add_three;
-    if (!@type.equal(@type.type_of(add_three), fn(int) -> int)) return 1;
+    if (!@builtin.eq(type, @type.type_of(add_three), fn(int) -> int)) return 1;
     if (add_three_ptr(5) != 8 || supplied.value != 42 || supplied_through_ref.value != 42) return 1;
     printf("%d %d %d %d\n", second(2, 3L), combine(int)(long)(3, 4L),
         indirect(direct, 4), same == direct);

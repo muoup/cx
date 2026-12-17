@@ -192,7 +192,6 @@ version = "0.0.0"
 dependencies = [
  "chl-hir",
  "chl-hmir",
- "chl-intrinsics",
  "chl-log",
  "chl-namespace",
  "chl-target",
@@ -206,7 +205,6 @@ name = "chl-hmir"
 version = "0.1.0"
 dependencies = [
  "chl-hir",
- "chl-intrinsics",
  "chl-namespace",
  "chl-target",
  "chl-tokens",
@@ -221,7 +219,6 @@ version = "0.0.0"
 dependencies = [
  "chl-hir",
  "chl-hmir",
- "chl-intrinsics",
  "chl-log",
  "chl-lsp-data",
  "chl-mir",
@@ -235,10 +232,6 @@ dependencies = [
  "smallvec",
  "speedy",
 ]
-
-[[package]]
-name = "chl-intrinsics"
-version = "0.1.0"
 
 [[package]]
 name = "chl-lexer"

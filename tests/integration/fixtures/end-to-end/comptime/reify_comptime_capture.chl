@@ -22,7 +22,7 @@ struct token : @nodrop {
 
 int consume_token(token t) {
     int v = t.value;
-    @leak(t);
+    @ownership.leak(t);
     return v;
 }
 

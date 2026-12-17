@@ -3,6 +3,6 @@ struct Resource : @nodrop { int data; };
 int main() {
     Resource* ptr = malloc(sizeof(Resource));
     *ptr = (Resource){ .data = 1 };
-    Resource& borrowed = @unsafe(@adopt(*ptr));
+    Resource& borrowed = @unsafe(@ownership.adopt(*ptr));
     return borrowed.data;
 }

@@ -21,8 +21,8 @@ int main() {
     int array[4];
     Array inferred = array;
     Box(Array(.N = 4)) boxed_array;
-    bool callable = !@type.equal(@type.type_of(Scalar), Scalar);
-    bool same_alias = @type.equal(DefaultedAlias, Defaulted());
+    bool callable = !@builtin.eq(type, @type.type_of(Scalar), Scalar);
+    bool same_alias = @builtin.eq(type, DefaultedAlias, Defaulted());
     printf("%d %d %d %d %d %d %d\n", scalar, boxed.value.data[0],
            (int)(sizeof(override.data) / sizeof(int)), (int)length(array), (int)length(inferred),
            (int)boxed_length(boxed_array), (int)(callable && same_alias));

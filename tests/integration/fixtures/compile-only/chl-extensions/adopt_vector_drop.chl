@@ -5,7 +5,7 @@ struct Resource : @nodrop {
 };
 
 void destroy(Resource value) {
-    @leak(value);
+    @ownership.leak(value);
 }
 
 int main() {

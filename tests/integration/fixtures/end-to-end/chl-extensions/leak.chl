@@ -12,7 +12,7 @@ struct Plain {
 
 void discharge(Resource value) {
     printf("%d ", value.data);
-    @leak(value);
+    @ownership.leak(value);
 }
 
 int main() {
@@ -27,9 +27,9 @@ int main() {
     discharge(move first);
     if (cond) {
         printf("%d ", second.data);
-        @leak(second);
+        @ownership.leak(second);
     } else {
-        @leak(second);
+        @ownership.leak(second);
     }
 
     Plain plain = (Plain) {
@@ -38,6 +38,6 @@ int main() {
     printf("%d\n", plain.data);
 
     Resource deferred = { .data = 11 };
-    defer @leak(deferred);
+    defer @ownership.leak(deferred);
     return 0;
 }

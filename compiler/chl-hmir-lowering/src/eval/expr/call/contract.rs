@@ -7,7 +7,6 @@ use chl_hmir::{
     ty::{aggregate::HMIRTypeSemantics, context::HMIRTypeContext},
     unit::function::HMIRContract,
 };
-use chl_intrinsics::InternalIntrinsic;
 use chl_log::{
     CHLResult,
     catalogue::{self, typecheck},
@@ -16,7 +15,7 @@ use chl_log::{
 use chl_tokens::TokenRange;
 
 use crate::{
-    emit,
+    emit::{self, op::InternalOp},
     env::function::{
         ComptimeContext, Expectations, FnContext, LocalLoweringContext, Permission,
         runtime::RuntimeScope,
@@ -306,11 +305,11 @@ fn assert(
     }
     let condition = condition.clone();
     let intrinsic = match message {
-        Some(message) => InternalIntrinsic::Assert {
+        Some(message) => InternalOp::Assert {
             condition,
             message: Some(message.into()),
         },
-        None => InternalIntrinsic::Assume { condition },
+        None => InternalOp::Assume { condition },
     };
     let unit = types::unit(context.env_mut());
     emit::intrinsics::internal(context, &intrinsic, unit, span)?;

@@ -14,7 +14,7 @@ struct resource : @nodrop {
 
 void close(resource this) {
     printf("close %d\n", this.value);
-    @leak(this);
+    @ownership.leak(this);
 }
 
 std::opt(resource) maybe_resource(std::opt(int) probe) {

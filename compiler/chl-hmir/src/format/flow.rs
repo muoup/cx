@@ -1,6 +1,6 @@
 use crate::expr::{
     HMIRExprID, HMIRExprKind,
-    op::{HMIRControlOp, HMIROp},
+    op::{HMIRControlOp, HMIROp, HMIRStageOp},
 };
 
 use super::emit::Emitter;
@@ -135,12 +135,18 @@ impl Emitter<'_> {
                 temp.unwrap_or_else(|| NONE.to_string())
             }
             HMIRExprKind::Op(HMIROp::ControlOp(
-                op @ (HMIRControlOp::Defer(body)
-                | HMIRControlOp::Unsafe(body)
-                | HMIRControlOp::Escape(body)),
+                op @ (HMIRControlOp::Defer(body) | HMIRControlOp::Unsafe(body)),
             )) => {
                 let keyword = op.path();
                 let valued = valued && !matches!(op, HMIRControlOp::Defer(_));
+                let temp = valued.then(|| self.fresh(id));
+                self.open(format!("{}{keyword} {{", assignment(&temp)));
+                self.region(*body, valued);
+                self.close();
+                temp.unwrap_or_else(|| NONE.to_string())
+            }
+            HMIRExprKind::Op(HMIROp::StageOp(op @ HMIRStageOp::Escape(body))) => {
+                let keyword = op.path();
                 let temp = valued.then(|| self.fresh(id));
                 self.open(format!("{}{keyword} {{", assignment(&temp)));
                 self.region(*body, valued);

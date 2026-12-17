@@ -4,6 +4,6 @@ void observe(Resource& value) { value.data = 2; }
 int main() {
     Resource* ptr = malloc(sizeof(Resource));
     *ptr = (Resource){ .data = 1 };
-    observe(@unsafe(@adopt(*ptr)));
+    observe(@unsafe(@ownership.adopt(*ptr)));
     return 0;
 }

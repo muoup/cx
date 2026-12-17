@@ -3,12 +3,12 @@ struct Resource : @nodrop {
 };
 
 void adopt_value(Resource* ptr) safe {
-    Resource value = @adopt(*ptr);
+    Resource value = @ownership.adopt(*ptr);
     move value |> Resource::drop();
 }
 
 void Resource::drop(Resource this) safe {
     @unsafe {
-        @leak(this);
+        @ownership.leak(this);
     };
 }

@@ -1,5 +1,5 @@
 use chl_hmir::{
-    HMIRBodyContext, HMIRFunctionStage,
+    HMIRBodyContext, HMIRFunctionStage, HMIROp, HMIRStageOp,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
@@ -271,7 +271,11 @@ fn closure(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<(&[HMIRLocalID
         arg = *inner;
     }
     match body.expr(arg).kind() {
-        HMIRExprKind::Quote { params, body, .. } if !params.is_empty() => Some((params, *body)),
+        HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote { params, body, .. }))
+            if !params.is_empty() =>
+        {
+            Some((params, *body))
+        }
         _ => None,
     }
 }
@@ -288,11 +292,11 @@ fn try_actual_type(
                 quoted = true;
                 arg = *inner;
             }
-            HMIRExprKind::Quote {
+            HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote {
                 params,
                 body: inner,
                 qualifier,
-            } if params.is_empty() => {
+            })) if params.is_empty() => {
                 let span = body.expr(arg).span();
                 let quote = staged::closure(context, body, params, *inner)?;
                 let result = staged::synthesize(context, &quote, &[], None, span)?;
@@ -301,7 +305,9 @@ fn try_actual_type(
                 let ty = staged::code_type(context.env_mut(), ty, mode, span)?;
                 return Ok(Some((ty, None)));
             }
-            HMIRExprKind::Hole(_) | HMIRExprKind::Quote { .. } => return Ok(None),
+            HMIRExprKind::Hole(_) | HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote { .. })) => {
+                return Ok(None);
+            }
             _ => break,
         }
     }

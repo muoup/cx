@@ -1,2 +1,2 @@
-comptime str erased = @copy("hello");
+comptime str erased = @ownership.copy("hello");
 int main() { return 0; }

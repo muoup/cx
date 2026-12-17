@@ -5,9 +5,9 @@
 #include <stdio.h>
 
 comptime type tag(usize align) = @strong struct : @comptime { usize value; };
-comptime auto default_tag(type T) -> tag(@type.align_of(T)) => { .value = @type.align_of(T) };
+comptime auto default_tag(type T) -> tag(@builtin.align_of(T)) => { .value = @builtin.align_of(T) };
 
-comptime type holder(type T, tag(@type.align_of(T)) A = default_tag(T)) => @strong struct {
+comptime type holder(type T, tag(@builtin.align_of(T)) A = default_tag(T)) => @strong struct {
     T item;
 };
 

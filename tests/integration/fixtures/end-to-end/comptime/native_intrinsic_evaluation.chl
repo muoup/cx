@@ -1,4 +1,9 @@
-comptime int twice(comptime int v) => @int.add(@copy(v), @copy(v));
+comptime int twice(comptime int v) => @builtin.add(int, v, v);
+
+struct LayoutPair {
+    int a;
+    long b;
+};
 
 comptime bool queries = @type.is_int(int)
     && !@type.is_int(double)
@@ -10,16 +15,20 @@ comptime bool queries = @type.is_int(int)
     && !@type.is_const(const int&)
     && @type.is_const(const int)
     && !@type.is_const(const int*)
-    && @type.equal(@type.pointer_inner(int*), int)
-    && @type.equal(@type.reference_inner(const int&), const int)
-    && @type.equal(@type.decay(const int&), int)
-    && @type.equal(@type.decay(int[4]), int*)
-    && @type.equal(@type.unqualify(const volatile int), int)
-    && @type.equal(@type.unqualify(const int* const), const int*)
-    && @type.equal(@type.unqualify(const int&), const int&)
-    && @type.equal(@type.type_of(5), int)
-    && @type.c_sizeof(long) == 8
-    && @type.align_of(int) == 4;
+    && @type.pointer_inner(int*) == int
+    && @type.reference_inner(const int&) == const int
+    && @type.decay(const int&) == int
+    && @type.decay(int[4]) == int*
+    && @builtin.eq(type, @type.unqualify(const volatile int), int)
+    && @builtin.eq(_, @type.unqualify(const int* const), const int*)
+    && @type.unqualify(const int&) == const int&
+    && @type.type_of(5) == int
+    && int != long
+    && @builtin.size_of(long) == 8
+    && @builtin.align_of(int) == 4
+    && @builtin.offset_of(struct LayoutPair, b) == 8
+    && @builtin.cast.int(long, 5) == 5L
+    && @builtin.cast.float(double, 1.5f) == 1.5;
 
 comptime int doubled = twice(21);
 

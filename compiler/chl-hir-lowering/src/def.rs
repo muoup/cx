@@ -5,8 +5,8 @@ use chl_hir::ast::{
     types::{HIRTagKind, HIRType, HIRTypeKind, HIRTypeLookup},
 };
 use chl_hmir::{
-    HMIRBinaryOp, HMIRBodyContext, HMIRCoerceMode, HMIRComptimeGlobal, HMIRContract, HMIRDef,
-    HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunction, HMIRFunctionStage, HMIRGlobal, HMIROp,
+    HMIRBinaryOp, HMIRBodyContext, HMIRBuiltinOp, HMIRCoerceMode, HMIRComptimeGlobal, HMIRContract,
+    HMIRDef, HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunction, HMIRFunctionStage, HMIRGlobal,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
@@ -293,8 +293,9 @@ fn lower_enum_variant<'a>(
                 ENUM_INT
             };
             let rhs = context.int_literal(sum_type, (index - explicit) as i128, span);
+            let ty = context.hole(span);
             let op = HMIRBinaryOp::Add;
-            context.op(HMIROp::BinOp { op, lhs, rhs }, span)
+            context.builtin(HMIRBuiltinOp::BinOp { op, ty, lhs, rhs }, span)
         }
     };
     let ty = if let Some(name) = scoped_type {
@@ -311,7 +312,7 @@ fn lower_enum_variant<'a>(
         context.type_ref(HMIRExprTypeKind::Int(ENUM_INT), span)
     };
     let initializer = if fixed {
-        context.op(HMIROp::EnumMember { value: initializer, target: ty }, span)
+        context.builtin(HMIRBuiltinOp::EnumMember { value: initializer, target: ty }, span)
     } else {
         initializer
     };

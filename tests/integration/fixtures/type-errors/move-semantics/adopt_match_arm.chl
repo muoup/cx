@@ -6,10 +6,10 @@ int main() {
     const int z = 3;
     std::optional::opt(int) flag = std::optional::opt(int)::some(1);
     auto selected = match (flag) {
-        some(auto value) => @unsafe(@adopt(x)),
-        none() => @unsafe(@adopt(y)),
+        some(auto value) => @unsafe(@ownership.adopt(x)),
+        none() => @unsafe(@ownership.adopt(y)),
     };
-    auto constant = @unsafe(@adopt(z));
+    auto constant = @unsafe(@ownership.adopt(z));
     selected = 9;
     printf("%d %d %d\n", x, y, constant);
     return 0;

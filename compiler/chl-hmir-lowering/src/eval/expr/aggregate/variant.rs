@@ -6,7 +6,6 @@ use chl_hmir::{
     },
     unit::function::HMIRFnParam,
 };
-use chl_intrinsics::AggregateIntrinsic;
 use chl_log::CHLResult;
 use chl_mir::MIRFunctionID;
 use chl_tokens::TokenRange;
@@ -14,7 +13,7 @@ use chl_util::identifier::CHLIdent;
 
 use super::initializer;
 use crate::{
-    emit,
+    emit::{self, op::AggregateOp},
     env::{
         HMIREnvironment, function::LocalLoweringContext, generation::Generation, resolver::demand,
     },
@@ -136,7 +135,7 @@ pub(crate) fn tag(
         return Ok(value::int(context.env(), *variant as i128, ty));
     }
     let sum = context.env().referent(value.ty());
-    let index = AggregateIntrinsic::SumIndex {
+    let index = AggregateOp::SumIndex {
         value: value.clone(),
         sum,
     };

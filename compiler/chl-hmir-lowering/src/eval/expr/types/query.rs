@@ -13,7 +13,7 @@ use crate::{
     eval::{
         EvalResult, deduce, eval, eval_type,
         flow::Evaluation,
-        types::{self, alike, layout, qualify},
+        types::{self, qualify},
     },
     log::hmir_error,
     value::{self, HMIRValue, immediate::HMIRImmValue},
@@ -31,21 +31,12 @@ pub(crate) fn eval_type_op(
             let span = span.clone();
             return described.map(context, move |context, ty| Ok(type_value(context, ty, &span)));
         }
-        HMIRTypeOp::SizeOf(_) | HMIRTypeOp::AlignOf(_) | HMIRTypeOp::OffsetOf { .. } => {
-            return layout::eval_type_op(context, body, span, op);
-        }
         HMIRTypeOp::Member { .. } | HMIRTypeOp::Aggregate { .. } => {
             todo!("HMIRTypeOp: {}", op.path())
         }
         HMIRTypeOp::TypeOf(operand) => {
             let ty = deduce::typed(context, span, true, |child| eval(child, body, *operand))?;
             type_value(context, ty.ready()?, span)
-        }
-        HMIRTypeOp::Equal(lhs, rhs) => {
-            let lhs = eval_type(context, body, *lhs)?.ready()?;
-            let rhs = eval_type(context, body, *rhs)?.ready()?;
-            let equal = alike(context.env(), lhs, rhs, true);
-            boolean(context, equal, span)
         }
         HMIRTypeOp::PointerInner(ty) => {
             let ty = subject(context, body, *ty)?;

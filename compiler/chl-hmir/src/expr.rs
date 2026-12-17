@@ -1,6 +1,4 @@
 use chl_hir::ast::types::HIRTagKind;
-use chl_hir::ast::types::Qualifier;
-use chl_intrinsics::Intrinsic;
 use chl_namespace::module::QualifiedName;
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
@@ -13,10 +11,9 @@ use crate::{
 };
 
 pub mod aggregate;
+pub mod builtin;
 pub mod literal;
 pub mod op;
-
-pub type HMIRExprIntrinsic = Intrinsic<HMIRExprID, HMIRExprID>;
 
 #[derive(Debug, Clone)]
 pub struct HMIRExpr {
@@ -49,18 +46,6 @@ pub enum HMIRExprKind {
 
     Comptime(HMIRExprID),
 
-    // REVIEW: These should be under HMIROp
-    Quote {
-        params: Vec<HMIRLocalID>,
-        body: HMIRExprID,
-        qualifier: Option<Qualifier>,
-    },
-    Reify {
-        signature: HMIRExprID,
-        value: HMIRExprID,
-    },
-
-    Intrinsic(HMIRExprIntrinsic),
     Op(HMIROp),
 
     Let {

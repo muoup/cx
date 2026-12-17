@@ -8,7 +8,7 @@ Resource& pass(Resource& value) {
 
 int main() {
     Resource resource = (Resource) { .data = 1 };
-    auto copied = @copy(pass(resource));
-    @unsafe(@leak(resource));
+    auto copied = @ownership.copy(pass(resource));
+    @unsafe(@ownership.leak(resource));
     return 0;
 }

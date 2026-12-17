@@ -11,7 +11,6 @@ chl-hir = { path = "../chl-hir" }
 chl-hmir = { path = "../chl-hmir" }
 chl-lsp-data = { path = "../chl-lsp-data" }
 chl-mir = { path = "../chl-mir" }
-chl-intrinsics = { path = "../chl-intrinsics" }
 
 chl-pipeline-data = { path = "../chl-pipeline-data" }
 

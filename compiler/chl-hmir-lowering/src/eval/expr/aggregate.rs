@@ -14,13 +14,12 @@ use chl_hmir::{
         context::HMIRTypeContext,
     },
 };
-use chl_intrinsics::AggregateIntrinsic;
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use crate::{
-    emit,
+    emit::{self, op::AggregateOp},
     env::{
         HMIREnvironment,
         function::{LocalLoweringContext, memory::member_layout},
@@ -211,12 +210,12 @@ pub(crate) fn field(
     );
     let base = base.clone();
     let projection = match context.env().resolve_kind(owner) {
-        HMIRTypeKind::TaggedUnion { .. } => AggregateIntrinsic::SumVariant {
+        HMIRTypeKind::TaggedUnion { .. } => AggregateOp::SumVariant {
             value: base,
             variant: index,
             sum: owner,
         },
-        _ => AggregateIntrinsic::StructField {
+        _ => AggregateOp::StructField {
             base,
             field: index,
             aggregate: owner,

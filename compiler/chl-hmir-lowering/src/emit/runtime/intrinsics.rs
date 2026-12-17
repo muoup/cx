@@ -1,8 +1,4 @@
 use chl_hmir::ty::{HMIRTypeID, context::HMIRTypeContext};
-use chl_intrinsics::{
-    AggregateIntrinsic, FloatBinaryOp, FloatIntrinsic, IntBinaryOp, IntIntrinsic, IntUnaryOp,
-    InternalIntrinsic, PointerCompareOp, PointerIntrinsic, PointerOffsetOp, VAIntrinsic,
-};
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_mir::{
     MIRAggregateIntrinsic, MIRFloatIntrinsic, MIRFloatType, MIRIntIntrinsic, MIRIntType,
@@ -11,7 +7,13 @@ use chl_mir::{
 use chl_tokens::TokenRange;
 
 use crate::{
-    emit::runtime::{self, storage},
+    emit::{
+        op::{
+            AggregateOp, FloatBinaryOp, FloatOp, IntBinaryOp, IntOp, IntUnaryOp, InternalOp,
+            PointerCompareOp, PointerOffsetOp, PointerOp, VAOp,
+        },
+        runtime::{self, storage},
+    },
     env::function::{LocalLoweringContext, memory::layout},
     eval::types,
     log::hmir_error,
@@ -77,12 +79,12 @@ fn unary(
 
 pub fn int(
     context: &mut LocalLoweringContext,
-    intrinsic: &IntIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &IntOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let (instruction, output) = match intrinsic {
-        IntIntrinsic::Binary { op, lhs, rhs } => {
+        IntOp::Binary { op, lhs, rhs } => {
             let ((out, lhs, rhs), output) = binary(context, lhs, rhs, result, span)?;
             let instruction = match op {
             IntBinaryOp::Add => MIRIntIntrinsic::Add { out, lhs, rhs },
@@ -103,8 +105,6 @@ pub fn int(
             IntBinaryOp::SGt => MIRIntIntrinsic::SGt { out, lhs, rhs },
             IntBinaryOp::UGe => MIRIntIntrinsic::UGe { out, lhs, rhs },
             IntBinaryOp::SGe => MIRIntIntrinsic::SGe { out, lhs, rhs },
-            IntBinaryOp::LAnd => MIRIntIntrinsic::LAnd { out, lhs, rhs },
-            IntBinaryOp::LOr => MIRIntIntrinsic::LOr { out, lhs, rhs },
             IntBinaryOp::BAnd => MIRIntIntrinsic::BAnd { out, lhs, rhs },
             IntBinaryOp::BOr => MIRIntIntrinsic::BOr { out, lhs, rhs },
             IntBinaryOp::BXor => MIRIntIntrinsic::BXor { out, lhs, rhs },
@@ -114,7 +114,7 @@ pub fn int(
             };
             (instruction, output)
         }
-        IntIntrinsic::Unary { op, value } => {
+        IntOp::Unary { op, value } => {
             let (out, value, output) = unary(context, value, result, span)?;
             let instruction = match op {
                 IntUnaryOp::Neg => MIRIntIntrinsic::Neg { out, value },
@@ -123,7 +123,7 @@ pub fn int(
             };
             (instruction, output)
         }
-        IntIntrinsic::ToFloat {
+        IntOp::ToFloat {
             value,
             target,
             signed,
@@ -133,7 +133,7 @@ pub fn int(
             let signed = *signed;
             (MIRIntIntrinsic::ToFloat { out, value, target, signed }, output)
         }
-        IntIntrinsic::Cast {
+        IntOp::Cast {
             value,
             target,
             sign_extend,
@@ -143,7 +143,7 @@ pub fn int(
             let sign_extend = *sign_extend;
             (MIRIntIntrinsic::IntCast { out, value, target, sign_extend }, output)
         }
-        IntIntrinsic::ToPtr { value, sign_extend } => {
+        IntOp::ToPtr { value, sign_extend } => {
             let (out, value, output) = unary(context, value, result, span)?;
             let sign_extend = *sign_extend;
             (MIRIntIntrinsic::ToPtr { out, value, sign_extend }, output)
@@ -154,12 +154,12 @@ pub fn int(
 
 pub fn float(
     context: &mut LocalLoweringContext,
-    intrinsic: &FloatIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &FloatOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let (instruction, output) = match intrinsic {
-        FloatIntrinsic::Binary { op, lhs, rhs } => {
+        FloatOp::Binary { op, lhs, rhs } => {
             let ((out, lhs, rhs), output) = binary(context, lhs, rhs, result, span)?;
             let instruction = match op {
             FloatBinaryOp::Add => MIRFloatIntrinsic::Add { out, lhs, rhs },
@@ -175,11 +175,11 @@ pub fn float(
             };
             (instruction, output)
         }
-        FloatIntrinsic::Neg { value } => {
+        FloatOp::Neg { value } => {
             let (out, value, output) = unary(context, value, result, span)?;
             (MIRFloatIntrinsic::Neg { out, value }, output)
         }
-        FloatIntrinsic::ToInt {
+        FloatOp::ToInt {
             value,
             target,
             signed,
@@ -189,7 +189,7 @@ pub fn float(
             let signed = *signed;
             (MIRFloatIntrinsic::ToInt { out, value, target_ty, signed }, output)
         }
-        FloatIntrinsic::Cast { value, target } => {
+        FloatOp::Cast { value, target } => {
             let float_ty = float_type(context, *target);
             let (out, value, output) = unary(context, value, result, span)?;
             (MIRFloatIntrinsic::FloatCast { out, value, float_ty }, output)
@@ -201,18 +201,18 @@ pub fn float(
 // Offsets are counted in bytes
 pub fn pointer(
     context: &mut LocalLoweringContext,
-    intrinsic: &PointerIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &PointerOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let (instruction, output) = match intrinsic {
-        PointerIntrinsic::ToInt { ptr, target } => {
+        PointerOp::ToInt { ptr, target } => {
             let target_ty = lower_type(context.env_mut(), *target, span)?;
             let ptr = runtime::value(context, ptr, span)?;
             let (out, output) = runtime::output(context, result, span)?;
             (MIRPtrIntrinsic::ToInt { out, ptr, target_ty }, output)
         }
-        PointerIntrinsic::Offset { op, ptr, offset } => {
+        PointerOp::Offset { op, ptr, offset } => {
             let ((out, ptr, offset), output) = binary(context, ptr, offset, result, span)?;
             let instruction = match op {
                 PointerOffsetOp::Add => MIRPtrIntrinsic::Add { out, ptr, offset },
@@ -220,7 +220,7 @@ pub fn pointer(
             };
             (instruction, output)
         }
-        PointerIntrinsic::Diff { lhs, rhs, element } => {
+        PointerOp::Diff { lhs, rhs, element } => {
             let stride = layout(context.env_mut(), *element, span)?.size();
             if stride == 0 {
                 let subject = ("a zero-sized element".into(), "pointer subtraction".into());
@@ -235,7 +235,7 @@ pub fn pointer(
             };
             (instruction, output)
         }
-        PointerIntrinsic::Compare { op, lhs, rhs } => {
+        PointerOp::Compare { op, lhs, rhs } => {
             let ((out, lhs, rhs), output) = binary(context, lhs, rhs, result, span)?;
             let instruction = match op {
                 PointerCompareOp::Eq => MIRPtrIntrinsic::Eq { out, lhs, rhs },
@@ -254,18 +254,18 @@ pub fn pointer(
 // Projections take a reference to the aggregate and produce a reference to the projected member
 pub fn aggregate(
     context: &mut LocalLoweringContext,
-    intrinsic: &AggregateIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &AggregateOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let (instruction, output) = match intrinsic {
-        AggregateIntrinsic::SumIndex { value, sum } => {
+        AggregateOp::SumIndex { value, sum } => {
             let sum_ty = lower_type(context.env_mut(), *sum, span)?;
             let value = aggregate_operand(context, value, span)?;
             let (out, output) = runtime::output(context, result, span)?;
             (MIRAggregateIntrinsic::SumIndex { out, value, sum_ty }, output)
         }
-        AggregateIntrinsic::SumVariant {
+        AggregateOp::SumVariant {
             value,
             variant,
             sum,
@@ -281,7 +281,7 @@ pub fn aggregate(
             };
             (instruction, output)
         }
-        AggregateIntrinsic::Init { ty, fields } => {
+        AggregateOp::Init { ty, fields } => {
             let ty = lower_type(context.env_mut(), *ty, span)?;
             let fields = fields
                 .iter()
@@ -290,7 +290,7 @@ pub fn aggregate(
             let (out, output) = runtime::output(context, result, span)?;
             (MIRAggregateIntrinsic::AggregateInit { out, ty, fields }, output)
         }
-        AggregateIntrinsic::StructField {
+        AggregateOp::StructField {
             base,
             field,
             aggregate,
@@ -306,36 +306,19 @@ pub fn aggregate(
             };
             (instruction, output)
         }
-        AggregateIntrinsic::ArrayIndex {
-            base,
-            index,
-            element,
-        } => {
-            let element_ty = lower_type(context.env_mut(), *element, span)?;
-            let base = aggregate_operand(context, base, span)?;
-            let index = runtime::value(context, index, span)?;
-            let (out, output) = runtime::output(context, result, span)?;
-            let instruction = MIRAggregateIntrinsic::ArrayIndex {
-                out,
-                base,
-                index,
-                element_ty,
-            };
-            (instruction, output)
-        }
     };
     emit(context, instruction, output, span)
 }
 
 pub fn internal(
     context: &mut LocalLoweringContext,
-    intrinsic: &InternalIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &InternalOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let unit = HMIRValue::new(result, HMIRImmValue::Unit);
     match intrinsic {
-        InternalIntrinsic::Bitcast { value, target } => {
+        InternalOp::Bitcast { value, target } => {
             let target_ty = lower_type(context.env_mut(), *target, span)?;
             let value = runtime::value(context, value, span)?;
             let (out, output) = runtime::output(context, result, span)?;
@@ -346,37 +329,37 @@ pub fn internal(
             };
             emit(context, instruction, output, span)
         }
-        InternalIntrinsic::Assert { condition, message } => {
+        InternalOp::Assert { condition, message } => {
             let condition = runtime::value(context, condition, span)?;
             let message = message.clone();
             emit(context, MIRInternalIntrinsic::Assert { condition, message }, unit, span)
         }
-        InternalIntrinsic::Assume { condition } => {
+        InternalOp::Assume { condition } => {
             let condition = runtime::value(context, condition, span)?;
             emit(context, MIRInternalIntrinsic::Assume { condition }, unit, span)
         }
-        InternalIntrinsic::Trap => emit(context, MIRInternalIntrinsic::Trap, unit, span),
+        InternalOp::Trap => emit(context, MIRInternalIntrinsic::Trap, unit, span),
     }
 }
 
 pub fn va(
     context: &mut LocalLoweringContext,
-    intrinsic: &VAIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &VAOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let unit = HMIRValue::new(result, HMIRImmValue::Unit);
     match intrinsic {
-        VAIntrinsic::Start { list, last } => {
+        VAOp::Start { list, last } => {
             let list = runtime::value(context, list, span)?;
             let last = runtime::value(context, last, span)?;
             emit(context, MIRVAIntrinsic::VaStart { list, last }, unit, span)
         }
-        VAIntrinsic::End { list } => {
+        VAOp::End { list } => {
             let list = runtime::value(context, list, span)?;
             emit(context, MIRVAIntrinsic::VaEnd { list }, unit, span)
         }
-        VAIntrinsic::Arg { list, ty } => {
+        VAOp::Arg { list, ty } => {
             let list = runtime::value(context, list, span)?;
             let ty = lower_type(context.env_mut(), *ty, span)?;
             let (out, output) = runtime::output(context, result, span)?;

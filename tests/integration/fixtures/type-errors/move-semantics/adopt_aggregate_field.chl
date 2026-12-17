@@ -4,6 +4,6 @@ struct Holder { Resource& reference; };
 int main() {
     Resource* ptr = malloc(sizeof(Resource));
     *ptr = (Resource){ .data = 1 };
-    Holder holder = { .reference = @unsafe(@adopt(*ptr)) };
+    Holder holder = { .reference = @unsafe(@ownership.adopt(*ptr)) };
     return holder.reference.data;
 }

@@ -4,7 +4,7 @@ public:
 
 void swap(comptime type T = _, comptime type U = _, T& val1, U& val2)
 where
-    pre: (@type.equal(@type.unqualify(T), @type.unqualify(U)))
+    pre: (@builtin.eq(type, @type.unqualify(T), @type.unqualify(U)))
 {
     if (&val1 == &val2 || sizeof(T) == 0) return;
 
@@ -18,13 +18,13 @@ comptime ^void force_initialize(type T = _, ^T& val, ^T* data) {
     if (sizeof(T) == 0) return emit ();
 
     return emit .{
-        auto dummy = @adopt(*(T*) data);
+        auto dummy = @ownership.adopt(*(T*) data);
         val = move dummy;
     };
 }
 
 void move_into(comptime type T = _, T* storage, T data) {
-    defer @leak(data);
+    defer @ownership.leak(data);
 
     if (sizeof(T) == 0) return;
     memcpy(storage, &data, sizeof(T));

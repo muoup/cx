@@ -3,6 +3,6 @@ struct Resource : @nodrop {
 };
 
 void bad(Resource resource) {
-    @leak(resource);
+    @ownership.leak(resource);
     &resource;
 }

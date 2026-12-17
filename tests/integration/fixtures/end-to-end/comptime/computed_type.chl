@@ -36,9 +36,9 @@ int main() {
     bool ok = counter.T == 2
         && unwrap(client, packet) == 42
         && copy_as(client, emit value) == 42
-        && @type.equal(@type(client.T), int)
-        && @type.equal(@type(const int*), const int*)
-        && !@type.equal(payload(client), payload(server));
+        && @builtin.eq(type, @type(client.T), int)
+        && @builtin.eq(type, @type(const int*), const int*)
+        && !@builtin.eq(type, payload(client), payload(server));
     if (ok) puts("ok");
     return 0;
 }

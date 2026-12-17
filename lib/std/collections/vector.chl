@@ -17,12 +17,12 @@ public:
 comptime bool vector::valid_inner(comptime type T) => !@type.is_reference(T) && !@type.is_const(T);
 
 comptime auto vector::allocator_type(type T) -> type
-    => std::allocator(@type.align_of(T));
+    => std::allocator(@builtin.align_of(T));
 
 comptime auto vector::default_allocator(type T) -> @type(vector::allocator_type(T))
-    => std::heap_allocator(@type.align_of(T));
+    => std::heap_allocator(@builtin.align_of(T));
 
-comptime type vector(type T, std::allocator(@type.align_of(T)) A = vector::default_allocator(T))
+comptime type vector(type T, std::allocator(@builtin.align_of(T)) A = vector::default_allocator(T))
     where 
         pre: (@unsafe(vector::valid_inner(T))),
     = @strong struct : @nodrop {
@@ -61,7 +61,7 @@ void vector::drop(vector(_: T, .A = _: A) this)
 
 void vector::drop_with(vector(_: T, .A = _: A) this, comptime fn destructor(+^T) -> +^void) {
     for (usize i = 0; i < this.length; i++) {
-        T value = @adopt(this |> vector::at(i));
+        T value = @ownership.adopt(this |> vector::at(i));
         move value |> destructor();
     }
 
@@ -91,13 +91,13 @@ where pre: (!@type.is_unsafe_move(T))
     }
     memcpy((T*) this.alloc.data + this.length, &object, sizeof(T));
     this.length++;
-    @leak(object);
+    @ownership.leak(object);
 }
 
 std::opt(T) vector::pop(vector(_: T, .A = _)& this) {
     if (this.length == 0) return _::none();
 
-    T buffer = @adopt(((T*) this.alloc.data)[--this.length]);
+    T buffer = @ownership.adopt(((T*) this.alloc.data)[--this.length]);
     return _::some(move buffer);
 }
 
@@ -135,7 +135,7 @@ where pre: (!@type.is_unsafe_move(T) && !@type.is_nodrop(T) && !@type.is_nocopy(
 {
     auto values = vector::with_capacity(@type.unqualify(T), .A = A, this.length);
     for (usize i = 0; i < this.length; i++) {
-        vector::push(values, @copy(this.data[i]));
+        vector::push(values, @ownership.copy(this.data[i]));
     }
     return move values;
 }

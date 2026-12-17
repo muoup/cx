@@ -3,7 +3,7 @@ struct Resource : @nodrop {
 };
 
 void consume(Resource value) {
-    @leak(value);
+    @ownership.leak(value);
 }
 
 void bad(int condition, Resource value) {

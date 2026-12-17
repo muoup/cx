@@ -2,7 +2,7 @@
 #include <stdio.h>
 int main() {
     int original = 3;
-    int adopted = @unsafe(@adopt(original));
+    int adopted = @unsafe(@ownership.adopt(original));
     int moved = move adopted;
     original = 7;
     printf("%d %d\n", original, moved);

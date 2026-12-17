@@ -38,7 +38,7 @@ void discharge(Resource value) safe {
         printf("%d ", value.data);
     };
     @unsafe {
-        @leak(value);
+        @ownership.leak(value);
     };
 }
 

@@ -5,7 +5,7 @@ struct Resource : @nodrop {
 int main() {
     Resource* ptr = malloc(sizeof(Resource));
     ptr->data = 1;
-    Resource value = @unsafe(@adopt(*ptr));
+    Resource value = @unsafe(@ownership.adopt(*ptr));
     free(ptr);
     return 0;
 }

@@ -12,6 +12,6 @@ struct Holder : @nodrop {
 
 int main() {
     Holder holder = { .first = (Resource) { .id = 1 } };
-    @leak(holder);
+    @ownership.leak(holder);
     return 0;
 }

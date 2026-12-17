@@ -1,4 +1,4 @@
 int main() {
-    unsigned int bits = @internal.bitcast(1.0f, unsigned int);
+    unsigned int bits = @builtin.cast.bitcast(unsigned int, 1.0f);
     return 0;
 }

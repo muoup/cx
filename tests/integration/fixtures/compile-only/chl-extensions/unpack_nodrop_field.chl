@@ -9,7 +9,7 @@ struct Container : @nodrop {
 
 void Resource::drop(Resource this) safe {
     @unsafe {
-        @leak(this);
+        @ownership.leak(this);
     };
 }
 

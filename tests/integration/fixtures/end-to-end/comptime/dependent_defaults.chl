@@ -8,11 +8,11 @@ comptime layout aligned(unsigned long alignment) => (layout) { alignment };
 
 auto alignment(
     comptime type T = _,
-    comptime layout a = aligned(@type.align_of(T)),
+    comptime layout a = aligned(@builtin.align_of(T)),
     comptime unsigned long requested = a.alignment,
     T value,
 ) -> unsigned long
-    where pre: (a.alignment >= @type.align_of(T)), pre: (requested >= @type.align_of(T))
+    where pre: (a.alignment >= @builtin.align_of(T)), pre: (requested >= @builtin.align_of(T))
     => requested;
 
 int main() {

@@ -18,10 +18,10 @@ int*& pass_pointer(int*& value) {
 
 int main() {
     int a = 1;
-    auto copied = @copy(a);
+    auto copied = @ownership.copy(a);
     auto aliased = &a;
     auto called = &pass(a);
-    auto explicit_copy = @copy(pass(a));
+    auto explicit_copy = @ownership.copy(pass(a));
     copied = 100;
     *aliased = 2;
     *called = 3;
@@ -30,7 +30,7 @@ int main() {
 
     int b = 4;
     int* p = &b;
-    auto pointer = @copy(pass_pointer(p));
+    auto pointer = @ownership.copy(pass_pointer(p));
     *pointer = 5;
     printf("b %d\n", b);
 

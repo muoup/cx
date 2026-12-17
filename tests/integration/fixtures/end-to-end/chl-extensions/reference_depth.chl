@@ -3,7 +3,7 @@
 int main() {
     int x = 1;
     auto r = &x;
-    auto y = @copy(r);
+    auto y = @ownership.copy(r);
     *y = 9;
     int z = 7;
     auto direct = &z;

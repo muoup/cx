@@ -1,8 +1,7 @@
 mod symbolic;
 
 use chl_hmir::{
-    HMIRBodyContext,
-    expr::op::{HMIRMemberStep, HMIRTypeOp},
+    HMIRBodyContext, HMIRBuiltinOp, HMIRMemberStep,
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
 use chl_log::{
@@ -61,15 +60,15 @@ pub(crate) fn verify_symbolic_layout(
     Ok(())
 }
 
-pub(super) fn eval_type_op(
+pub(crate) fn eval_layout(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     span: &TokenRange,
-    op: &HMIRTypeOp,
+    op: &HMIRBuiltinOp,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let (HMIRTypeOp::SizeOf(subject)
-    | HMIRTypeOp::AlignOf(subject)
-    | HMIRTypeOp::OffsetOf { ty: subject, .. }) = op
+    let (HMIRBuiltinOp::SizeOf(subject)
+    | HMIRBuiltinOp::AlignOf(subject)
+    | HMIRBuiltinOp::OffsetOf { ty: subject, .. }) = op
     else {
         unreachable!("only layout queries are evaluated here")
     };
@@ -82,18 +81,18 @@ pub(super) fn eval_type_op(
         let size_type = types::int(context.env_mut(), width, false, &span);
         let value = if demand::complete(context.env_mut(), ty)? {
             match &op {
-                HMIRTypeOp::SizeOf(_) => layout(context.env_mut(), ty, &span)?.size() as i128,
-                HMIRTypeOp::AlignOf(_) => {
+                HMIRBuiltinOp::SizeOf(_) => layout(context.env_mut(), ty, &span)?.size() as i128,
+                HMIRBuiltinOp::AlignOf(_) => {
                     layout(context.env_mut(), ty, &span)?.alignment() as i128
                 }
-                HMIRTypeOp::OffsetOf { member, .. } => {
+                HMIRBuiltinOp::OffsetOf { member, .. } => {
                     offset(context, body, ty, member, size_type, &span)?
                 }
                 _ => unreachable!("only layout queries are evaluated here"),
             }
         } else {
             match &op {
-                HMIRTypeOp::SizeOf(_) => {
+                HMIRBuiltinOp::SizeOf(_) => {
                     let Some(computed) =
                         symbolic::resolve_type(context, ty, LayoutDemand::Full, &span)?
                     else {
@@ -101,7 +100,7 @@ pub(super) fn eval_type_op(
                     };
                     computed.size() as i128
                 }
-                HMIRTypeOp::AlignOf(_) => {
+                HMIRBuiltinOp::AlignOf(_) => {
                     let Some(computed) =
                         symbolic::resolve_type(context, ty, LayoutDemand::AlignOnly, &span)?
                     else {
@@ -109,7 +108,7 @@ pub(super) fn eval_type_op(
                     };
                     computed.alignment() as i128
                 }
-                HMIRTypeOp::OffsetOf { member, .. } => {
+                HMIRBuiltinOp::OffsetOf { member, .. } => {
                     let Some(computed) =
                         symbolic::resolve_offset(context, body, ty, member, size_type, &span)?
                     else {

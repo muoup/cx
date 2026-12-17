@@ -10,23 +10,33 @@
 
 typedef int (*Callback)(int);
 
+struct Pair {
+    int first;
+    long second;
+};
+
 int main() {
     int x = 40;
     int y = 2;
-    int sum = @int.add(@copy(x), @copy(y));
-    long wide = @int.cast(@copy(sum), long, true);
-    double half = @float.div(@int.to_float(@copy(sum), double, true), 2.0);
-    int truncated = @float.to_int(2.75, int, true);
-    bool equal = @int.eq(@copy(sum), 42);
-    @internal.assert(@copy(equal), "sum is 42");
-    @internal.assert(@type.equal(int (*)(int), Callback), "abstract C function-pointer type");
-    @internal.assume(@copy(equal));
+    int sum = @builtin.add(int, x, y);
+    int inferred = @builtin.add(_, x, y);
+    long wide = @builtin.cast.int(long, sum);
+    double half = @builtin.div(double, @builtin.cast.int_to_float(double, sum), 2.0);
+    int truncated = @builtin.cast.float_to_int(int, 2.75);
+    bool equal = @builtin.eq(int, sum, 42);
+    @internal.assert(@ownership.copy(equal), "sum is 42");
+    @internal.assert(inferred == sum, "inferred builtin add");
+    @internal.assert(int (*)(int) == Callback, "abstract C function-pointer type");
+    @internal.assert(@builtin.eq(type, int (*)(int), Callback), "typed equality");
+    @internal.assert(int != long, "type inequality");
+    @internal.assert(@builtin.offset_of(struct Pair, second) == 8, "offset_of");
+    @internal.assume(@ownership.copy(equal));
 
     int* p = &x;
-    int* q = @pointer.add(@copy(p), 4L);
-    long elements = @pointer.diff(@copy(q), @copy(p), int);
-    char* bytes = @internal.bitcast(@copy(p), char*);
-    int* back = @internal.bitcast(@copy(bytes), int*);
+    int* q = @builtin.add(int*, p, 1);
+    long elements = @builtin.sub(long, q, p);
+    char* bytes = @builtin.cast.bitcast(char*, p);
+    int* back = @builtin.cast.bitcast(int*, bytes);
 
     printf("sum: %d\n", sum);
     printf("wide: %ld\n", wide);

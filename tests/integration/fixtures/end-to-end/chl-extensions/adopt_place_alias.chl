@@ -10,14 +10,14 @@ struct Resource : @nodrop {
 
 void consume(Resource value) {
     printf("%d\n", value.data);
-    @leak(value);
+    @ownership.leak(value);
 }
 
 int main() {
     Resource* ptr = malloc(sizeof(Resource));
     ptr->data = 7;
 
-    Resource value = @unsafe(@adopt(*ptr));
+    Resource value = @unsafe(@ownership.adopt(*ptr));
     value.data = 41;
     printf("%d\n", (*ptr).data);
     consume(move value);

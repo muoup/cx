@@ -118,7 +118,7 @@ comptime auto pull_stream::map_next(
     .initial = base.initial,
     .next = |^S& state| => base.next(state) |>(1) mapping(state),
 
-    .elem_epilogue = comptime (@type.equal(T, U) ? base.elem_epilogue : _::none()),
+    .elem_epilogue = comptime (@builtin.eq(type, T, U) ? base.elem_epilogue : _::none()),
     .state_epilogue = base.state_epilogue
 };
     

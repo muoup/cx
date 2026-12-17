@@ -1,6 +1,7 @@
 use chl_hir::ast::expression::{HIRBinOp, HIRExprKind, HIRExpression, HIRUnOp};
 use chl_hmir::{
-    HMIRAggregateOp, HMIRBinaryOp, HMIRCoerceMode, HMIRControlOp, HMIROp, HMIROwnershipOp, HMIRUnaryOp,
+    HMIRAggregateOp, HMIRBinaryOp, HMIRBuiltinOp, HMIRCoerceMode, HMIROwnershipOp, HMIRStageOp,
+    HMIRUnaryOp,
     expr::HMIRExprID,
 };
 use chl_log::{
@@ -48,9 +49,10 @@ pub(crate) fn lower_binop<'a>(
     span: &TokenRange,
 ) -> CHLResult<HMIRExprID> {
     if let Some(op) = binary_op(op) {
+        let ty = context.hole(span);
         let lhs = lower_expr(context, lhs)?;
         let rhs = lower_expr(context, rhs)?;
-        return Ok(context.op(HMIROp::BinOp { op, lhs, rhs }, span));
+        return Ok(context.builtin(HMIRBuiltinOp::BinOp { op, ty, lhs, rhs }, span));
     }
 
     match op {
@@ -79,7 +81,7 @@ pub(crate) fn lower_binop<'a>(
             };
             let target = lower_expr(context, lhs)?;
             let value = lower_expr(context, rhs)?;
-            Ok(context.op(HMIROp::Assign { target, op, value }, span))
+            Ok(context.builtin(HMIRBuiltinOp::Assign { target, op, value }, span))
         }
         HIRBinOp::Access { indirect } => {
             let HIRExprKind::Identifier { name, .. } = &rhs.kind else {
@@ -120,13 +122,15 @@ pub(crate) fn lower_unop<'a>(
     span: &TokenRange,
 ) -> CHLResult<HMIRExprID> {
     let value = lower_expr(context, operand)?;
-    let unary =
-        |this: &mut BodyLowering<'_>, op| this.op(HMIROp::UnOp { op, operand: value }, span);
+    let unary = |this: &mut BodyLowering<'_>, op| {
+        let ty = this.hole(span);
+        this.builtin(HMIRBuiltinOp::UnOp { op, ty, operand: value }, span)
+    };
 
     Ok(match op {
-        HIRUnOp::Dereference => context.op(HMIROp::Dereference(value), span),
-        HIRUnOp::AddressOf(kind) => context.op(
-            HMIROp::AddressOf {
+        HIRUnOp::Dereference => context.builtin(HMIRBuiltinOp::Dereference(value), span),
+        HIRUnOp::AddressOf(kind) => context.builtin(
+            HMIRBuiltinOp::AddressOf {
                 operand: value,
                 kind: *kind,
             },
@@ -148,6 +152,6 @@ pub(crate) fn lower_unop<'a>(
         HIRUnOp::PreIncrement(_) => unary(context, HMIRUnaryOp::PreIncrement),
         HIRUnOp::PostIncrement(delta) if *delta < 0 => unary(context, HMIRUnaryOp::PostDecrement),
         HIRUnOp::PostIncrement(_) => unary(context, HMIRUnaryOp::PostIncrement),
-        HIRUnOp::Escape => context.control(HMIRControlOp::Escape(value), span),
+        HIRUnOp::Escape => context.stage(HMIRStageOp::Escape(value), span),
     })
 }

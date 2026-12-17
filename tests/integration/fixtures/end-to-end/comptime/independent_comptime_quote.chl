@@ -8,6 +8,6 @@ comptime -^int quoted_value() => -emit 42;
 comptime int force(-^int value) => value;
 
 int main() {
-    printf("%d %d\n", @type.equal(Number, int), force(quoted_value()));
+    printf("%d %d\n", @builtin.eq(type, Number, int), force(quoted_value()));
     return 0;
 }

@@ -10,7 +10,7 @@ Resource make_resource() {
 
 void Resource::drop(Resource this) safe {
     @unsafe {
-        @leak(this);
+        @ownership.leak(this);
     };
 }
 

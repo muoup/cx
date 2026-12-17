@@ -2,7 +2,7 @@
 
 const char* bytes(const str ref* text) => text;
 char* mutable_bytes(str ref* text) => text;
-comptime bool distinct_lengths = !@type.equal(@type.type_of("hi"), @type.type_of("hello"));
+comptime bool distinct_lengths = !@builtin.eq(type, @type.type_of("hi"), @type.type_of("hello"));
 
 int main() {
     auto text = "hello";

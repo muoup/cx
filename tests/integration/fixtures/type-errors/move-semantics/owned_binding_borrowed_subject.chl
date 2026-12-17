@@ -17,6 +17,6 @@ int peek(MaybeResource& value) {
 int main() {
     MaybeResource value = MaybeResource::none();
     int data = peek(value);
-    @leak(value);
+    @ownership.leak(value);
     return data;
 }

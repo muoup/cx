@@ -1,14 +1,14 @@
 struct Resource : @nodrop { int value; };
 
 void replace(Resource& borrowed) {
-    auto owned = @adopt(borrowed);
-    @leak(owned);
+    auto owned = @ownership.adopt(borrowed);
+    @ownership.leak(owned);
     borrowed = (Resource) { 2 };
 }
 
 int main() {
     Resource owned = { 1 };
     replace(owned);
-    @leak(owned);
+    @ownership.leak(owned);
     return 0;
 }

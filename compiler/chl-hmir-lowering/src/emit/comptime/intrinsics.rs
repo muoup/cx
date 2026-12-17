@@ -3,10 +3,6 @@ use std::cmp::Ordering;
 use rustc_hash::FxHashMap;
 
 use chl_hmir::ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext};
-use chl_intrinsics::{
-    AggregateIntrinsic, FloatIntrinsic, IntIntrinsic, InternalIntrinsic, PointerCompareOp,
-    PointerIntrinsic, PointerOffsetOp, VAIntrinsic,
-};
 use chl_log::{
     CHLResult,
     catalogue::{mir, typecheck},
@@ -17,6 +13,10 @@ use chl_tokens::TokenRange;
 use crate::{
     emit::{
         comptime::{ScalarFault, float, int, storage},
+        op::{
+            AggregateOp, FloatOp, IntOp, InternalOp, PointerCompareOp, PointerOffsetOp, PointerOp,
+            VAOp,
+        },
         unsupported,
     },
     env::function::{
@@ -66,24 +66,24 @@ fn float_value(context: &LocalLoweringContext, value: &HMIRValue, span: &TokenRa
 
 pub fn int(
     context: &mut LocalLoweringContext,
-    intrinsic: &IntIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &IntOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     match intrinsic {
-        IntIntrinsic::Binary { op, lhs, rhs } => {
+        IntOp::Binary { op, lhs, rhs } => {
             let ty = types::int_type(context.env(), lhs.ty());
             let (lhs, rhs) = (int_value(lhs, span)?, int_value(rhs, span)?);
             int::binary(*op, lhs, rhs, ty)
                 .map(|value| value::int(context.env(), value, result))
-                .map_err(|error| fault(span, error, op.path()))
+                .map_err(|error| fault(span, error, op.name()))
         }
-        IntIntrinsic::Unary { op, value } => {
+        IntOp::Unary { op, value } => {
             let ty = types::int_type(context.env(), value.ty());
             let value = int_value(value, span)?;
             Ok(value::int(context.env(), int::unary(*op, value, ty), result))
         }
-        IntIntrinsic::ToFloat {
+        IntOp::ToFloat {
             value,
             target,
             signed,
@@ -93,14 +93,14 @@ pub fn int(
             let value = int_value(value, span)?;
             Ok(value::float(context.env(), int::to_float(value, ty, *signed, width), result))
         }
-        IntIntrinsic::Cast {
+        IntOp::Cast {
             value, sign_extend, ..
         } => {
             let bits = int::bits(types::int_type(context.env(), value.ty()));
             let value = int_value(value, span)?;
             Ok(value::int(context.env(), int::extend(value, bits, *sign_extend), result))
         }
-        IntIntrinsic::ToPtr { value, .. } => match int_value(value, span)? {
+        IntOp::ToPtr { value, .. } => match int_value(value, span)? {
             0 => Ok(HMIRValue::new(result, HMIRImmValue::Int(0))),
             _ => unsupported(span, "converting this integer to an address"),
         },
@@ -109,12 +109,12 @@ pub fn int(
 
 pub fn float(
     context: &mut LocalLoweringContext,
-    intrinsic: &FloatIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &FloatOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     match intrinsic {
-        FloatIntrinsic::Binary { op, lhs, rhs } => {
+        FloatOp::Binary { op, lhs, rhs } => {
             let width = types::float_type(context.env(), lhs.ty()).width();
             let (lhs, rhs) = (float_value(context, lhs, span)?, float_value(context, rhs, span)?);
             Ok(match float::compare(*op, lhs, rhs) {
@@ -122,18 +122,18 @@ pub fn float(
                 None => value::float(context.env(), float::arithmetic(*op, lhs, rhs, width), result),
             })
         }
-        FloatIntrinsic::Neg { value } => {
+        FloatOp::Neg { value } => {
             let value = float_value(context, value, span)?;
             Ok(value::float(context.env(), -value, result))
         }
-        FloatIntrinsic::ToInt { value, target, signed } => {
+        FloatOp::ToInt { value, target, signed } => {
             let ty = types::int_type(context.env(), *target);
             let value = float_value(context, value, span)?;
             float::to_int(value, ty, *signed)
                 .map(|value| value::int(context.env(), value, result))
                 .map_err(|error| fault(span, error, "conversion"))
         }
-        FloatIntrinsic::Cast { value, .. } => {
+        FloatOp::Cast { value, .. } => {
             let value = float_value(context, value, span)?;
             Ok(value::float(context.env(), value, result))
         }
@@ -183,16 +183,16 @@ fn distance(lhs: &HMIRValueKind, rhs: &HMIRValueKind) -> Option<i64> {
 // Offsets are counted in bytes
 pub fn pointer(
     context: &mut LocalLoweringContext,
-    intrinsic: &PointerIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &PointerOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     match intrinsic {
-        PointerIntrinsic::ToInt { ptr, .. } => match value::as_int(ptr) {
+        PointerOp::ToInt { ptr, .. } => match value::as_int(ptr) {
             Some(0) => Ok(value::int(context.env(), 0, result)),
             _ => unsupported(span, "converting this address to an integer"),
         },
-        PointerIntrinsic::Offset { op, ptr, offset } => {
+        PointerOp::Offset { op, ptr, offset } => {
             let bytes = int_value(offset, span)?;
             let bytes = match op {
                 PointerOffsetOp::Add => Some(bytes),
@@ -212,7 +212,7 @@ pub fn pointer(
             };
             Ok(HMIRValue::new(result, kind))
         }
-        PointerIntrinsic::Diff { lhs, rhs, element } => {
+        PointerOp::Diff { lhs, rhs, element } => {
             let size = layout(context.env_mut(), *element, span)?.size() as i128;
             let (lhs, rhs) = (lhs.kind(), rhs.kind());
             let bytes = match distance(lhs, rhs) {
@@ -227,7 +227,7 @@ pub fn pointer(
             }
             Ok(value::int(context.env(), bytes / size, result))
         }
-        PointerIntrinsic::Compare { op, lhs, rhs } => {
+        PointerOp::Compare { op, lhs, rhs } => {
             let (lhs, rhs) = (lhs.kind(), rhs.kind());
             let truth = match (op, distance(lhs, rhs)) {
                 (PointerCompareOp::Eq, _) => lhs == rhs,
@@ -278,17 +278,17 @@ fn project(
 
 pub fn aggregate(
     context: &mut LocalLoweringContext,
-    intrinsic: &AggregateIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &AggregateOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     match intrinsic {
-        AggregateIntrinsic::SumIndex { value, .. } => {
+        AggregateOp::SumIndex { value, .. } => {
             let variant = storage::variant(context, value, span)?;
             Ok(value::int(context.env(), variant as i128, result))
         }
-        AggregateIntrinsic::SumVariant { value, .. } => project(context, value, 0, result, span),
-        AggregateIntrinsic::StructField {
+        AggregateOp::SumVariant { value, .. } => project(context, value, 0, result, span),
+        AggregateOp::StructField {
             base,
             field,
             aggregate,
@@ -296,19 +296,7 @@ pub fn aggregate(
             let (offset, _) = member_layout(context.env_mut(), *aggregate, *field, span)?;
             project(context, base, offset, result, span)
         }
-        AggregateIntrinsic::ArrayIndex {
-            base,
-            index,
-            element,
-        } => {
-            let size = layout(context.env_mut(), *element, span)?.size() as i128;
-            let offset = int_value(index, span)?
-                .checked_mul(size)
-                .and_then(|offset| usize::try_from(offset).ok())
-                .ok_or_else(|| overflow(span))?;
-            project(context, base, offset, result, span)
-        }
-        AggregateIntrinsic::Init { ty, fields } => init(context, *ty, fields, span),
+        AggregateOp::Init { ty, fields } => init(context, *ty, fields, span),
     }
 }
 
@@ -369,32 +357,32 @@ fn init(
 
 pub fn internal(
     context: &mut LocalLoweringContext,
-    intrinsic: &InternalIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &InternalOp,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     match intrinsic {
-        InternalIntrinsic::Bitcast { value, target } => {
+        InternalOp::Bitcast { value, target } => {
             let pointers = context.env().is_pointer(value.ty()) && context.env().is_pointer(*target);
             match pointers {
                 true => Ok(value.clone().with_ty(result)),
                 false => unsupported(span, "this conversion"),
             }
         }
-        InternalIntrinsic::Assert { condition, message } => match int_value(condition, span)? {
+        InternalOp::Assert { condition, message } => match int_value(condition, span)? {
             0 => Err(hmir_error(span, &mir::COMPTIME_ASSERTION, message.clone())),
             _ => Ok(HMIRValue::new(result, HMIRImmValue::Unit)),
         },
-        InternalIntrinsic::Assume { .. } => Ok(HMIRValue::new(result, HMIRImmValue::Unit)),
-        InternalIntrinsic::Trap => unsupported(span, intrinsic.path()),
+        InternalOp::Assume { .. } => Ok(HMIRValue::new(result, HMIRImmValue::Unit)),
+        InternalOp::Trap => unsupported(span, "internal.trap"),
     }
 }
 
 pub fn va(
     _: &mut LocalLoweringContext,
-    intrinsic: &VAIntrinsic<HMIRValue, HMIRTypeID>,
+    intrinsic: &VAOp,
     _: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    unsupported(span, intrinsic.path())
+    unsupported(span, intrinsic.name())
 }

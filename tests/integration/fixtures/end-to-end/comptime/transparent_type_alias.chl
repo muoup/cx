@@ -58,9 +58,9 @@ int main() {
         && dependent_size(dependent) == sizeof(double)
         && vector_payload_size(vector) == sizeof(long);
     bool instances_match =
-        @type.equal(fixed(int), fixed(double))
-        && @type.equal(fixed(int) ref*, fixed(double) ref*)
-        && @type.equal(std::opt(fixed(int)), std::opt(fixed(double)))
+        @builtin.eq(type, fixed(int), fixed(double))
+        && @builtin.eq(type, fixed(int) ref*, fixed(double) ref*)
+        && @builtin.eq(type, std::opt(fixed(int)), std::opt(fixed(double)))
         && fixed_size(first) == sizeof(int)
         && fixed_size(second) == sizeof(double)
         && fixed_size(third) == sizeof(double)

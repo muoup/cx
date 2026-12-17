@@ -9,7 +9,7 @@ struct Resource : @nodrop {
 
 void Resource::drop(Resource this) {
     std::printf("drop %d\n", this.data);
-    @leak(this);
+    @ownership.leak(this);
 }
 
 int main() {

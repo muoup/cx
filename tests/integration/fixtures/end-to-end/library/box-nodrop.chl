@@ -10,7 +10,7 @@ struct test_type : @nodrop {
 
 void destructor(test_type t) {
     printf("dropped num: %d\n", t.num);
-    @leak(t);
+    @ownership.leak(t);
 }
 
 int main() {

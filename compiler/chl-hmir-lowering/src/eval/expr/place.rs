@@ -6,7 +6,6 @@ use chl_hmir::{
         HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
     },
 };
-use chl_intrinsics::InternalIntrinsic;
 use chl_log::{
     CHLResult,
     catalogue::{mir, typecheck},
@@ -15,7 +14,7 @@ use chl_mir::expr::instruction::MIRInvalidationKind;
 use chl_tokens::TokenRange;
 
 use crate::{
-    emit,
+    emit::{self, op::InternalOp},
     env::function::{LocalLoweringContext, Permission},
     eval::{
         EvalResult,
@@ -152,9 +151,9 @@ fn eval_leak(
     span: &TokenRange,
     operand: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    require_nonsafe(context, span, "@leak")?;
-    require_impure(context, span, "@leak")?;
-    require_local(body, operand, span, "@leak")?;
+    require_nonsafe(context, span, "@ownership.leak")?;
+    require_impure(context, span, "@ownership.leak")?;
+    require_local(body, operand, span, "@ownership.leak")?;
 
     let value = eval(context, body, operand)?.ready()?;
 
@@ -203,15 +202,20 @@ pub(crate) fn adopt(
         false => context.expectations(),
     };
     flow::scoped(context, expectations, |context| {
-        require_nonsafe(context, span, "@adopt")?;
-        require_impure(context, span, "@adopt")?;
+        require_nonsafe(context, span, "@ownership.adopt")?;
+        require_impure(context, span, "@ownership.adopt")?;
         if !context.is_runtime() {
             return Err(
-                hmir_error(span, &mir::COMPTIME_INVALID_OPERATION, "'@adopt'".into()).into(),
+                hmir_error(
+                    span,
+                    &mir::COMPTIME_INVALID_OPERATION,
+                    "'@ownership.adopt'".into(),
+                )
+                .into(),
             );
         }
         let source = (eval(context, body, operand))?.ready()?;
-        let adopted = referenced(context, &source, "@adopt", span)?;
+        let adopted = referenced(context, &source, "@ownership.adopt", span)?;
         let ty = declared.complete(context, body, Some(adopted))?;
         types::require_nonreference(context.env(), ty, "a local variable declaration", span)?;
         let (from, to) = (
@@ -225,7 +229,7 @@ pub(crate) fn adopt(
         );
         if !qualified || !context.env().same_type(bare, adopted_bare) {
             let mismatch = (
-                "@adopt".into(),
+                "@ownership.adopt".into(),
                 types::name(context.env(), ty),
                 types::name(context.env(), adopted),
             );
@@ -385,7 +389,7 @@ pub(crate) fn require_nonnull(
     let boolean = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
     let valid = arithmetic::binary(context, HMIRBinaryOp::Neq, pointer, &null, boolean, span)?;
     let unit = value::unit(context.env()).ty();
-    let assert = InternalIntrinsic::Assert {
+    let assert = InternalOp::Assert {
         condition: valid,
         message: Some(message.into()),
     };

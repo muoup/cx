@@ -10,7 +10,6 @@ use std::{
 };
 
 use chl_hmir::{HMIRDefID, ty::HMIRTypeID};
-use chl_intrinsics::Intrinsic;
 use chl_util::{dense_id, unsafe_float::FloatWrapper};
 
 use crate::{
@@ -26,8 +25,6 @@ use crate::{
 };
 
 dense_id!(HMIRRegisterID, "$");
-
-pub type HMIRValIntrinsic = Intrinsic<HMIRValue, HMIRTypeID>;
 
 pub fn unit(_: &HMIREnvironment) -> HMIRValue {
     HMIRValue::new(HMIRTypeID::new(0), HMIRImmValue::Unit)

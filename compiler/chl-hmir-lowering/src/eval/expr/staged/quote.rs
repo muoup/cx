@@ -1,7 +1,7 @@
 use std::rc::Rc;
 
 use chl_hmir::{
-    HMIRBodyContext, HMIRFunctionStage,
+    HMIRBodyContext, HMIRFunctionStage, HMIROp, HMIRStageOp,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
@@ -356,7 +356,11 @@ pub(crate) fn ordinary(
         .body(quote.root().body())
         .expect("a quoted body exists");
     !quote.params().is_empty()
-        && !matches!(body.expr(quote.root()).kind(), HMIRExprKind::Quote { params, .. } if params.is_empty())
+        && !matches!(
+            body.expr(quote.root()).kind(),
+            HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote { params, .. }))
+                if params.is_empty()
+        )
         && params
             .iter()
             .all(|&ty| !types::comptime_only(context.env(), context.env().referent(ty)))

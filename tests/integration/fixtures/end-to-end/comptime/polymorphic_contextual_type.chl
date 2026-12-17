@@ -18,7 +18,7 @@ comptime +type Mixed = first(int, +^int);
 comptime +type MixedPair = Pair(int, +^int);
 
 int main() {
-    printf("%d %d %d\n", @type.equal(Plain, int),
-        @type.equal(Independent, -^int) && @type.equal(Output, int), @type.equal(Contextual, ^int));
+    printf("%d %d %d\n", @builtin.eq(type, Plain, int),
+        @builtin.eq(type, Independent, -^int) && @builtin.eq(type, Output, int), @builtin.eq(type, Contextual, ^int));
     return 0;
 }

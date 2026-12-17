@@ -33,7 +33,7 @@ Holder build(int value) {
 
 int consume(Slot slot) {
     int tested = slot is held(_);
-    @leak(slot);
+    @ownership.leak(slot);
     return tested;
 }
 
@@ -48,6 +48,6 @@ int main() {
     int still = moved is held(_);
     printf("moved %d %d\n", consume(move moved), still * 7);
     printf("rvalue %d\n", (build(1)) is some(_));
-    @leak(holder);
+    @ownership.leak(holder);
     return 0;
 }

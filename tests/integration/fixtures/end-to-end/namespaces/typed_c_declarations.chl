@@ -15,7 +15,7 @@ int main() {
 
     c::value three = c::value::THREE;
     if ((int) three != 3) return 3;
-    if (@type.equal(c::value, c::index) || @type.equal(c::value, int)) return 4;
+    if (@builtin.eq(type, c::value, c::index) || @builtin.eq(type, c::value, int)) return 4;
     if ((int) c::value::Zero != 0 || (int) c::value::FIVE != 5) return 5;
 
     c::legacy plain = c::Legacy;

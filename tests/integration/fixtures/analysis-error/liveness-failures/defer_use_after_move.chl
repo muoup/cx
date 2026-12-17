@@ -3,7 +3,7 @@ struct Resource : @nodrop {
 };
 
 void close(Resource resource) {
-    @leak(resource);
+    @ownership.leak(resource);
 }
 
 int main() {

@@ -66,7 +66,7 @@ pub fn adopt(
 ) -> CHLResult<HMIRValue> {
     match context.context() {
         FnContext::Runtime(_) => runtime::storage::adopt(context, ty, name, source, span),
-        FnContext::Comptime(_) => unsupported(span, "'@adopt'"),
+        FnContext::Comptime(_) => unsupported(span, "'@ownership.adopt'"),
     }
 }
 

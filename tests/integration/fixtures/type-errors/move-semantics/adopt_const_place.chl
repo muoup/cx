@@ -5,14 +5,14 @@ struct Resource : @nodrop {
 int main() {
     Resource* ptr = malloc(sizeof(Resource));
     const Resource& source = *ptr;
-    Resource adopted = @unsafe(@adopt(source));
+    Resource adopted = @unsafe(@ownership.adopt(source));
     move adopted |> Resource::drop();
     free(ptr);
     return 0;
 }
 
 void Resource::drop(Resource this) {
-    @leak(this);
+    @ownership.leak(this);
 }
 
 #include <stdlib.h>
