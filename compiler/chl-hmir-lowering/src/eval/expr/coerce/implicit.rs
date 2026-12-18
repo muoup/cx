@@ -119,8 +119,8 @@ fn step(
     let same_move = env.traits(source).move_semantics == env.traits(target).move_semantics;
     if explicit
         && source_id != target_id
-        && env.resolver().base_identity(env.representation(source))
-            == env.resolver().base_identity(env.representation(target))
+        && types::base_identity(env, env.representation(source))
+            == types::base_identity(env, env.representation(target))
         && same_move
         && !env.is_reference(source)
     {

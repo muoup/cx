@@ -11,7 +11,8 @@ pub(crate) mod qualify;
 pub(crate) mod query;
 
 pub(crate) use construct::{
-    aggregate, construct_type, define_aggregate, hole_bounded, undefined_array,
+    aggregate, construct_type, define_aggregate, hole_bounded, reserve_nominal, strong,
+    undefined_array,
 };
 
 pub(crate) use contextuality::{accepts_callback, infer, instantiate, polymorphic};
@@ -26,7 +27,7 @@ use chl_hmir::{
     HMIRBodyContext, HMIRFnSignature, HMIRFunction, HMIRFunctionStage,
     expr::HMIRExprID,
     ty::{
-        Contextuality, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
+        Contextuality, HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
         aggregate::{HMIRBitfield, HMIRTypeQualifiers, HMIRTypeTraits},
         context::HMIRTypeContext,
         intrinsic::{HMIRFloatType, HMIRIntType, HMIRIntWidth},
@@ -35,6 +36,7 @@ use chl_hmir::{
 };
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
+use chl_util::identifier::CHLIdent;
 
 use crate::{
     env::{HMIREnvironment, function::LocalLoweringContext},
@@ -267,18 +269,94 @@ pub(crate) fn element(
     Some(qualify::specify(context, element, qualifiers, span))
 }
 
+pub(crate) fn identity(env: &HMIREnvironment, id: HMIRTypeID) -> HMIRTypeID {
+    env.resolver().types.identity(id)
+}
+
+pub(crate) fn base_identity(env: &HMIREnvironment, id: HMIRTypeID) -> HMIRTypeID {
+    env.underlying(identity(env, id))
+}
+
+pub(crate) fn view(env: &HMIREnvironment, mut id: HMIRTypeID) -> HMIRTypeID {
+    while let HMIRTypeKind::Nominal(nominal) = *env.resolve_type_id(id).kind()
+        && !nominal.is_strong()
+        && !env.resolver().generated.origins.contains_key(&id)
+    {
+        id = *nominal.inner();
+    }
+    id
+}
+
+pub(crate) fn symbol_name<'a>(env: &'a HMIREnvironment, id: HMIRTypeID) -> Option<&'a CHLIdent> {
+    env.resolver()
+        .lowered
+        .symbol_names
+        .get(&base_identity(env, id))
+}
+
+pub(crate) fn name_type(env: &mut HMIREnvironment, id: HMIRTypeID, name: CHLIdent) {
+    let base = base_identity(env, id);
+    env.resolver_mut().lowered.symbol_names.insert(base, name);
+}
+
+pub(crate) fn realize_type(env: &mut HMIREnvironment, ty: HMIRType) -> HMIRTypeID {
+    let qualifiers = ty.qualifiers();
+    let traits = *ty.traits();
+    if let HMIRTypeKind::Nominal(nominal) = *ty.kind()
+        && !nominal.is_strong()
+    {
+        let inner = *nominal.inner();
+        let own_alignment = match nominal {
+            HMIRNominal::Aligned { alignment, .. } => Some(alignment),
+            _ => None,
+        };
+        let qualifiers = qualifiers.apply(env.qualifiers(inner));
+        let alignment = match (own_alignment, env.alignment(inner)) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
+        let traits = traits.apply(env.traits(inner));
+        let view = view(env, inner);
+        return qualify::apply(env, view, qualifiers, alignment, traits, ty.decl_span());
+    }
+    let aggregate = matches!(
+        ty.kind(),
+        HMIRTypeKind::Struct { .. }
+            | HMIRTypeKind::Union { .. }
+            | HMIRTypeKind::TaggedUnion { .. }
+            | HMIRTypeKind::Undefined(HMIRUndefined::Forward(_))
+    );
+    let own_traits = match aggregate {
+        true => traits,
+        false => HMIRTypeTraits::default(),
+    };
+    let own_qualifiers = HMIRTypeQualifiers::default();
+    let span = ty.decl_span().clone();
+    let base = env.resolver_mut().types.intern(HMIRType::new(
+        ty.kind().clone(),
+        own_qualifiers,
+        own_traits,
+        span.clone(),
+        ty.debug_name().filter(|_| !aggregate).map(str::to_owned),
+    ));
+    qualify::apply(env, base, qualifiers, None, traits, &span)
+}
+
 pub(crate) fn realize(
     env: &mut HMIREnvironment,
     kind: HMIRTypeKind,
     span: &TokenRange,
 ) -> HMIRTypeID {
-    env.resolver_mut().realize_type(HMIRType::new(
-        kind,
-        HMIRTypeQualifiers::default(),
-        HMIRTypeTraits::default(),
-        span.clone(),
-        None,
-    ))
+    realize_type(
+        env,
+        HMIRType::new(
+            kind,
+            HMIRTypeQualifiers::default(),
+            HMIRTypeTraits::default(),
+            span.clone(),
+            None,
+        ),
+    )
 }
 
 pub(crate) fn int(
@@ -386,15 +464,8 @@ pub(crate) fn array(
     let qualifiers = env.qualifiers(ty);
     let alignment = env.alignment(ty);
     let traits = env.traits(ty);
-    let base = env.resolver_mut().realize_type(HMIRType::new(
-        kind,
-        HMIRTypeQualifiers::default(),
-        HMIRTypeTraits::default(),
-        span.clone(),
-        None,
-    ));
-    env.resolver_mut()
-        .qualify(base, qualifiers, alignment, traits, span)
+    let base = realize(env, kind, span);
+    qualify::apply(env, base, qualifiers, alignment, traits, span)
 }
 
 pub(crate) fn storage(env: &mut HMIREnvironment, ty: HMIRTypeID, span: &TokenRange) -> HMIRTypeID {
@@ -531,7 +602,7 @@ pub(crate) fn alike(env: &HMIREnvironment, a: HMIRTypeID, b: HMIRTypeID, qualifi
     left_q == right_q
         && left_a == right_a
         && env.traits(a) == env.traits(b)
-        && env.resolver().base_identity(a) == env.resolver().base_identity(b)
+        && base_identity(env, a) == base_identity(env, b)
 }
 
 // Declarations of one function agree apart from the qualifiers of their parameters and result

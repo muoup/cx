@@ -15,7 +15,10 @@ use chl_tokens::TokenRange;
 
 use crate::{
     emit::{self, op::InternalOp},
-    env::function::{LocalLoweringContext, Permission},
+    env::{
+        function::{LocalLoweringContext, Permission},
+        resolver::demand,
+    },
     eval::{
         EvalResult,
         arithmetic::{self, binary_operands, eval_operand},
@@ -349,6 +352,7 @@ pub(crate) fn dereference(
         let kind = (types::name(context.env(), pointer.ty()), "a pointer".into());
         return Err(hmir_error(span, &typecheck::UNEXPECTED_KIND, kind));
     };
+    demand::force(context.env_mut(), inner)?;
     if context.is_runtime() && !types::runtime_function(context.env(), inner) {
         types::require_runtime(context.env(), inner, span)?;
     }

@@ -61,7 +61,9 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
         }
 
         let (a, b) = (self.underlying(a), self.underlying(b));
-        if self.resolver.base_identity(a) == self.resolver.base_identity(b) {
+        if self.underlying(self.resolver.types.identity(a))
+            == self.underlying(self.resolver.types.identity(b))
+        {
             return true;
         }
 
@@ -170,6 +172,6 @@ impl HMIRTypeContext for HMIREnvironment<'_, '_> {
     }
 
     fn resolve_type_id(&self, id: HMIRTypeID) -> &HMIRType {
-        self.resolver.realized_type(id)
+        self.resolver.types.get(id)
     }
 }

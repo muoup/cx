@@ -104,16 +104,16 @@ pub(super) fn lower_representation(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<MIRTypeID> {
-    let underlying = env.resolver().base_identity(ty);
+    let underlying = types::base_identity(env, ty);
     let metadata = lower_metadata(env, ty);
     let alignment = env.alignment(ty).map(|a| a as u32);
-    let base = match env.resolver().lowered_type(underlying) {
+    let base = match env.resolver().lowered.types.get(&underlying).copied() {
         Some(id) => id,
         None => lower_underlying(env, underlying, span)?,
     };
 
     let id = qualify(env, base, metadata, alignment);
-    if let Some(name) = env.resolver().type_name(underlying).cloned() {
+    if let Some(name) = types::symbol_name(env, underlying).cloned() {
         env.module_mut().name_type(id, name);
     }
     Ok(id)
@@ -316,7 +316,7 @@ fn lower_underlying(
     };
 
     let id = env.module_mut().intern_type(MIRType::new(kind));
-    env.resolver_mut().cache_lowered(ty, id);
+    env.resolver_mut().lowered.types.insert(ty, id);
     Ok(id)
 }
 
@@ -340,7 +340,7 @@ fn lower_named(
     debug_name: Option<String>,
 ) -> MIRTypeID {
     let id = env.module_mut().add_type(lowered, debug_name);
-    env.resolver_mut().cache_lowered(ty, id);
+    env.resolver_mut().lowered.types.insert(ty, id);
     id
 }
 

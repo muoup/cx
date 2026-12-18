@@ -8,12 +8,8 @@ use chl_tokens::TokenRange;
 
 use crate::{
     emit,
-    env::{
-        function::{
-            FnContext, LocalLoweringContext, RuntimeContext, runtime::RuntimeScope,
-            scope::Bindings,
-        },
-        resolver::demand,
+    env::function::{
+        FnContext, LocalLoweringContext, RuntimeContext, runtime::RuntimeScope, scope::Bindings,
     },
     log::hmir_error,
     value::{
@@ -75,7 +71,6 @@ pub(crate) fn typed(
             _ if as_is => value.ty(),
             _ => referent,
         };
-        demand::prepare(context.env_mut(), ty)?;
         Ok(ty)
     })?;
     Ok(match result {

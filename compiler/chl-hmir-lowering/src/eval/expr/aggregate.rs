@@ -23,6 +23,7 @@ use crate::{
     env::{
         HMIREnvironment,
         function::{LocalLoweringContext, memory::member_layout},
+        resolver::demand,
     },
     eval::{
         EvalResult,
@@ -138,6 +139,7 @@ fn member(
         coerce::aggregate(context, base, span)?
     };
     let mut ty = context.env().referent(value.ty());
+    demand::force(context.env_mut(), ty)?;
     let Some(path) = member_path(context.env(), ty, name) else {
         let member = (types::name(context.env(), ty), name.to_string());
         return Err(hmir_error(span, &typecheck::UNKNOWN_MEMBER, member));
@@ -241,6 +243,7 @@ pub(crate) fn eval_unpack(
     expr::require_impure(context, span, "@unpack")?;
     let source = (eval(context, body, value))?.ready()?;
     let source_ty = source.ty();
+    demand::force(context.env_mut(), source_ty)?;
     let fields = match context.env().resolve_kind(source_ty) {
         HMIRTypeKind::Struct { fields, .. } if !context.env().is_reference(source_ty) => fields.clone(),
         _ => {

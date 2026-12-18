@@ -95,13 +95,16 @@ pub(crate) fn intrinsic_type(
             alignment,
         },
     };
-    Some(context.env_mut().resolver_mut().realize_type(HMIRType::new(
-        kind,
-        HMIRTypeQualifiers::default(),
-        HMIRTypeTraits::default(),
-        span.clone(),
-        Some(name.to_string()),
-    )))
+    Some(types::realize_type(
+        context.env_mut(),
+        HMIRType::new(
+            kind,
+            HMIRTypeQualifiers::default(),
+            HMIRTypeTraits::default(),
+            span.clone(),
+            Some(name.to_string()),
+        ),
+    ))
 }
 
 pub(crate) fn resolve(

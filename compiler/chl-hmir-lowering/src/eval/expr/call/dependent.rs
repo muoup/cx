@@ -22,7 +22,6 @@ use crate::{
         HMIREnvironment,
         function::{ComptimeContext, FnContext, LocalLoweringContext},
         generation::Generation,
-        resolver::demand,
     },
     eval::{
         EvalResult,
@@ -158,9 +157,6 @@ impl<'a> Frame<'a> {
         };
         let ty = types::infer(caller.env_mut(), parameter, value.ty(), span)?;
         self.types[index] = Some(ty);
-        if let Some(ty) = value::as_type(&value) {
-            demand::prepare(caller.env_mut(), ty)?;
-        }
         let frozen = self.function.signature().params()[index].comptime();
         if self.input(caller, index, value.ty()) != value.ty()
             && let Some(mode) = self.lift

@@ -23,7 +23,7 @@ use chl_log::catalogue::typecheck;
 use chl_tokens::TokenRange;
 
 use crate::{
-    env::{function::LocalLoweringContext, resolver::demand},
+    env::function::LocalLoweringContext,
     eval::{EvalResult, call, coerce, flow::Evaluation, name::type_value, types},
     log::hmir_error,
     value::{self, HMIRValue, immediate::HMIRImmValue},
@@ -195,20 +195,22 @@ pub(crate) fn described_type(
                 && mode == Contextuality::Contextual
                 && !types::contextual(context.env(), ty)
             {
-                context.env_mut().resolver_mut().realize_type(HMIRType::new(
-                    HMIRTypeKind::Nominal(HMIRNominal::Qualified(ty)),
-                    HMIRTypeQualifiers::default(),
-                    HMIRTypeTraits {
-                        contextual: mode,
-                        ..Default::default()
-                    },
-                    span.clone(),
-                    None,
-                ))
+                types::realize_type(
+                    context.env_mut(),
+                    HMIRType::new(
+                        HMIRTypeKind::Nominal(HMIRNominal::Qualified(ty)),
+                        HMIRTypeQualifiers::default(),
+                        HMIRTypeTraits {
+                            contextual: mode,
+                            ..Default::default()
+                        },
+                        span.clone(),
+                        None,
+                    ),
+                )
             } else {
                 ty
             };
-            demand::prepare(context.env_mut(), ty)?;
             Ok(match array_bound(context, ty, &span) {
                 Some(bound) => Evaluation::Incomplete(bound),
                 None => Evaluation::Ready(ty),

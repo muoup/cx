@@ -116,12 +116,15 @@ fn void_ptr_type(
         constant,
         ..Default::default()
     };
-    let void = context.env_mut().resolver_mut().realize_type(HMIRType::new(
-        HMIRTypeKind::Void,
-        qualifiers,
-        HMIRTypeTraits::default(),
-        span.clone(),
-        None,
-    ));
+    let void = types::realize_type(
+        context.env_mut(),
+        HMIRType::new(
+            HMIRTypeKind::Void,
+            qualifiers,
+            HMIRTypeTraits::default(),
+            span.clone(),
+            None,
+        ),
+    );
     types::pointer(context.env_mut(), void, PointerKind::Standard, span)
 }

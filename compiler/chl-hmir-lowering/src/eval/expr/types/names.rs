@@ -80,12 +80,12 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
     fn name(&mut self, id: HMIRTypeID) -> String {
         let env = self.env;
         let constant = env.qualifiers(id).constant;
-        let view = env.resolver().type_view(id);
+        let view = super::view(env, id);
         let underlying = env.underlying(view);
         let ty = env.resolve_type_id(underlying);
         let base = match ty.kind() {
             _ if self.expanded
-                && let Some((def, args)) = env.resolver().origin(view)
+                && let Some((def, args)) = env.resolver().generated.origin(view)
                 && self.active.insert(view) =>
             {
                 let name = self.generated_name(def, args, &[]);

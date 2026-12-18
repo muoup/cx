@@ -20,10 +20,7 @@ use chl_log::{CHLResult, catalogue::mir};
 
 use crate::{
     emit,
-    env::{
-        function::{FnContext, LocalLoweringContext},
-        resolver::NominalSite,
-    },
+    env::function::{FnContext, LocalLoweringContext},
     eval::flow::Evaluation,
     log::hmir_error,
     value::HMIRValue,
@@ -68,13 +65,8 @@ pub(crate) fn eval_expected(
             let inner = eval_type(context, body, *inner)?.description()?;
             let span = span.clone();
             inner.and_then(context, body, move |context, _, inner| {
-                let site = NominalSite {
-                    unit: context.source(),
-                    expression: id,
-                    specialization: context.nominal_scope(),
-                    inner,
-                };
-                let ty = context.env_mut().resolver_mut().nominal_at(site, &span);
+                let scope = context.nominal_scope();
+                let ty = types::strong(context.env_mut(), inner, &span, None, scope);
                 deduce::type_result(context, ty, &span)
             })
         }

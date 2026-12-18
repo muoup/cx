@@ -326,7 +326,7 @@ fn instance(
 ) -> Option<Vec<HMIRValue>> {
     let env = context.env();
     loop {
-        if let Some((origin, args)) = env.resolver().origin(ty)
+        if let Some((origin, args)) = env.resolver().generated.origin(ty)
             && origin == def
         {
             return Some(args.to_vec());

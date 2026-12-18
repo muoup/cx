@@ -1,6 +1,6 @@
 use rustc_hash::FxHashSet;
 use chl_hmir::ty::{
-    HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+    HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
     aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
     context::HMIRTypeContext,
 };
@@ -32,16 +32,10 @@ pub(crate) fn define(
         span.clone(),
         Some(name.clone()),
     );
-    let reserved = context.env_mut().resolver_mut().reserve_nominal(placeholder, None);
+    let reserved = types::reserve_nominal(context.env_mut(), placeholder, None);
     let provisional = type_value(context, reserved, span);
     publish(context.env_mut(), provisional);
-    let defined = evaluate(context, reserved);
-    let recorded = context
-        .env_mut()
-        .resolver_mut()
-        .finish_completing(reserved)
-        .map(|entry| entry.recorded);
-    let defined = defined?;
+    let defined = evaluate(context, reserved)?;
     let built = defined == reserved
         && !matches!(
             context.env().resolve_kind(reserved),
@@ -50,12 +44,24 @@ pub(crate) fn define(
     if !built && reaches(context.env(), defined, reserved, &mut FxHashSet::default()) {
         return Err(hmir_error(span, &mir::DEPENDENCY_CYCLE, format!("{name} -> {name}")));
     }
-    context.env_mut().resolver_mut().name_fresh_nominal(defined, reserved, name);
-    #[cfg(debug_assertions)]
-    if let Some(recorded) = recorded {
-        types::verify_symbolic_layout(context.env_mut(), defined, recorded, span)?;
-    }
+    name_fresh_nominal(context.env_mut(), defined, reserved, name);
     Ok(type_value(context, defined, span))
+}
+
+fn name_fresh_nominal(
+    env: &mut HMIREnvironment,
+    id: HMIRTypeID,
+    reserved: HMIRTypeID,
+    name: String,
+) {
+    let id = env.underlying(id);
+    let ty = env.resolver_mut().types.get_mut(id);
+    if id.index() > reserved.index()
+        && ty.debug_name().is_none()
+        && matches!(ty.kind(), HMIRTypeKind::Nominal(HMIRNominal::Strong(_)))
+    {
+        ty.set_debug_name(name);
+    }
 }
 
 fn reaches(

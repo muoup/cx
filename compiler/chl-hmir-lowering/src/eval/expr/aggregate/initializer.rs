@@ -13,7 +13,7 @@ use chl_util::identifier::CHLIdent;
 use super::variant;
 use crate::{
     emit::{self, op::AggregateOp},
-    env::function::LocalLoweringContext,
+    env::{function::LocalLoweringContext, resolver::demand},
     eval::{EvalResult, coerce, eval_expected, eval_type, flow::{EvalExit, Evaluation}, types},
     log::hmir_error,
     value::HMIRValue,
@@ -30,6 +30,7 @@ pub(crate) fn eval_initializer(
     let (span, fields) = (span.clone(), fields.to_vec());
     ty.and_then(context, body, move |context, body, ty| {
         let (span, fields) = (&span, fields.as_slice());
+        demand::force(context.env_mut(), ty)?;
         match context.env().resolve_kind(ty) {
             HMIRTypeKind::Struct { fields: declared, .. }
             | HMIRTypeKind::Union { fields: declared, .. } => {

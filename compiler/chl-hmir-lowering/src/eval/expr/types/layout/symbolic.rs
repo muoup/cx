@@ -72,7 +72,8 @@ pub(super) fn resolve_type(
         };
     }
 
-    let Some(entry) = context.env().resolver().completing(ty) else {
+    let base = context.env().underlying(ty);
+    let Some(entry) = context.env().resolver().layout.completing.get(&base) else {
         return Ok(None);
     };
     match demand {
@@ -87,21 +88,30 @@ pub(super) fn resolve_type(
             }
         }
     }
-
-    let source = entry.source.clone();
-    if !context.env_mut().resolver_mut().enter_layout(ty) {
+    if entry.resolving {
         return Ok(None);
     }
+
+    let source = entry.source.clone();
+    context
+        .env_mut()
+        .resolver_mut()
+        .layout
+        .completing
+        .get_mut(&base)
+        .expect("completing aggregate exists")
+        .resolving = true;
     let result = resolve_source(context, &source, demand, span);
-    context.env_mut().resolver_mut().leave_layout(ty);
-    let computed = result?;
-    if let Some(layout) = computed {
-        context
-            .env_mut()
-            .resolver_mut()
-            .record_symbolic_layout(ty, demand == LayoutDemand::Full, layout);
+    if let Some(entry) = context.env_mut().resolver_mut().layout.completing.get_mut(&base) {
+        entry.resolving = false;
+        if let Ok(Some(layout)) = result {
+            entry.recorded.alignment = Some(layout.alignment());
+            if demand == LayoutDemand::Full {
+                entry.recorded.full = Some(layout);
+            }
+        }
     }
-    Ok(computed)
+    result
 }
 
 pub(super) fn resolve_offset(
@@ -131,17 +141,22 @@ fn resolve_offset_type(
         let rest = super::offset(context, caller_body, ty, member, size_type, span)?;
         return Ok(Some(offset.wrapping_add(rest)));
     }
-    let Some(source) = context
-        .env()
-        .resolver()
-        .completing(ty)
-        .map(|entry| entry.source.clone())
-    else {
+    let base = context.env().underlying(ty);
+    let Some(entry) = context.env().resolver().layout.completing.get(&base) else {
         return Ok(None);
     };
-    if !context.env_mut().resolver_mut().enter_layout(ty) {
+    if entry.resolving {
         return Ok(None);
     }
+    let source = entry.source.clone();
+    context
+        .env_mut()
+        .resolver_mut()
+        .layout
+        .completing
+        .get_mut(&base)
+        .expect("completing aggregate exists")
+        .resolving = true;
     let result = resolve_offset_source(
         context,
         caller_body,
@@ -151,7 +166,9 @@ fn resolve_offset_type(
         offset,
         span,
     );
-    context.env_mut().resolver_mut().leave_layout(ty);
+    if let Some(entry) = context.env_mut().resolver_mut().layout.completing.get_mut(&base) {
+        entry.resolving = false;
+    }
     result
 }
 

@@ -8,7 +8,7 @@ use crate::{
         coerce::{
             self, Coercion, applied, implicit, is_char, pointer_pointees, promotion, qualified,
         },
-        expr, place,
+        expr, place, types,
     },
     value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
 };
@@ -58,7 +58,7 @@ fn unwraps_nominal(env: &HMIREnvironment, source: HMIRTypeID, target: HMIRTypeID
     matches!(
         env.resolve_type_id(env.underlying(source)).kind(),
         HMIRTypeKind::Nominal(HMIRNominal::Strong(inner))
-            if env.resolver().base_identity(*inner) == env.resolver().base_identity(target)
+            if types::base_identity(env, *inner) == types::base_identity(env, target)
     )
 }
 

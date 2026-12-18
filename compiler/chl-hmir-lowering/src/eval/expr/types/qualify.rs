@@ -1,11 +1,76 @@
 use chl_hmir::ty::{
     HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind,
-    aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
+    aggregate::{HMIRMoveSemantics, HMIRTypeQualifiers, HMIRTypeTraits},
     context::HMIRTypeContext,
 };
 use chl_tokens::TokenRange;
 
-use crate::env::function::LocalLoweringContext;
+use crate::{
+    env::{HMIREnvironment, function::LocalLoweringContext},
+    eval::types,
+};
+
+pub(crate) fn apply(
+    env: &mut HMIREnvironment,
+    base: HMIRTypeID,
+    qualifiers: HMIRTypeQualifiers,
+    alignment: Option<u64>,
+    traits: HMIRTypeTraits,
+    span: &TokenRange,
+) -> HMIRTypeID {
+    let own_qualifiers = env.qualifiers(base);
+    let own_alignment = env.alignment(base);
+    let own_traits = env.traits(base);
+    let added_qualifiers = HMIRTypeQualifiers {
+        constant: qualifiers.constant && !own_qualifiers.constant,
+        volatile: qualifiers.volatile && !own_qualifiers.volatile,
+        restrict: qualifiers.restrict && !own_qualifiers.restrict,
+    };
+    let added_alignment = match alignment > own_alignment {
+        true => alignment,
+        false => None,
+    };
+    let added_traits = HMIRTypeTraits {
+        unsafe_move: traits.unsafe_move && !own_traits.unsafe_move,
+        comptime: traits.comptime && !own_traits.comptime,
+        contextual: if traits.contextual > own_traits.contextual {
+            traits.contextual
+        } else {
+            Default::default()
+        },
+        move_semantics: match traits.move_semantics > own_traits.move_semantics {
+            true => traits.move_semantics,
+            false => HMIRMoveSemantics::POD,
+        },
+    };
+    let base = match added_alignment {
+        Some(alignment) => {
+            let kind = HMIRTypeKind::Nominal(HMIRNominal::Aligned {
+                inner: base,
+                alignment,
+            });
+            env.resolver_mut().types.intern(HMIRType::new(
+                kind,
+                HMIRTypeQualifiers::default(),
+                HMIRTypeTraits::default(),
+                span.clone(),
+                None,
+            ))
+        }
+        None => base,
+    };
+    if added_qualifiers.is_empty() && added_traits.is_empty() {
+        return base;
+    }
+    let kind = HMIRTypeKind::Nominal(HMIRNominal::Qualified(base));
+    env.resolver_mut().types.intern(HMIRType::new(
+        kind,
+        added_qualifiers,
+        added_traits,
+        span.clone(),
+        None,
+    ))
+}
 
 pub fn unqualified(
     context: &mut LocalLoweringContext,
@@ -43,13 +108,16 @@ pub(crate) fn specify(
     }
 
     let kind = HMIRTypeKind::Nominal(HMIRNominal::Qualified(ty));
-    env.resolver_mut().realize_type(HMIRType::new(
-        kind,
-        merged,
-        HMIRTypeTraits::default(),
-        span.clone(),
-        None,
-    ))
+    types::realize_type(
+        env,
+        HMIRType::new(
+            kind,
+            merged,
+            HMIRTypeTraits::default(),
+            span.clone(),
+            None,
+        ),
+    )
 }
 
 pub(crate) fn unalign(
@@ -90,7 +158,7 @@ fn rebuild(
         return ty;
     }
 
-    let mut view = env.resolver().type_view(ty);
+    let mut view = types::view(env, ty);
     let mut base_qualifiers = env.qualifiers(view);
     let mut base_alignment = env.alignment(view);
     let base_exceeds = |bq: HMIRTypeQualifiers, ba: Option<u64>| {
@@ -100,7 +168,7 @@ fn rebuild(
             || (ba.is_some() && alignment != ba)
     };
     if base_exceeds(base_qualifiers, base_alignment) && env.strong_id(view).is_none() {
-        view = env.resolver().base_identity(view);
+        view = types::base_identity(env, view);
         base_qualifiers = env.qualifiers(view);
         base_alignment = env.alignment(view);
     }
@@ -112,18 +180,18 @@ fn rebuild(
         _ if !base_exceeds(base_qualifiers, base_alignment) => view,
         kind @ (HMIRTypeKind::Int(_) | HMIRTypeKind::Float(_) | HMIRTypeKind::PointerTo { .. }) => {
             let kind = kind.clone();
-            context.env_mut().resolver_mut().realize_type(HMIRType::new(
-                kind,
-                HMIRTypeQualifiers::default(),
-                HMIRTypeTraits::default(),
-                span.clone(),
-                None,
-            ))
+            types::realize_type(
+                context.env_mut(),
+                HMIRType::new(
+                    kind,
+                    HMIRTypeQualifiers::default(),
+                    HMIRTypeTraits::default(),
+                    span.clone(),
+                    None,
+                ),
+            )
         }
         _ => return ty,
     };
-    context
-        .env_mut()
-        .resolver_mut()
-        .qualify(base, qualifiers, alignment, traits, span)
+    apply(context.env_mut(), base, qualifiers, alignment, traits, span)
 }

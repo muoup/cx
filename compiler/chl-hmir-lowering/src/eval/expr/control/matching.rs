@@ -13,7 +13,7 @@ use chl_tokens::TokenRange;
 use super::{closing, merge};
 use crate::{
     emit::{self, comptime::int},
-    env::function::LocalLoweringContext,
+    env::{function::LocalLoweringContext, resolver::demand},
     eval::{
         EvalResult,
         aggregate::{
@@ -53,6 +53,7 @@ pub(crate) fn eval_match(
     if context.env().pointer_inner(ty).is_some() {
         return Err(hmir_error(span, &typecheck::POINTER_PATTERN, ()).into());
     }
+    demand::force(context.env_mut(), ty)?;
     let variants = match context.env().resolve_kind(ty) {
         HMIRTypeKind::TaggedUnion { fields } => Some(fields.len()),
         HMIRTypeKind::Int(_) => None,

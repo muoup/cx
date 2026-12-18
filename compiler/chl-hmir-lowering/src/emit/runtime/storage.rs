@@ -12,7 +12,7 @@ use chl_util::identifier::CHLIdent;
 
 use crate::{
     emit::runtime,
-    env::function::LocalLoweringContext,
+    env::{function::LocalLoweringContext, resolver::demand},
     eval::types,
     lower::{global, types::lower_access_type},
     value::{
@@ -92,6 +92,7 @@ pub fn allocate(
     name: Option<CHLIdent>,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    demand::force(context.env_mut(), ty)?;
     let nodrop = context.env().is_nodrop(ty);
     let place = runtime::place(context, ty, name, nodrop, false, span)?;
     context.runtime_mut().declare(place);
@@ -116,6 +117,7 @@ pub fn adopt(
     source: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    demand::force(context.env_mut(), ty)?;
     let nodrop = context.env().is_nodrop(ty);
     let place = runtime::place(context, ty, name, nodrop, true, span)?;
     context.runtime_mut().declare(place);

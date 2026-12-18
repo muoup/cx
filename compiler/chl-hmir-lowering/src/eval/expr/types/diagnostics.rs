@@ -11,7 +11,7 @@ use chl_tokens::TokenRange;
 
 use crate::{
     env::HMIREnvironment,
-    eval::types::{aggregate, conversion_names},
+    eval::types::{self, aggregate, conversion_names},
     value,
 };
 
@@ -82,7 +82,7 @@ pub(crate) fn deduction_names(
 ) -> (String, String) {
     loop {
         if let Some(view) = view
-            && env.resolver().identity(view) == expected
+            && types::identity(env, view) == expected
             && env.qualifiers(view) == env.qualifiers(expected)
             && env.alignment(view) == env.alignment(expected)
             && env.traits(view) == env.traits(expected)
@@ -103,8 +103,7 @@ fn argument_view(
     field: usize,
     parameter: usize,
 ) -> Option<HMIRTypeID> {
-    let resolver = env.resolver();
-    let (def, args) = resolver.origin(resolver.type_view(owner))?;
+    let (def, args) = env.resolver().generated.origin(types::view(env, owner))?;
     let generator = env
         .symbols()
         .resolve_definition(def)
@@ -157,9 +156,13 @@ fn shared_operator(
     left: HMIRTypeID,
     right: HMIRTypeID,
 ) -> Option<(HMIRTypeID, HMIRTypeID)> {
-    let resolver = env.resolver();
     if [left, right].iter().any(|&ty| {
-        env.strong_id(ty).is_some() || resolver.origin(resolver.type_view(ty)).is_some()
+        env.strong_id(ty).is_some()
+            || env
+                .resolver()
+                .generated
+                .origin(types::view(env, ty))
+                .is_some()
     }) || env.qualifiers(left) != env.qualifiers(right)
         || env.alignment(left) != env.alignment(right)
         || env.traits(left) != env.traits(right)

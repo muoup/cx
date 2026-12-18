@@ -15,9 +15,12 @@ use chl_log::{
     catalogue::{mir, typecheck},
 };
 
+use chl_tokens::TokenRange;
+
 use crate::{
     emit::{comptime::int, storage},
     env::{
+        HMIREnvironment,
         function::{LocalLoweringContext, memory::layout},
         resolver::demand,
     },
@@ -25,6 +28,64 @@ use crate::{
     log::hmir_error,
     value,
 };
+
+pub(crate) fn strong(
+    env: &mut HMIREnvironment,
+    inner: HMIRTypeID,
+    span: &TokenRange,
+    name: Option<String>,
+    scope: Option<HMIRTypeID>,
+) -> HMIRTypeID {
+    let ty = HMIRType::new(
+        HMIRTypeKind::Nominal(HMIRNominal::Strong(inner)),
+        HMIRTypeQualifiers::default(),
+        HMIRTypeTraits::default(),
+        span.clone(),
+        name,
+    );
+    let id = env.resolver_mut().types.alloc(ty);
+    if let Some(scope) = scope {
+        let base = env.underlying(scope);
+        if let Some(entry) = env.resolver_mut().layout.completing.get_mut(&base) {
+            entry.owned_nominals.push(id);
+        }
+    }
+    id
+}
+
+pub(crate) fn reserve_nominal(
+    env: &mut HMIREnvironment,
+    representation: HMIRType,
+    scope: Option<HMIRTypeID>,
+) -> HMIRTypeID {
+    let span = representation.decl_span().clone();
+    let name = representation.debug_name().map(str::to_owned);
+    let inner = env.resolver_mut().types.alloc(representation);
+    strong(env, inner, &span, name, scope)
+}
+
+fn set_nominal_placeholder(env: &mut HMIREnvironment, id: HMIRTypeID, ty: HMIRType) {
+    let HMIRTypeKind::Nominal(nominal) = *env.resolve_type_id(id).kind() else {
+        unreachable!("a reserved nominal type has a representation");
+    };
+    let inner = *nominal.inner();
+    *env.resolver_mut().types.get_mut(inner) = ty;
+}
+
+fn complete_nominal(env: &mut HMIREnvironment, id: HMIRTypeID, inner: HMIRTypeID) {
+    let ty = env.resolve_type_id(id);
+    let HMIRTypeKind::Nominal(HMIRNominal::Strong(_)) = *ty.kind() else {
+        unreachable!("a reserved nominal type is strong");
+    };
+    let completed = HMIRType::new(
+        HMIRTypeKind::Nominal(HMIRNominal::Strong(inner)),
+        ty.qualifiers(),
+        *ty.traits(),
+        ty.decl_span().clone(),
+        ty.debug_name().map(str::to_owned),
+    );
+    *env.resolver_mut().types.get_mut(id) = completed;
+}
 
 // A named aggregate is reserved before its members are evaluated, so that they may refer to it; 'reserved' is
 // the type already reserved for it
@@ -50,7 +111,7 @@ pub(crate) fn construct_type(
             ty.decl_span().clone(),
             None,
         );
-        context.env_mut().resolver_mut().set_nominal_placeholder(id, placeholder);
+        set_nominal_placeholder(context.env_mut(), id, placeholder);
         id
     });
     let traits = declared_traits(context, body, ty.traits())?;
@@ -118,11 +179,10 @@ pub(crate) fn construct_type(
         _ => evaluate(context, body, ty, traits)?,
     };
     types::validate(context.env(), &complete)?;
-    let resolver = context.env_mut().resolver_mut();
-    let inner = resolver.realize_type(complete);
+    let inner = types::realize_type(context.env_mut(), complete);
     Ok(match nominal {
         Some(id) => {
-            resolver.complete_nominal(id, inner);
+            complete_nominal(context.env_mut(), id, inner);
             id
         }
         None => inner,
@@ -182,11 +242,8 @@ pub(crate) fn define_aggregate(
                 span.clone(),
                 ty.debug_name().map(str::to_owned),
             );
-            let specialization = context.nominal_scope();
-            context
-                .env_mut()
-                .resolver_mut()
-                .reserve_nominal(placeholder, specialization)
+            let scope = context.nominal_scope();
+            reserve_nominal(context.env_mut(), placeholder, scope)
         });
         let value = type_value(context, reserved, span);
         storage::bind_local(context, local, value);
@@ -217,7 +274,7 @@ pub(crate) fn undefined_array(
     let kind = HMIRTypeKind::Undefined(HMIRUndefined::Array { element });
     let undefined = array_type(ty, kind, traits);
     types::validate(context.env(), &undefined)?;
-    Ok(context.env_mut().resolver_mut().realize_type(undefined))
+    Ok(types::realize_type(context.env_mut(), undefined))
 }
 
 fn array_type(ty: &HMIRExprType, kind: HMIRTypeKind, traits: HMIRTypeTraits) -> HMIRType {

@@ -16,7 +16,6 @@ use crate::{
     },
     env::{
         function::{LocalLoweringContext, memory::layout},
-        resolver::demand,
     },
     eval::{EvalResult, call, coerce, eval, eval_type, expr, flow::Evaluation, staged, types},
     log::hmir_error,
@@ -276,8 +275,6 @@ fn apply_binary(
         HMIRTypeKind::Type(_) if matches!(op, HMIRBinaryOp::Eq | HMIRBinaryOp::Neq) => {
             let a = expect_type(context, &lhs, span)?;
             let b = expect_type(context, &rhs, span)?;
-            demand::prepare(context.env_mut(), a)?;
-            demand::prepare(context.env_mut(), b)?;
             let equal = types::alike(context.env(), a, b, true);
             let result = match op {
                 HMIRBinaryOp::Eq => equal,

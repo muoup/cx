@@ -23,7 +23,7 @@ use crate::{
     env::{
         HMIREnvironment,
         function::{ComptimeContext, FnContext, LocalLoweringContext},
-        resolver::{CompletingSource, SymbolState, demand},
+        resolver::{CompletingAggregate, CompletingSource, SymbolState, demand},
         symbols::HMIRUnitHandle,
     },
     eval::{self, EvalResult, comptime, deduce, eval_expected, eval_type, flow, name::type_value, types},
@@ -40,33 +40,38 @@ use crate::{
 
 // The value 'def' names, evaluated the first time it is asked for
 pub(crate) fn value(env: &mut HMIREnvironment, def: HMIRDefID) -> CHLResult<HMIRValue> {
-    match env.resolver().symbol(def) {
+    match env.resolver().symbols.state(def) {
         SymbolState::Ready(value) | SymbolState::Evaluating(Some(value)) => return Ok(value.clone()),
         SymbolState::Evaluating(None) => return Err(cycle(env, def)),
         SymbolState::Declared => {}
     }
     env.resolver_mut()
-        .set_symbol(def, SymbolState::Evaluating(None));
+        .symbols
+        .states
+        .insert(def, SymbolState::Evaluating(None));
     let result = evaluating(env, def, |context| evaluate(context, def));
     let state = match &result {
         Ok(value) => SymbolState::Ready(value.clone()),
         Err(_) => SymbolState::Declared,
     };
-    env.resolver_mut().set_symbol(def, state);
-    let value = result?;
-    demand::drain(env)?;
-    Ok(value)
+    env.resolver_mut().symbols.states.insert(def, state);
+    result
 }
 
 // Evaluates the body of the type 'def' reserved as 'ty'
 pub(crate) fn complete(env: &mut HMIREnvironment, def: HMIRDefID, ty: HMIRTypeID) -> CHLResult<()> {
-    env.resolver_mut().set_pending(ty, None);
+    let base = env.underlying(ty);
+    env.resolver_mut().pending.remove(&base);
     env.resolver_mut()
-        .begin_completing(ty, CompletingSource::Global(def));
+        .layout
+        .completing
+        .insert(base, CompletingAggregate::new(CompletingSource::Global(def)));
     let result = evaluating(env, def, |context| body(context, def, ty));
     let recorded = env
         .resolver_mut()
-        .finish_completing(ty)
+        .layout
+        .completing
+        .remove(&base)
         .map(|entry| entry.recorded);
     result?;
     #[cfg(debug_assertions)]
@@ -74,7 +79,7 @@ pub(crate) fn complete(env: &mut HMIREnvironment, def: HMIRDefID, ty: HMIRTypeID
         let span = env.resolve_type_id(ty).decl_span().clone();
         types::verify_symbolic_layout(env, ty, recorded, &span)?;
     }
-    demand::drain(env)
+    Ok(())
 }
 
 pub(crate) fn signature(
@@ -120,12 +125,13 @@ pub(crate) fn function<'hmir>(
         .owner(def.brand())
         .expect("function owner exists");
     let source = Function::Source(unit, def);
-    let expanded = match env.resolver().elaborated_functions.get(&def) {
+    let expanded = match env.resolver().symbols.elaborated.get(&def) {
         Some(expanded) => expanded.clone(),
         None => {
             let expanded = deduce::signature::elaborate(env, def, &source)?.map(Rc::new);
             env.resolver_mut()
-                .elaborated_functions
+                .symbols
+                .elaborated
                 .insert(def, expanded.clone());
             expanded
         }
@@ -138,14 +144,14 @@ fn evaluating<T>(
     def: HMIRDefID,
     evaluate: impl FnOnce(&mut LocalLoweringContext) -> CHLResult<T>,
 ) -> CHLResult<T> {
-    env.resolver_mut().enter(def);
+    env.resolver_mut().symbols.active.push(def);
     let result = {
         let mut context =
             LocalLoweringContext::new(env, None, FnContext::Comptime(ComptimeContext::new()))
                 .sourced(def.brand());
         evaluate(&mut context)
     };
-    env.resolver_mut().leave();
+    env.resolver_mut().symbols.active.pop();
     result
 }
 
@@ -154,7 +160,7 @@ pub(crate) fn name(env: &HMIREnvironment, def: HMIRDefID) -> String {
 }
 
 fn cycle(env: &HMIREnvironment, def: HMIRDefID) -> CHLError {
-    let active = env.resolver().active();
+    let active = &env.resolver().symbols.active;
     let start = active.iter().position(|active| *active == def).unwrap_or(0);
     let path = active[start..]
         .iter()
@@ -216,11 +222,10 @@ fn tagged(
         declared.debug_name().map(str::to_owned),
     );
     let name = declaration::type_name(context.unit(id.brand()).resolve_def(id).unwrap());
-    let resolver = context.env_mut().resolver_mut();
-    let ty = resolver.reserve_nominal(placeholder, None);
-    resolver.name_type(ty, name);
+    let ty = types::reserve_nominal(context.env_mut(), placeholder, None);
+    types::name_type(context.env_mut(), ty, name);
     if declaration.role() == HMIRDeclarationRole::Definition {
-        resolver.set_pending(ty, Some(id));
+        context.env_mut().resolver_mut().pending.insert(ty, id);
     }
     Ok(type_value(context, ty, declaration.span()))
 }
@@ -325,7 +330,9 @@ fn global_type(
         context
             .env_mut()
             .resolver_mut()
-            .set_symbol(id, SymbolState::Evaluating(Some(provisional)));
+            .symbols
+            .states
+            .insert(id, SymbolState::Evaluating(Some(provisional)));
     }
     let inferred = match known {
         Some(_) => eval::eval_comptime(context, global.body(), initializer, known)?.ty(),
@@ -394,7 +401,9 @@ fn comptime_value(
     let symbol_name = declaration::type_name(source);
     let publish = |env: &mut HMIREnvironment, value| {
         env.resolver_mut()
-            .set_symbol(id, SymbolState::Evaluating(Some(value)))
+            .symbols
+            .states
+            .insert(id, SymbolState::Evaluating(Some(value)));
     };
     let body = global.body();
     let value =
@@ -405,7 +414,7 @@ fn comptime_value(
             publish,
             |context, reserved| match types::aggregate(body, global.initializer()) {
                 Some(declared) => {
-                    context.env_mut().resolver_mut().name_type(reserved, symbol_name);
+                    types::name_type(context.env_mut(), reserved, symbol_name);
                     types::define_aggregate(context, body, declared, Some(reserved))
                 }
                 None => flow::top(

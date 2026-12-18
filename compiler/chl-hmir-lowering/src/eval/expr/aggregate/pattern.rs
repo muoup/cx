@@ -13,7 +13,7 @@ use chl_tokens::TokenRange;
 use super::variant::{self, Variant};
 use crate::{
     emit,
-    env::function::LocalLoweringContext,
+    env::{function::LocalLoweringContext, resolver::demand},
     eval::{
         EvalResult, arithmetic, coerce, eval, eval_type,
         flow::{self, Evaluation},
@@ -35,8 +35,7 @@ pub(crate) fn variant(
     };
     if let Some(sum) = sum {
         let qualifier = flow::top(eval_type(context, body, *sum).and_then(Evaluation::description))?;
-        let resolver = context.env().resolver();
-        if resolver.base_identity(qualifier) != resolver.base_identity(ty) {
+        if types::base_identity(context.env(), qualifier) != types::base_identity(context.env(), ty) {
             let mismatch = (
                 "variant pattern".into(),
                 format!("'{}'", types::name(context.env(), ty)),
@@ -45,6 +44,7 @@ pub(crate) fn variant(
             return Err(hmir_error(span, &typecheck::TYPE_MISMATCH, mismatch));
         }
     }
+    demand::force(context.env_mut(), ty)?;
     let Some(found) = variant::lookup(context.env(), ty, name) else {
         let unknown = (types::name(context.env(), ty), name.to_string());
         return Err(hmir_error(span, &typecheck::UNKNOWN_VARIANT, unknown));
@@ -149,6 +149,7 @@ pub(crate) fn eval_is(
     let subject = (eval(context, body, value))?.ready()?;
     let subject = coerce::collapse(context, subject, span)?;
     let ty = context.env().referent(subject.ty());
+    demand::force(context.env_mut(), ty)?;
     if context.env().pointer_inner(ty).is_some() {
         return Err(hmir_error(span, &typecheck::POINTER_PATTERN, ()).into());
     }
