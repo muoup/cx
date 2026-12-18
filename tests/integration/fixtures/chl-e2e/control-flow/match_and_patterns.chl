@@ -1,0 +1,354 @@
+/* CHL-STDOUT: match_bindings 7 10 11 8 10 9 65 2 */
+/* CHL-STDOUT-NEXT: match_dispatch 1 4 9 7 6 22 2 5 */
+/* CHL-STDOUT-NEXT: match_yield 7 2 3 */
+/* CHL-STDOUT-NEXT: match_subject 20 */
+/* CHL-STDOUT-NEXT: patterns red other 7 9 two | stored 1 3 0 | guards 1 1 1 1 | effects 2 2 | loop 6 0 | comptime 1121 */
+/* CHL-STDOUT-NEXT: cond_copy 1 30 */
+/* CHL-STDOUT-NEXT: opt_none initialized none | returned none */
+/* CHL-STDOUT-NEXT: cached_target 1 0 */
+
+#include <stdio.h>
+import std::optional;
+
+enum union choice {
+    zero :: int,
+    one :: int
+};
+
+static int borrowed_choice(choice& value) {
+    return match (value) {
+        zero(auto& inner) => inner,
+        auto& other => .{
+            int changed = match (other) {
+                one(auto& inner) => .{
+                    inner += 1;
+                    yield inner;
+                },
+                _ => 20,
+            };
+            yield changed;
+        }
+    };
+}
+
+static int owned_choice(choice value) {
+    return match (move value) {
+        zero(auto inner) => inner,
+        auto other => .{
+            int selected = match (move other) {
+                one(auto inner) => inner,
+                _ => 30,
+            };
+            yield selected;
+        }
+    };
+}
+
+static int match_u8(u8 value) {
+    return match (move value) {
+        0 => 1,
+        auto other => other,
+    };
+}
+
+static int match_char(char value) {
+    return match (move value) {
+        0 => 1,
+        auto other => other,
+    };
+}
+
+static int match_u8_max(u8 value) {
+    return match (value) {
+        511 => 1,
+        _ => 2,
+    };
+}
+
+static void test_match_bindings() {
+    choice borrowed_zero = choice::zero(7);
+    choice borrowed_one = choice::one(9);
+    choice owned_zero = choice::zero(8);
+    choice owned_one = choice::one(10);
+    int b0 = borrowed_choice(borrowed_zero);
+    int b1 = borrowed_choice(borrowed_one);
+    int b2 = borrowed_choice(borrowed_one);
+    printf("match_bindings %d %d %d %d %d %d %d %d\n",
+        b0, b1, b2,
+        owned_choice(move owned_zero),
+        owned_choice(move owned_one),
+        match_u8(9),
+        match_char(65),
+        match_u8_max(255));
+}
+
+struct int_pair { int left; int right; };
+enum union entry { none, pair :: int_pair };
+enum union referenced_slot { slot :: int ref* };
+
+int dispatch_effects = 0;
+static entry create_entry() { ++dispatch_effects; return entry::pair({ 3, 4 }); }
+
+comptime int choose_comptime(int number) {
+    return match (number) {
+        1 => 12,
+        auto other => other + 20,
+    };
+}
+comptime int chosen_comptime = choose_comptime(2);
+
+comptime int_pair contextual_comptime(int number) {
+    return match (number) {
+        0 => { 1, 2 },
+        _ => { 3, 4 },
+    };
+}
+comptime int_pair constructed_comptime = contextual_comptime(0);
+
+static i64 contextual_integer(int code) => match (code) {
+    -1 => 9007199254740993LL,
+    _ => 0.0,
+};
+
+static void test_match_dispatch_bindings() {
+    entry value = create_entry();
+    int seen = 0;
+    if (value is pair(auto& pair) && pair.left == 3) {
+        pair.left = 7;
+        seen = pair.right;
+    }
+    entry empty = entry::none();
+    if (empty is pair(auto copied) && copied.left == 9) return;
+    int_pair copy = match (value) {
+        pair(auto pair) => .{ pair.left = 9; yield pair; },
+        none() => { 0, 0 },
+    };
+    int original = match (value) {
+        pair(const auto& pair) => pair.left,
+        none() => 0,
+    };
+    int_pair contextual_pair = match (dispatch_effects) {
+        1 => { 5, 6 },
+        _ => { 7, 8 },
+    };
+    if (contextual_integer(-1) != 9007199254740993LL) return;
+    auto inferred_pair = match (dispatch_effects) {
+        -1 => (int_pair) { 1, 2 },
+        _ => { 9, 10 },
+    };
+    if (inferred_pair.right != 10) return;
+    auto inferred_int = match (dispatch_effects) {
+        -1 => 0,
+        _ => 3.5,
+    };
+    if (sizeof(inferred_int) != sizeof(int) || inferred_int != 3) return;
+
+    match (dispatch_effects) {
+        -1 => .{ printf("unexpected"); },
+        0 => (),
+        _ => .{ dispatch_effects += 1, dispatch_effects -= 1; },
+    }
+
+    int numbers[2] = match (dispatch_effects) {
+        -1 => { 1, 2 },
+        _ => { 3, 4 },
+    };
+    if (numbers[1] != 4) return;
+
+    int scalar = 5;
+    referenced_slot reference = referenced_slot::slot(&scalar);
+    int loaded = match (move reference) { slot(auto value) => *value, };
+    printf("match_dispatch %d %d %d %d %d %d %d %d\n",
+        dispatch_effects, seen, copy.left, original,
+        contextual_pair.right, chosen_comptime, constructed_comptime.right, loaded);
+}
+
+enum union maybe_int {
+    none,
+    some :: int
+};
+
+static int pick_yield(maybe_int maybe, bool first) {
+    int value = match (move maybe) {
+        some(auto inner) => .{
+            if (first) yield inner;
+            yield 2;
+        },
+        none() => 3,
+    };
+    return value;
+}
+
+static void test_match_expression_yield() {
+    printf("match_yield %d %d %d\n",
+        pick_yield(maybe_int::some(7), 1),
+        pick_yield(maybe_int::some(7), 0),
+        pick_yield(maybe_int::none(), 0));
+}
+
+int subject_calls = 0;
+static int make_subject() {
+    subject_calls++;
+    return 2;
+}
+
+static void test_match_subject() {
+    int selected = match (make_subject()) {
+        1 => 10,
+        2 => 20,
+        _ => 30,
+    };
+    if (subject_calls != 1) return;
+    printf("match_subject %d\n", selected);
+}
+
+enum color { RED, GREEN, BLUE };
+enum union shape { circle :: int, square :: int, empty };
+struct point { int x; int y; };
+enum union maybe_point { none, some :: point };
+
+int pattern_fetched = 0;
+int pattern_touched = 0;
+
+static maybe_point fetch_point(int which) {
+    ++pattern_fetched;
+    if (which) return maybe_point::some({ which, which * 2 });
+    return maybe_point::none();
+}
+
+static bool touch_pattern(bool result) {
+    ++pattern_touched;
+    return result;
+}
+
+comptime int comptime_guards() {
+    shape value = shape::circle(5);
+    shape empty = shape::empty();
+    int total = 0;
+    bool present = value is circle(auto& held);
+    if (present) total += held - 4;
+    bool absent = empty is circle(auto& missing);
+    if (!absent) total += 10;
+    if (empty is circle(auto& never) && never > 0) total += 1000;
+    if (!(value is circle(auto& seen)) || seen == 5) total += 100;
+    if ((shape::square(7)) is square(auto owned) && owned == 7) total += 1000;
+    if ((shape::empty()) is square(auto unused)) total += 5000;
+    int steps = 0;
+    while (value is circle(auto& step) && steps < step) {
+        steps++;
+        total += 2;
+    }
+    return total;
+}
+
+comptime int comptime_guard_result = comptime_guards();
+
+static const char* color_name(color c) {
+    match (c) {
+        RED => return "red",
+        auto other => return "other",
+    }
+}
+
+static void test_pattern_binding_forms() {
+    shape s = shape::circle(7);
+    int r = 0;
+    if (s is circle(auto& radius)) {
+        r = radius;
+        radius = 9;
+    }
+    int r2 = match (s) {
+        circle(const auto& v) => v,
+        square(auto v) => v,
+        _ => 0,
+    };
+    int k = 2;
+    const char* word = match (k) {
+        1 => "one",
+        2 => "two",
+        _ => "many",
+    };
+
+    maybe_point present = maybe_point::some({ 3, 4 });
+    maybe_point absent = maybe_point::none();
+    bool stored = present is some(auto& kept);
+    bool unmatched = absent is some(auto& dangling);
+    int x = 0;
+    if (stored) x = kept.x;
+
+    int and_hit = 0, not_hit = 0, or_hit = 0, nested_hit = 0;
+    if (absent is some(auto& a) && touch_pattern(a.x > 0)) return;
+    if (present is some(auto& b) && touch_pattern(b.x == 3)) and_hit = 1;
+    if (!(absent is some(auto& c))) not_hit = 1;
+    if (!(present is some(auto& d)) || d.y == 4) or_hit = 1;
+    if ((present is some(auto& e) && e.x == 3) || (absent is some(auto& f) && touch_pattern(f.x == 0))) nested_hit = 1;
+
+    if (fetch_point(1) is some(auto g) && g.y == 2) touch_pattern(true);
+    if (fetch_point(0) is some(auto h) && touch_pattern(h.x == 0)) return;
+
+    maybe_point cursor = maybe_point::some({ 3, 0 });
+    int sum = 0;
+    while (cursor is some(auto& w)) {
+        sum += w.x;
+        if (w.x == 1) {
+            cursor = maybe_point::none();
+        } else {
+            w.x--;
+        }
+    }
+    int remaining = cursor is some(_);
+
+    printf("patterns %s %s %d %d %s | stored %d %d %d | guards %d %d %d %d | effects %d %d | loop %d %d | comptime %d\n",
+        color_name(RED), color_name(BLUE), r, r2, word,
+        stored, x, unmatched,
+        and_hit, not_hit, or_hit, nested_hit,
+        pattern_touched, pattern_fetched,
+        sum, remaining,
+        comptime_guard_result);
+}
+
+static void test_conditional_binder_copy() {
+    int x = 1;
+    std::optional::opt(int) item = std::optional::opt(int)::some(4);
+    auto value = (item is some(auto inner)) ? inner : x;
+    value = 30;
+    printf("cond_copy %d %d\n", x, value);
+}
+
+static std::optional::opt(int) make_opt_none() {
+    return _::none();
+}
+
+static void test_opt_none_inference() {
+    std::optional::opt(int) initialized = _::none();
+    std::optional::opt(int) returned = make_opt_none();
+    printf("opt_none initialized %s | returned %s\n",
+        (initialized is none()) ? "none" : "some",
+        (returned is none()) ? "none" : "some");
+}
+
+static void test_cached_template_pattern_target() {
+    std::optional::opt(int) value = std::optional::opt(int)::some(1);
+    int first = 0;
+    if (value is some(auto inner)) {
+        first = inner;
+    }
+    std::optional::opt(int) later = std::optional::opt(int)::none();
+    int second = 1;
+    if (later is none()) {
+        second = 0;
+    }
+    printf("cached_target %d %d\n", first, second);
+}
+
+int main() {
+    test_match_bindings();
+    test_match_dispatch_bindings();
+    test_match_expression_yield();
+    test_match_subject();
+    test_pattern_binding_forms();
+    test_conditional_binder_copy();
+    test_opt_none_inference();
+    test_cached_template_pattern_target();
+    return 0;
+}

@@ -12,29 +12,45 @@ struct Owned : @nocopy { int value; };
 Owned forward(Owned value) => move value;
 ```
 
-`move` transfers a value. `@nocopy` prevents implicit copying. `@copy(value)` explicitly requests a copy when the type permits one.
+`move` transfers a value. `@nocopy` prevents implicit copying. `@ownership.copy(value)` explicitly requests a copy when the type permits one.
+
+## Type traits
+
+Structs and tagged unions accept ownership traits after `:`:
+
+- `@nocopy` forbids implicit copies.
+- `@nodrop` requires explicit consumption on every exit path and implies `@nocopy`.
+- `@unsafe_move` requires an `@unsafe` context to move values of the type.
+- `@copy_traits(T1, T2, ...)` propagates the ownership traits of one or more types onto the declared aggregate (at most one `@copy_traits` attribute per declaration; traits combine monotonically).
+
+```chl
+comptime type Holder(type A, type B) => struct : @copy_traits(A, B) {
+    A first;
+    B second;
+};
+```
 
 ## Resources
 
 ```chl
-struct Resource : @nodrop { int data; };
-void Resource::drop(Resource value) {
-    @leak(value);
+struct nodrop_struct : @nodrop { int data; };
+void nodrop_struct::drop(nodrop_struct value) {
+    @ownership.leak(value);
 }
 
-void use(Resource value) {
-    move value |> Resource::drop();
+void use(nodrop_struct value) {
+    move value |> nodrop_struct::drop();
 }
 ```
 
-An owned `@nodrop` value must be consumed on every exit path. A type's `drop` function is an ordinary explicit consumer. `@leak` consumes a value without releasing its resources.
+An owned `@nodrop` value must be consumed on every exit path. A type's `drop` function is an ordinary explicit consumer. `@ownership.leak` consumes a value without releasing its resources.
 
 ```chl
-struct Pair : @nodrop { Resource left; Resource right; };
-void release(Pair pair) {
-    @unpack(move pair) { left: left, right: right };
-    move left |> Resource::drop();
-    move right |> Resource::drop();
+struct pair : @nodrop { nodrop_struct left; nodrop_struct right; };
+void release(pair value) {
+    @unpack(move value) { left: left, right: right };
+    move left |> nodrop_struct::drop();
+    move right |> nodrop_struct::drop();
 }
 ```
 
@@ -44,7 +60,7 @@ void release(Pair pair) {
 
 ```chl
 int source = 7;
-int alias = @adopt(@unsafe(source));
+int alias = @ownership.adopt(@unsafe(source));
 alias = 9;
 ```
 
@@ -53,8 +69,8 @@ An adopted local uses the source place as its storage. The assignment changes `s
 ## Deferred actions
 
 ```chl
-void close_later(Resource value) {
-    defer Resource::drop(move value);
+void close_later(nodrop_struct value) {
+    defer nodrop_struct::drop(move value);
 }
 ```
 

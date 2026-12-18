@@ -1,0 +1,212 @@
+/* CHL-STDOUT: alignas 1 1 1 1 4 64 4096 4096 4096 4096 64 64 0 4 8 4 4 4 16 8 64 42 7 */
+/* CHL-STDOUT-NEXT: packed 15 1 0 1 5 7 5 1 1 8 4 4 171 305419896 4660 99999999999 77 42 */
+/* CHL-STDOUT-NEXT: section 305419896 14 */
+/* CHL-STDOUT-NEXT: padding 16 24 */
+/* CHL-STDOUT-NEXT: uneval 3 0 3 4 8 8 4 4 4 8 4 12 4 4 4 4 4 */
+/* CHL-STDOUT-NEXT: fam 8 6 */
+/* CHL-STDOUT-NEXT: compound_decl 10 2.5 */
+
+#include <stdio.h>
+#include <stddef.h>
+#include <stdlib.h>
+
+alignas(64) u32 g_aligned = 42;
+alignas(4096) u8 g_page[4096];
+
+comptime type Page = alignas(4096) u8[4096];
+Page g_page2;
+
+comptime type Aligned64(type T) {
+    return alignas(64) T;
+}
+
+struct aligned_struct {
+    alignas(64) u32 a;
+    u32 b;
+};
+
+struct alignas_by_type {
+    alignas(u64) u32 x;
+};
+
+struct alignas_noop {
+    alignas(0) u32 x;
+};
+
+struct alignas_compat {
+    _Alignas(16) u32 a;
+    __attribute__((aligned(16))) u32 b;
+};
+
+static void test_alignas() {
+    alignas(16) u32 local16 = 7;
+    struct alignas_by_type bt = { 0 };
+    u32* p = &g_aligned;
+    u32 loaded = *p;
+
+    int g_ok = (((usize)&g_aligned) % 64) == 0;
+    int p1_ok = (((usize)&g_page) % 4096) == 0;
+    int p2_ok = (((usize)&g_page2) % 4096) == 0;
+    int l_ok = (((usize)&local16) % 16) == 0;
+
+    printf("alignas %d %d %d %d %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %u %u\n",
+        g_ok, p1_ok, p2_ok, l_ok,
+        sizeof(g_aligned), alignof(alignas(64) u32),
+        sizeof(g_page), alignof(alignas(4096) u8[4096]),
+        sizeof(Page), alignof(Page),
+        sizeof(struct aligned_struct), alignof(struct aligned_struct),
+        offsetof(struct aligned_struct, a), offsetof(struct aligned_struct, b),
+        alignof(struct alignas_by_type), sizeof(bt.x),
+        alignof(struct alignas_noop), sizeof(struct alignas_noop),
+        alignof(struct alignas_compat), _Alignof(u64),
+        alignof(Aligned64(u32)), loaded, local16);
+}
+
+struct packed_header : @packed {
+    u8 magic;
+    u32 len;
+    u16 flags;
+    u64 addr;
+};
+
+struct __attribute__((packed)) gnu_packed {
+    u8 a;
+    u32 b;
+};
+
+struct mixed_packed : @packed {
+    u8 a;
+    alignas(4) u32 b;
+};
+
+struct packed_header g_hdr;
+
+static void test_packed_structs() {
+    g_hdr.magic = 0xAA;
+    g_hdr.len = 0x12345678;
+    g_hdr.flags = 0x1234;
+    g_hdr.addr = 99999999999ULL;
+
+    u8* mp = &g_hdr.magic;
+    *mp = 0xAB;
+
+    struct gnu_packed gp;
+    gp.a = 77;
+    gp.b = 42;
+    struct gnu_packed* gpp = &gp;
+
+    printf("packed %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %u %u %u %llu %u %u\n",
+        sizeof(struct packed_header), alignof(struct packed_header),
+        offsetof(struct packed_header, magic), offsetof(struct packed_header, len),
+        offsetof(struct packed_header, flags), offsetof(struct packed_header, addr),
+        sizeof(struct gnu_packed), alignof(struct gnu_packed), offsetof(struct gnu_packed, b),
+        sizeof(struct mixed_packed), alignof(struct mixed_packed), offsetof(struct mixed_packed, b),
+        (u32)g_hdr.magic, g_hdr.len, (u32)g_hdr.flags,
+        (unsigned long long)g_hdr.addr, (u32)gpp->a, gpp->b);
+}
+
+@section(".custom_ro") const u32 section_magic = 0x12345678;
+__attribute__((section(".custom_rw"))) u32 section_counter = 9;
+
+static void test_section_global() {
+    section_counter = section_counter + 5;
+    printf("section %u %u\n", section_magic, section_counter);
+}
+
+struct padded_struct {
+    char c;
+    double d;
+};
+
+enum union tagged_padded {
+    small :: char,
+    large :: padded_struct
+};
+
+static void test_sizeof_padding() {
+    printf("padding %lu %lu\n", sizeof(padded_struct), sizeof(tagged_padded));
+}
+
+struct int_pair { int left; int right; };
+struct nodrop_item : @nodrop { int value; };
+int uneval_calls;
+static int_pair runtime_pair() { uneval_calls++; return (int_pair) { 1, 2 }; }
+comptime type selected_type() => long long;
+comptime int selected_value() => 7;
+comptime type dependent_type(int wide) => wide ? long long : int;
+static usize type_bytes(comptime type T) => sizeof(T);
+static usize type_alignment(comptime type T) => alignof(T);
+comptime usize folded_bytes(comptime type T) => sizeof(T);
+comptime usize folded_int_bytes = folded_bytes(int);
+
+comptime int untouched_sizeof() {
+    int value = 3;
+    usize size = sizeof(++value);
+    usize dependent = sizeof(dependent_type(value));
+    if (dependent != 8) return -1;
+    return value;
+}
+comptime int unchanged_val = untouched_sizeof();
+
+static int checked_sizeof(int* pointer) safe { return sizeof(*pointer); }
+
+static void test_unevaluated_layout() {
+    int value = 3;
+    int array[3] = { 1, 2, 3 };
+    nodrop_item item = { 7 };
+    usize increment = sizeof(++value);
+    usize call = sizeof(runtime_pair());
+    usize branch = sizeof(value ? runtime_pair() : runtime_pair());
+    usize null = sizeof(*(int*)0);
+    usize zero = sizeof(1 / 0);
+    usize ownership = sizeof(move item);
+    usize kind = sizeof(selected_type());
+    usize constant = sizeof(selected_value());
+    usize inferred = sizeof(array);
+    usize text = sizeof(*"abc");
+    @ownership.leak(item);
+    printf("uneval %d %d %d %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %d\n",
+        value, uneval_calls, unchanged_val, increment, call, branch, null, zero, ownership,
+        kind, constant, inferred, text, type_bytes(int), type_alignment(int), folded_int_bytes,
+        checked_sizeof(0));
+}
+
+struct fam_buffer {
+    usize length;
+    i32 data[];
+};
+
+static void test_flexible_array_members() {
+    fam_buffer* buffer = malloc(sizeof(fam_buffer) + 3 * sizeof(i32));
+    buffer->length = 3;
+    for (usize i = 0; i < buffer->length; i++) {
+        buffer->data[i] = (i32)(i + 1);
+    }
+    i32 sum = 0;
+    for (usize i = 0; i < buffer->length; i++) {
+        sum += buffer->data[i];
+    }
+    printf("fam %d %d\n", (int)sizeof(fam_buffer), sum);
+    free(buffer);
+}
+
+struct compound_decl {
+    int x, y, z, w, a;
+    float fa, fb, fc;
+};
+
+static void test_compound_struct_decl() {
+    compound_decl s = { 1, 2, 3, 4, 0, 1.0f, 1.5f, 0.0f };
+    printf("compound_decl %d %.1f\n", s.x + s.y + s.z + s.w, s.fa + s.fb);
+}
+
+int main() {
+    test_alignas();
+    test_packed_structs();
+    test_section_global();
+    test_sizeof_padding();
+    test_unevaluated_layout();
+    test_flexible_array_members();
+    test_compound_struct_decl();
+    return 0;
+}

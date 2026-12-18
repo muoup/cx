@@ -1,0 +1,79 @@
+/* CHL-STDOUT: partial 5 7 8 1 | 8 10 113 1 | 6 6 | 8 9 | 1 1 | 5 7 */
+
+#include <stdio.h>
+
+constexpr int add_checked(comptime int amount, int value)
+where pre: (value > 0), post(result): (result == value + amount)
+{
+    return value + amount;
+}
+
+static A combine_two(comptime type A, comptime type B, A first, B second) => first + second;
+static int between_three(comptime int first, int value, comptime int last) => first + value + last;
+
+comptime int partial_once() {
+    int counter = 0;
+    auto applied = add_checked(++counter);
+    return applied(5) + applied(6) + counter * 100;
+}
+
+comptime int partial_counted = partial_once();
+comptime ^T staged_identity(comptime type T, ^T value) => emit value;
+
+typedef int (*int_callback)(int);
+comptime int_callback make_callback() => add_checked(2);
+comptime int call_callback(int_callback callback) {
+    int_callback repeated = add_checked(2);
+    if (callback != 0 && callback == repeated) return callback(7);
+    return -1;
+}
+comptime int_callback cached_cb = make_callback();
+comptime int called_cb = call_callback(cached_cb);
+
+comptime type policy_cfg = struct : @comptime { int value; };
+comptime type provider_fn = fn(int) -> policy_cfg;
+comptime type provider_ref = provider_fn&;
+
+comptime policy_cfg fixed_policy(policy_cfg policy, int expected, int actual)
+where pre: (expected == actual)
+    => policy;
+
+comptime provider_fn make_provider(policy_cfg policy) => fixed_policy(policy, 1);
+comptime provider_ref make_provider_ref(policy_cfg policy) => fixed_policy(policy, 1);
+comptime provider_fn as_provider_value(provider_ref ref) => ref;
+comptime policy_cfg supplied_policy = make_provider((policy_cfg) { 42 })(1);
+comptime policy_cfg supplied_ref_policy = as_provider_value(make_provider_ref((policy_cfg) { 42 }))(1);
+
+static int form_only() safe {
+    auto partial = combine_two(int);
+    return 1;
+}
+
+static int call_indirect(int (*callee)(int, long), int value) => callee(value, 4L);
+
+static void test_partial_application() {
+    auto first = combine_two(int);
+    auto second = first(long);
+    int (*direct)(int, long) = combine_two(int, long);
+    int (*same)(int, long) = first(long);
+    auto add_three = add_checked(3);
+    int_callback add_three_ptr = &add_three;
+    if (!@builtin.eq(type, @type.type_of(add_three), fn(int) -> int)) return;
+    if (add_three_ptr(5) != 8 || supplied_policy.value != 42 || supplied_ref_policy.value != 42) return;
+    auto middle = between_three(1);
+    auto generator = staged_identity(int);
+    int counter = 0;
+    int generated = generator(emit ++counter);
+    printf("partial %d %d %d %d | %d %d %d %d | %d %d | %d %d | %d %d | %d %d\n",
+        second(2, 3L), combine_two(int)(long)(3, 4L), call_indirect(direct, 4), same == direct,
+        add_three(5), add_checked(4)(6), partial_counted, form_only(),
+        between_three(1, 2, 3), middle(2, 3),
+        cached_cb(6), called_cb,
+        generated, counter,
+        add_checked((int)(long) 2.5)((int) 3.5), ((int_callback) add_checked(2))((int) 5.5));
+}
+
+int main() {
+    test_partial_application();
+    return 0;
+}

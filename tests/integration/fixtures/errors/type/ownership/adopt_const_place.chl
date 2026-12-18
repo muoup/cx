@@ -1,0 +1,18 @@
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+int main() {
+    nodrop_struct* ptr = malloc(sizeof(nodrop_struct));
+    const nodrop_struct& source = *ptr;
+    nodrop_struct adopted = @unsafe(@ownership.adopt(source));
+    move adopted |> nodrop_struct::drop();
+    free(ptr);
+    return 0;
+}
+
+void nodrop_struct::drop(nodrop_struct this) {
+    @ownership.leak(this);
+}
+
+#include <stdlib.h>

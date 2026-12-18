@@ -1,0 +1,199 @@
+/* CHL-STDOUT: basic_type 42 */
+/* CHL-STDOUT-NEXT: forms 3 4 5 1 */
+/* CHL-STDOUT-NEXT: gen_variants opt 1011 0 1003 | id 1 1 0 | either 1 0 | id 1 */
+/* CHL-STDOUT-NEXT: rhs_tags 7 8 1 1 1 */
+/* CHL-STDOUT-NEXT: implicit_app 17 17 3 4 4 4 1 */
+/* CHL-STDOUT-NEXT: aliases_rec 5 3 9 1 */
+
+#include <stdio.h>
+#include <string.h>
+import std::optional as std;
+import std::collections::vector as _;
+
+comptime type ptr_type(comptime type T) => T*;
+comptime type ptr_data(comptime type T) => struct { ptr_type(T) ptr; };
+
+static void access_ptr_data(ptr_data(int)* data) {
+    *data.ptr = 42;
+}
+
+static void test_basic_template_type() {
+    int val;
+    ptr_data(int) data = { .ptr = &val };
+    access_ptr_data(&data);
+    printf("basic_type %d\n", *data.ptr);
+}
+
+comptime type pair_type(comptime type A, comptime type B) {
+    return struct { A first; B second; };
+}
+
+comptime type maybe_type(comptime type T) => enum union { nothing, just :: T };
+
+static A pair_type::first_of(comptime type A, comptime type B, pair_type(A, B)& p) => p.first;
+
+static void test_generator_forms() {
+    pair_type(int, float) p = { 3, 4.0f };
+    maybe_type(int) m = maybe_type(int)::just(5);
+    maybe_type(int) n = _::nothing();
+    int x = 4;
+    ptr_type(int) q = &x;
+    int got = 0;
+    match (m) {
+        just(auto v) => got = v,
+        nothing() => got = -1,
+    }
+    printf("forms %d %d %d %d\n",
+        p |>(2) pair_type::first_of(_, _), *q, got, n is nothing() ? 1 : 0);
+}
+
+comptime type either_type(comptime type L, comptime type R) =>
+    enum union {
+        left :: L,
+        right :: R
+    };
+
+typedef std::opt(int) maybe_int;
+typedef either_type(int, double) int_or_double;
+
+static int opt_state(std::opt(int) value) {
+    unsigned char* bytes = (unsigned char*)&value;
+    int payload;
+    memcpy(&payload, bytes, sizeof(payload));
+    return bytes[4] * 1000 + payload;
+}
+
+static int either_tag(int_or_double value) {
+    unsigned char* bytes = (unsigned char*)&value;
+    return bytes[8];
+}
+
+static void test_generated_variant_constructors() {
+    std::opt(int) some = std::opt(int)::some(11);
+    maybe_int none = maybe_int::none();
+    std::opt(int) (*make)(int) = std::opt(int)::some;
+    int_or_double right = int_or_double::right(2.0);
+    either_type(int, double) left = either_type(int, double)::left(4);
+    printf("gen_variants opt %d %d %d | id %d %d %d | either %d %d | id %d\n",
+        opt_state(some), opt_state(none), opt_state(make(3)),
+        make == maybe_int::some,
+        std::opt(int)::some == std::opt(int)::some,
+        (void*)std::opt(int)::some == (void*)std::opt(long)::some,
+        either_tag(right), either_tag(left),
+        int_or_double::left == either_type(int, double)::left);
+}
+
+struct outer_node { int outer; };
+int link_global = 2;
+
+comptime type rhs_node(type T) = struct outer_node {
+    struct link_inner { struct outer_node* next; } link;
+    struct link_inner* parent;
+    T content;
+};
+
+comptime type rhs_pair(type T) = struct pair_inner {
+    struct item_inner { T value; } first, second;
+};
+
+comptime auto rhs_label(type T) -> type = struct label_inner { int id; };
+
+static int rhs_width(comptime type T = _, rhs_node(T)* value) => sizeof(T);
+
+static void test_rhs_local_tags() {
+    rhs_node(int) tail = { .content = 7 };
+    rhs_node(int) head = { .link = { .next = &tail }, .parent = &tail.link };
+    rhs_node(long)* wider = (rhs_node(long)*)0;
+    rhs_pair(int) p = { .first = { .value = 1 } };
+    p.second = p.first;
+    struct outer_node global = { .outer = 1 };
+    printf("rhs_tags %d %d %d %d %d\n",
+        head.link.next->content, rhs_width(wider), p.second.value,
+        link_global * 2 + global.outer - 4,
+        @builtin.eq(type, rhs_label(int), rhs_label(int))
+            && !@builtin.eq(type, rhs_label(int), rhs_label(float)));
+}
+
+comptime type defaulted_buf(comptime int N = 2) => struct { int data[N]; };
+comptime type scalar_gen() = int;
+comptime type scalar_alias() = scalar_gen;
+comptime type defaulted_alias() = defaulted_buf;
+comptime type array_gen(comptime int N = _) = int[N];
+comptime type gen_box(comptime type T) => struct { T value; };
+
+static defaulted_buf identity_defaulted(defaulted_buf value) => value;
+static usize array_gen_len(array_gen& value) => sizeof(value) / sizeof(int);
+static usize boxed_array_len(gen_box(array_gen)& value) => array_gen_len(value.value);
+
+static void test_implicit_type_application() {
+    defaulted_buf implicit = { .data = { 17 } };
+    defaulted_buf() explicit = identity_defaulted(implicit);
+    defaulted_buf(.N = 3) override;
+    const defaulted_buf* pointer = &explicit;
+    gen_box(defaulted_buf) boxed = { .value = explicit };
+    scalar_alias scalar = (scalar_gen) pointer->data[0];
+    int array[4];
+    array_gen inferred = array;
+    gen_box(array_gen(.N = 4)) boxed_array;
+    bool callable = !@builtin.eq(type, @type.type_of(scalar_gen), scalar_gen);
+    bool same_alias = @builtin.eq(type, defaulted_alias, defaulted_buf());
+    printf("implicit_app %d %d %d %d %d %d %d\n",
+        scalar, boxed.value.data[0],
+        (int)(sizeof(override.data) / sizeof(int)),
+        (int)array_gen_len(array), (int)array_gen_len(inferred),
+        (int)boxed_array_len(boxed_array), (int)(callable && same_alias));
+}
+
+comptime type box_alias(comptime type T) => gen_box(T);
+static gen_box(int) unwrap_box_alias(box_alias(int) value) => value;
+
+comptime type rec_node(comptime type T) => struct { T value; rec_node(T)* next; };
+static int read_rec_node(rec_node(int)* node) => node->next->value;
+
+comptime type rec_wrapper(comptime type T) => struct { T* value; };
+enum union union_node {
+    link :: rec_wrapper(union_node),
+    end
+};
+
+static int inspect_union_node(union_node value) {
+    return match (value) {
+        link(auto link) => link.value != (union_node*)0,
+        end() => 0,
+    };
+}
+
+enum union tree_vec_node : @nodrop {
+    children :: vector(tree_vec_node),
+    empty
+};
+
+static void test_aliases_and_recursive_templates() {
+    box_alias(int) aliased = { .value = 5 };
+    gen_box(int) unwrapped = unwrap_box_alias(aliased);
+
+    gen_box(int) fwd = (gen_box(int)) { .value = 3 };
+
+    rec_node(int) tail = { .value = 9, .next = (rec_node(int)*)0 };
+    rec_node(int) head = { .value = 1, .next = &tail };
+
+    union_node u = union_node::end();
+    int u_res = inspect_union_node(u);
+
+    tree_vec_node empty_vec_node = tree_vec_node::empty();
+    int vec_ok = empty_vec_node is empty();
+    @ownership.leak(empty_vec_node);
+
+    printf("aliases_rec %d %d %d %d\n",
+        unwrapped.value, fwd.value, read_rec_node(&head), !u_res && vec_ok);
+}
+
+int main() {
+    test_basic_template_type();
+    test_generator_forms();
+    test_generated_variant_constructors();
+    test_rhs_local_tags();
+    test_implicit_type_application();
+    test_aliases_and_recursive_templates();
+    return 0;
+}

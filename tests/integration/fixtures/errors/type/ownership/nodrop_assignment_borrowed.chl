@@ -1,0 +1,14 @@
+struct nodrop_struct : @nodrop { int value; };
+
+void replace(nodrop_struct& borrowed) {
+    auto owned = @ownership.adopt(borrowed);
+    @ownership.leak(owned);
+    borrowed = (nodrop_struct) { 2 };
+}
+
+int main() {
+    nodrop_struct owned = { 1 };
+    replace(owned);
+    @ownership.leak(owned);
+    return 0;
+}

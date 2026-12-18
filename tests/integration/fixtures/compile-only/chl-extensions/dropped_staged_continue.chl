@@ -1,8 +1,0 @@
-comptime ^void discard(fn body(^int) -> ^void) {
-    return emit .{};
-}
-
-int main() {
-    discard() <| |^auto unused| => emit .{ continue; };
-    return 0;
-}

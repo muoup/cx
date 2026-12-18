@@ -1,0 +1,19 @@
+/* CHL-STDOUT: section_fn 15 56 */
+#include <stdio.h>
+
+@section(".custom_text") int custom_add(int a, int b) {
+    return a + b;
+}
+
+__attribute__((section(".gnu_text"))) int gnu_mul(int a, int b) {
+    return a * b;
+}
+
+static void test_section_functions() {
+    printf("section_fn %d %d\n", custom_add(7, 8), gnu_mul(7, 8));
+}
+
+int main() {
+    test_section_functions();
+    return 0;
+}

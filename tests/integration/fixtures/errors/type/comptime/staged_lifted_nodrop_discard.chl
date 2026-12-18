@@ -1,0 +1,4 @@
+struct nodrop_struct : @nodrop { int value; };
+nodrop_struct make(int x) { nodrop_struct r = { .value = x }; return move r; }
+comptime ^void drop_it(fn f(^int) -> ^void) => f(emit 1);
+int main() { drop_it(make); return 0; }

@@ -1,0 +1,86 @@
+/* CHL-STDOUT: vec 3 4 1 */
+/* CHL-STDOUT-NEXT: vec_pop 2 1 */
+/* CHL-STDOUT-NEXT: vec_nodrop 0 1 2 3 4 5 6 7 8 9 */
+/* CHL-STDOUT-NEXT: adopt_drop 11 */
+/* CHL-STDOUT-NEXT: outer_binding 2 */
+
+import std::collections::vector;
+import std::optional;
+#include <stdio.h>
+
+static void test_vector_basic() {
+    std::collections::vector::vector(int) vec = std::collections::vector::vector::new(int);
+    vec |> std::collections::vector::vector::push(1);
+    vec |> std::collections::vector::vector::push(2);
+    vec |> std::collections::vector::vector::push(3);
+    usize len = vec.length;
+    usize cap = vec |> std::collections::vector::vector::capacity();
+    std::optional::opt(int ref*) maybe_value = vec |> std::collections::vector::vector::get(0);
+    int value = *(move maybe_value |> std::optional::opt::unwrap());
+    move vec |> std::collections::vector::vector::drop();
+    printf("vec %zu %zu %d\n", len, cap, value);
+}
+
+static void test_vector_pop() {
+    std::collections::vector::vector(int) vec = std::collections::vector::vector::new(int);
+    vec |> std::collections::vector::vector::push(1);
+    vec |> std::collections::vector::vector::push(2);
+    int popped = vec |> std::collections::vector::vector::pop() |> std::optional::opt::unwrap();
+    printf("vec_pop %d %zu\n", popped, vec.length);
+    move vec |> std::collections::vector::vector::drop();
+}
+
+struct nodrop_item : @nodrop {
+    int num;
+};
+
+static void destroy_printing(nodrop_item t) {
+    printf(" %d", t.num);
+    @ownership.leak(t);
+}
+
+static void destroy_silent(nodrop_item t) {
+    @ownership.leak(t);
+}
+
+static void test_vector_nodrop() {
+    std::collections::vector::vector(nodrop_item) t = std::collections::vector::vector::new(nodrop_item);
+    for (int i = 0; i < 10; i++) {
+        t |> std::collections::vector::vector::push((nodrop_item) { .num = i });
+    }
+    printf("vec_nodrop");
+    move t |> std::collections::vector::vector::drop_with(destroy_printing);
+    printf("\n");
+}
+
+static void test_adopt_vector_drop() {
+    std::collections::vector::vector(nodrop_item) values = std::collections::vector::vector::new(nodrop_item);
+    nodrop_item value = (nodrop_item) { .num = 11 };
+    values |> std::collections::vector::vector::push(move value);
+    printf("adopt_drop");
+    move values |> std::collections::vector::vector::drop_with(destroy_printing);
+    printf("\n");
+}
+
+static void test_nodrop_outer_binding_for_inner_if() {
+    std::collections::vector::vector(nodrop_item) values = std::collections::vector::vector::with_capacity(nodrop_item, 1);
+    for (usize i = 0; i < 1; i++) {
+        if (i == 0) {
+            int marker = 1;
+        }
+        nodrop_item value = { .num = 2 };
+        values |> std::collections::vector::vector::push(move value);
+    }
+    int v = std::collections::vector::vector::at(values, 0).num;
+    move values |> std::collections::vector::vector::drop_with(destroy_silent);
+    printf("outer_binding %d\n", v);
+}
+
+int main() {
+    test_vector_basic();
+    test_vector_pop();
+    test_vector_nodrop();
+    test_adopt_vector_drop();
+    test_nodrop_outer_binding_for_inner_if();
+    return 0;
+}

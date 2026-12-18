@@ -17,7 +17,7 @@ int call_external(int value) safe {
 
 `@unsafe(expression)` and `@unsafe { statements };` allow unsafe operations within the enclosed region. Safe code can call safe functions directly.
 
-Raw pointer dereference and raw pointer member access require an unsafe region. Creating a raw pointer is allowed. Calling a function without `safe`, `@leak`, `@adopt` and moving an `@unsafe_move` value also require an unsafe region.
+Raw pointer dereference and raw pointer member access require an unsafe region. Creating a raw pointer is allowed. Calling a function without `safe`, `@ownership.leak`, `@ownership.adopt` and moving an `@unsafe_move` value also require an unsafe region.
 
 ```chl
 int read_borrowed(int ref* pointer) safe => *pointer;

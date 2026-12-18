@@ -1,0 +1,13 @@
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+nodrop_struct make(int data) {
+    return (nodrop_struct) { .data = data };
+}
+
+int main() {
+    fn* discard(int) -> void = make;
+    discard(3);
+    return 0;
+}

@@ -12,6 +12,7 @@ const chapters = [
     ["comptime", "Compile time"],
     ["staging", "Staging"],
     ["intrinsics", "Intrinsics"],
+    ["build-system", "Build system"],
 ];
 
 const sidebars: SidebarsConfig = {

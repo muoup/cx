@@ -1,0 +1,93 @@
+/* CHL-STDOUT: trailing 17 */
+/* CHL-STDOUT-NEXT: static_factory 42 42 */
+/* CHL-STDOUT-NEXT: dead_locals 0 */
+/* CHL-STDOUT-NEXT: c_coercions 0 */
+/* CHL-STDOUT-NEXT: bool_convert 1 */
+
+extern "C":
+
+extern int printf(const char*, ...);
+
+private:
+
+auto global_seed : int = 4;
+auto identity_fn(comptime type T, T value) safe -> T { return value; }
+auto increment_fn(int value) -> int { return value + 1; }
+auto callback_fn() -> fn*(int) -> int { return increment_fn; }
+comptime auto number_alias : type = int;
+comptime auto box_type(comptime type T) -> type where pre: (sizeof(T) > 0) => struct { T value; };
+
+static void test_trailing_declarations() {
+    auto value : int = identity_fn(int, global_seed);
+    auto function : fn*(int) -> int = callback_fn();
+    for (auto index : int = 0; index < 3; index++) {
+        value = function(value);
+    }
+    auto inferred = 10;
+    auto array : int[2] = { 1, 2 };
+    auto boxed : box_type(number_alias) = { value };
+    printf("trailing %d\n", boxed.value + inferred + array[0] - 1);
+}
+
+struct factory_box {
+    int c;
+};
+
+factory_box factory_box::create_struct() {
+    return { .c = 42 };
+}
+
+struct counter_box {
+    int c;
+};
+
+counter_box counter_box::factory() {
+    return { .c = 42 };
+}
+
+static void test_static_factory() {
+    factory_box s = factory_box::create_struct();
+    counter_box c = counter_box::factory();
+    printf("static_factory %d %d\n", s.c, c.c);
+}
+
+static int dead_locals_valid() {
+    return 0;
+    int x = 1;
+    int y = x + 2;
+    y += 1;
+}
+
+static void test_dead_valid_locals() {
+    printf("dead_locals %d\n", dead_locals_valid());
+}
+
+static int use_raw(double scale, void* raw) {
+    int* typed = raw;
+    double total = *typed + scale;
+    if (total && raw) {
+        return *typed + 1;
+    }
+    return 0;
+}
+
+static void test_c_coercions() {
+    int value = 3;
+    void* raw = &value;
+    double scale = 1.5;
+    printf("c_coercions %d\n", use_raw(scale, raw) - 4);
+}
+
+static void test_bool_convert() {
+    i8 convert = (1 == 1);
+    printf("bool_convert %d\n", (int)convert);
+}
+
+int main() {
+    test_trailing_declarations();
+    test_static_factory();
+    test_dead_valid_locals();
+    test_c_coercions();
+    test_bool_convert();
+    return 0;
+}

@@ -1,0 +1,119 @@
+/* CHL-STDOUT: basic_contract 15 */
+/* CHL-STDOUT-NEXT: contract_semantics 10 6 7 3 120 15 9 9 1 */
+/* CHL-STDOUT-NEXT: precondition checked */
+/* CHL-STDOUT-NEXT: precondition checked */
+/* CHL-STDOUT-NEXT: function body executed */
+/* CHL-STDOUT-NEXT: postcondition checked */
+/* CHL-STDOUT-NEXT: postcondition checked */
+/* CHL-STDOUT-NEXT: fn_contract 10 */
+/* CHL-STDOUT-NEXT: fixed_point 1 100 */
+
+#include <stdio.h>
+
+static int add_positive(int a, int b)
+where
+    pre: (a > 0 && b > 0),
+    post(result): (result > a && result > b)
+{
+    return a + b;
+}
+
+static void test_basic_contract() {
+    int z = add_positive(5, 10);
+    printf("basic_contract %d\n", z);
+}
+
+struct nocopy_struct : @nocopy {
+    int value;
+};
+
+int contract_evals = 0;
+
+static int counted(int value) {
+    contract_evals = contract_evals + 1;
+    return value;
+}
+
+static int twice(int x) where pre: (x > 0), post(r): (r == x * 2) {
+    x = x + 100;
+    return (x - 100) * 2;
+}
+
+static int successor(int x) where post(r): (r > x) => x + 1;
+
+static void bump(int* p) where pre: (p != 0), post: (*p > 0) {
+    if (*p > 5) {
+        return;
+    }
+    *p = 7;
+}
+
+static int peek_nocopy(nocopy_struct& o) where pre: (o.value > 0), post(r): (r == o.value) {
+    return o.value;
+}
+
+static int consume_nocopy(nocopy_struct o) where pre: (o.value > 0), post(r): (r == o.value) {
+    return o.value;
+}
+
+static int factorial(int n) where pre: (n >= 0), post(r): (r >= n) {
+    if (n == 0) {
+        return 1;
+    }
+    return n * factorial(n - 1);
+}
+
+static T scaled(comptime type T, comptime int k, T v) where pre: (k > 0), post(r): (r == v * k) => v * k;
+
+static void test_contract_semantics() {
+    int a = 3;
+    int value = 0;
+    bump(&value);
+    nocopy_struct owned = (nocopy_struct) { .value = 9 };
+    int observed = peek_nocopy(owned);
+    int consumed = consume_nocopy(move owned);
+    printf("contract_semantics %d %d %d %d %d %d %d %d %d\n",
+        twice(counted(5)), successor(5), value, a, factorial(5), scaled(int, 5, a),
+        observed, consumed, contract_evals);
+}
+
+static int side_effect_contract(int input) where
+    pre: (@unsafe(printf("precondition checked\n"))),
+    post: (@unsafe(printf("postcondition checked\n")))
+{
+    printf("function body executed\n");
+    return input * 2;
+}
+
+static void test_function_contract() {
+    int result = side_effect_contract(5);
+    printf("fn_contract %d\n", result);
+}
+
+static int choose_fixed_point(int condition) safe
+where post(result): (result == 1)
+{
+    return condition ? 0 : 1;
+}
+
+static int count_fixed_point() safe
+where post(result): (result == 100)
+{
+    int index = 0;
+    while (index < 100) {
+        index += 1;
+    }
+    return index;
+}
+
+static void test_analysis_fixed_point() {
+    printf("fixed_point %d %d\n", choose_fixed_point(0), count_fixed_point());
+}
+
+int main() {
+    test_basic_contract();
+    test_contract_semantics();
+    test_function_contract();
+    test_analysis_fixed_point();
+    return 0;
+}

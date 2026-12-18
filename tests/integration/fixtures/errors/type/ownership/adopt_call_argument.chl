@@ -1,0 +1,9 @@
+#include <stdlib.h>
+struct nodrop_struct : @nodrop { int data; };
+void observe(nodrop_struct& value) { value.data = 2; }
+int main() {
+    nodrop_struct* ptr = malloc(sizeof(nodrop_struct));
+    *ptr = (nodrop_struct){ .data = 1 };
+    observe(@unsafe(@ownership.adopt(*ptr)));
+    return 0;
+}

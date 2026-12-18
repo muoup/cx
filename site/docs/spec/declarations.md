@@ -66,3 +66,32 @@ A strong enum has a distinct type and qualified enumerators. Cast explicitly to 
 :::caution[Known limitation]
 The compiler rejects `enum Color : @strong unsigned int` even when all enumerators fit.
 :::
+
+## Qualifiers
+
+Chloro supports C type qualifiers `const`, `volatile`, and `restrict` (on pointer types; lowered to LLVM `noalias`).
+
+```chl
+volatile u32* mmio_reg;
+void copy_words(u32* restrict dst, const u32* restrict src, usize n);
+```
+
+## Layout and section attributes
+
+Alignment, packed layout, and explicit ELF sections are controlled with `alignas` / `_Alignas`, `@packed`, and `@section` (as well as their GNU `__attribute__` equivalents):
+
+```chl
+alignas(64) u32 cache_line_value = 42;
+comptime usize line_align = alignof(alignas(64) u32);
+
+struct Header : @packed {
+    u8 magic;
+    u32 length;
+};
+
+@section(".custom_ro") const u32 tag = 0x12345678;
+```
+
+- `alignas(N)` / `alignas(T)` raises alignment to a power-of-two byte boundary on variables, struct fields, and type aliases (`alignas(0)` is a no-op; weakening below a type's natural alignment is rejected).
+- `@packed` removes inter-field padding from structs. Taking the address of or forming a reference to a packed field whose alignment is reduced is rejected.
+- `@section("name")` places globals or functions into a named linker section.

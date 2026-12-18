@@ -1,0 +1,12 @@
+struct nodrop_struct : @nodrop { int value; };
+
+comptime int replace() {
+    nodrop_struct resource = { 1 };
+    resource = (nodrop_struct) { 2 };
+    @ownership.leak(resource);
+    return 0;
+}
+
+int main() {
+    return replace();
+}

@@ -26,7 +26,7 @@ The manual will walk through Chloro in prose and extended examples for programme
     {
       to: "/docs/spec/overview",
       title: "Language Specification",
-      description: "Concise syntax, semantics, and known limitations across all 11 chapters.",
+      description: "Concise syntax, semantics, and known limitations",
     },
     {
       to: "/docs/stdlib",

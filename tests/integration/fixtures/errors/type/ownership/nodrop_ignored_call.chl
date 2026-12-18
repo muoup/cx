@@ -1,0 +1,12 @@
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+nodrop_struct make(int value) {
+    return (nodrop_struct) { .value = value };
+}
+
+int main() {
+    make(1);
+    return 0;
+}

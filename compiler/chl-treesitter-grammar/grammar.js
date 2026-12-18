@@ -7,6 +7,9 @@
 // @ts-nocheck
 
 const KEYWORDS = [
+    "_Alignas",
+    "_Alignof",
+    "alignas",
     "alignof",
     "as",
     "break",
@@ -358,6 +361,15 @@ module.exports = grammar({
                 keyword($, "__restrict"),
                 keyword($, "volatile"),
                 keyword($, "register"),
+                $.alignment_specifier,
+            ),
+
+        alignment_specifier: ($) =>
+            seq(
+                choice(keyword($, "alignas"), keyword($, "_Alignas")),
+                "(",
+                choice($.type, $.expression),
+                ")",
             ),
 
         pointer_modifier: ($) =>
@@ -1271,7 +1283,7 @@ module.exports = grammar({
 
         sizeof_expression: ($) =>
             seq(
-                choice(keyword($, "sizeof"), keyword($, "alignof")),
+                choice(keyword($, "sizeof"), keyword($, "alignof"), keyword($, "_Alignof")),
                 "(",
                 choice($.type, $.expression),
                 ")",

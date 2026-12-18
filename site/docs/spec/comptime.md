@@ -53,9 +53,9 @@ usize size(const Box(_: T)& value) => sizeof(T);
 ## Type operations
 
 ```chl
-comptime bool same = @type.equal(int, int);
-comptime usize size = @type.c_sizeof(int);
-comptime usize alignment = @type.align_of(int);
+comptime bool same = int == int;
+comptime usize size = @builtin.size_of(int);
+comptime usize alignment = @builtin.align_of(int);
 ```
 
-These intrinsics compare types and query their layout.
+Types are first-class compile-time values that can be compared directly with `==` and `!=` and queried with layout and [`@type.*` intrinsics](intrinsics.md).

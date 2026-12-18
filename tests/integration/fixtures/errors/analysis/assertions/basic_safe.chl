@@ -1,0 +1,8 @@
+int function() safe
+where
+    post(ret): (ret == 1)
+{
+    int x = 0;
+
+    return x;
+}

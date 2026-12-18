@@ -1,0 +1,14 @@
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+void close(nodrop_struct resource) {
+    @ownership.leak(resource);
+}
+
+int main() {
+    nodrop_struct resource = (nodrop_struct) { .value = 1 };
+    defer close(move resource);
+    close(move resource);
+    return 0;
+}

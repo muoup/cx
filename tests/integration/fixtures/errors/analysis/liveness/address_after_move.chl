@@ -1,0 +1,8 @@
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+void bad(nodrop_struct resource) {
+    @ownership.leak(resource);
+    &resource;
+}

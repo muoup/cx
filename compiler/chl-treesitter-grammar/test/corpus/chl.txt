@@ -1625,7 +1625,7 @@ void f() {
 dotted intrinsics
 ==================
 int main() {
-    return @int.add(@copy(x), 1) + @type.c_sizeof(int);
+    return @builtin.add(int, @ownership.copy(x), 1) + @builtin.size_of(int);
 }
 ---
 
@@ -1650,6 +1650,9 @@ int main() {
                   (primary_expression
                     (compiler_identifier))
                   (argument_list
+                    (type
+                      (builtin_type_sequence
+                        (builtin_type)))
                     (expression
                       (postfix_expression
                         (primary_expression
@@ -1672,6 +1675,83 @@ int main() {
                     (type
                       (builtin_type_sequence
                         (builtin_type)))))))))))))
+
+==================
+alignment specifiers and alignof
+==================
+alignas(64) u32 aligned_value = 42;
+comptime usize a = alignof(u64) + _Alignof(u64);
+struct S {
+    _Alignas(16) u32 x;
+};
+---
+
+(source_file
+  (declaration
+    (variable_declaration
+      (type
+        (type_qualifier
+          (alignment_specifier
+            (keyword)
+            (expression
+              (primary_expression
+                (literal
+                  (number_literal))))))
+        (builtin_type_sequence
+          (builtin_type)))
+      (declarator_with_initializer
+        (declarator
+          (identifier))
+        (operator)
+        (expression
+          (primary_expression
+            (literal
+              (number_literal)))))))
+  (declaration
+    (keyword)
+    (variable_declaration
+      (type
+        (builtin_type_sequence
+          (builtin_type)))
+      (declarator_with_initializer
+        (declarator
+          (identifier))
+        (operator)
+        (expression
+          (binary_expression
+            (expression
+              (primary_expression
+                (sizeof_expression
+                  (keyword)
+                  (type
+                    (builtin_type_sequence
+                      (builtin_type))))))
+            (operator)
+            (expression
+              (primary_expression
+                (sizeof_expression
+                  (keyword)
+                  (type
+                    (builtin_type_sequence
+                      (builtin_type)))))))))))
+  (type_definition
+    (struct_definition
+      (keyword)
+      (identifier)
+      (field_declaration
+        (type
+          (type_qualifier
+            (alignment_specifier
+              (keyword)
+              (expression
+                (primary_expression
+                  (literal
+                    (number_literal))))))
+          (builtin_type_sequence
+            (builtin_type)))
+        (field_declarator
+          (declarator
+            (identifier)))))))
 
 ==================
 transparent type alias

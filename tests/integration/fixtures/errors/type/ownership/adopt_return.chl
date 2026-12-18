@@ -1,0 +1,5 @@
+struct nodrop_struct : @nodrop { int value; };
+nodrop_struct forward(nodrop_struct& value) { return @unsafe(@ownership.adopt(value)); }
+int main() {
+    return 0;
+}

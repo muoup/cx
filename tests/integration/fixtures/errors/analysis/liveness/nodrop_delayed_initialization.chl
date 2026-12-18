@@ -1,0 +1,9 @@
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+int main() {
+    nodrop_struct resource;
+    resource = (nodrop_struct) { .value = 1 };
+    return 0;
+}

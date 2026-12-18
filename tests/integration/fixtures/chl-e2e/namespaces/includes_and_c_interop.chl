@@ -1,0 +1,68 @@
+/* CHL-STDOUT: macro_ctx 7 */
+/* CHL-STDOUT-NEXT: included module */
+/* CHL-STDOUT-NEXT: include_state 12 */
+/* CHL-STDOUT-NEXT: public extern */
+/* CHL-STDOUT-NEXT: public include */
+/* CHL-STDOUT-NEXT: typed C declarations passed */
+
+#include <stdio.h>
+import _include_macro_a as macro_a;
+import _include_macro_b as macro_b;
+import _include_binding as binding;
+import _include_state as state;
+import _public_extern_c as ffi_ext;
+import _public_include as ffi_inc;
+import _typed_c as c;
+
+static void test_include_macro_invocation_context() {
+    printf("macro_ctx %d\n", macro_a::generated() + macro_b::generated());
+}
+
+static void test_include_module_binding() {
+    if (binding::read_header_parameter() != 11) return;
+    if (binding::read_header_template() != 13) return;
+    if (binding::read_header_type() != 12) return;
+    binding::invoke_header_puts();
+}
+
+static void test_include_state_restoration() {
+    printf("include_state %d\n", state::restored_public());
+}
+
+static void test_public_extern_c() {
+    ffi_ext::puts("public extern");
+}
+
+static void test_public_include() {
+    ffi_inc::puts("public include");
+}
+
+static void test_typed_c_declarations() {
+    c::value positive = c::abs((c::value) -7);
+    if ((int)positive != 7) return;
+
+    c::index old = c::optind;
+    c::optind = c::index::THREE;
+    if (c::optind != c::index::THREE) return;
+    c::optind = old;
+
+    c::value three = c::value::THREE;
+    if ((int)three != 3) return;
+    if (@builtin.eq(type, c::value, c::index) || @builtin.eq(type, c::value, int)) return;
+    if ((int)c::value::Zero != 0 || (int)c::value::FIVE != 5) return;
+
+    c::legacy plain = c::Legacy;
+    c::fixed explicit_int = c::Next;
+    if (plain != 2 || explicit_int != 4 || c::Zero != 0) return;
+    puts("typed C declarations passed");
+}
+
+int main() {
+    test_include_macro_invocation_context();
+    test_include_module_binding();
+    test_include_state_restoration();
+    test_public_extern_c();
+    test_public_include();
+    test_typed_c_declarations();
+    return 0;
+}

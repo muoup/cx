@@ -1,0 +1,226 @@
+/* CHL-STDOUT: staged_yield 42 */
+/* CHL-STDOUT-NEXT: ctx_spec none none none */
+/* CHL-STDOUT-NEXT: tmpl_ctx_spec none none */
+/* CHL-STDOUT-NEXT: yield_ctx_spec none none */
+/* CHL-STDOUT-NEXT: yield_no_else none 7 */
+/* CHL-STDOUT-NEXT: opt_try 42 none | 42 none | 42 none none */
+/* CHL-STDOUT-NEXT: opt_try_cleanup close 7 | close 7 | none | void 3 none */
+/* CHL-STDOUT-NEXT: unwrap_single 41 1 */
+/* CHL-STDOUT-NEXT: staged_while_break 0 */
+
+#include <stdio.h>
+import std::optional as std;
+
+static void test_staged_yield() {
+    std::opt(int) value = std::opt(int)::none();
+    int result = move value |> std::opt::unwrap_or(emit .{
+        yield 42;
+    });
+    printf("staged_yield %d\n", result);
+}
+
+comptime ^void make_none() => emit .{ return _::none(); };
+comptime ^void forward_none() => make_none();
+
+static std::opt(int) ctx_int_result() {
+    forward_none()!;
+    return std::opt(int)::some(123);
+}
+
+static std::opt(float) ctx_float_result() {
+    forward_none()!;
+    return std::opt(float)::some(4.5);
+}
+
+static void test_context_specialization() {
+    std::opt(int) first = ctx_int_result();
+    std::opt(int) second = ctx_int_result();
+    std::opt(float) third = ctx_float_result();
+    printf("ctx_spec %s %s %s\n",
+        (first is none()) ? "none" : "some",
+        (second is none()) ? "none" : "some",
+        (third is none()) ? "none" : "some");
+}
+
+comptime ^void tmpl_make_none(comptime type T) => emit .{ return _::none(); };
+comptime ^void tmpl_forward_none(comptime type T) => tmpl_make_none(T);
+
+static std::opt(int) tmpl_int_result() {
+    tmpl_forward_none(int)!;
+    return std::opt(int)::some(123);
+}
+
+static std::opt(float) tmpl_float_result() {
+    tmpl_forward_none(int)!;
+    return std::opt(float)::some(4.5);
+}
+
+static void test_template_context_specialization() {
+    std::opt(int) first = tmpl_int_result();
+    std::opt(float) second = tmpl_float_result();
+    printf("tmpl_ctx_spec %s %s\n",
+        (first is none()) ? "none" : "some",
+        (second is none()) ? "none" : "some");
+}
+
+comptime ^void yield_none() => emit yield _::none();
+comptime ^void forward_yield() => yield_none();
+
+static void test_yield_context_specialization() {
+    std::opt(int) integer = match (1) {
+        0 => std::opt(int)::some(1),
+        _ => .{
+            forward_yield()!;
+            yield std::opt(int)::some(1);
+        }
+    };
+    std::opt(float) floating = match (1) {
+        0 => std::opt(float)::some(1.0f),
+        _ => .{
+            forward_yield()!;
+            yield std::opt(float)::some(1.0f);
+        }
+    };
+    printf("yield_ctx_spec %s %s\n",
+        (move integer is none()) ? "none" : "some",
+        (move floating is none()) ? "none" : "some");
+}
+
+static std::opt(int) choose_if_no_else(int flag) {
+    return match (1) {
+        _ => .{
+            if (flag) {
+                yield _::none();
+            }
+            yield std::opt(int)::some(7);
+        }
+    };
+}
+
+static void test_yield_if_without_else() {
+    printf("yield_no_else %s %d\n",
+        (choose_if_no_else(1) is none()) ? "none" : "some",
+        std::opt::unwrap(choose_if_no_else(0)));
+}
+
+static std::opt(int) maybe_add_one(std::opt(int) value) {
+    int inner = value |> std::opt::try()!;
+    return std::opt(int)::some(inner + 1);
+}
+
+enum union choice { a :: int, b };
+
+static std::opt(int) choose_optional(choice c) {
+    match (c) {
+        a(auto value) => return std::opt(int)::some(value),
+        b() => return std::opt(int)::none(),
+    }
+}
+
+static std::opt(int) add_three(choice c) {
+    int value = choose_optional(c) |> std::opt::try()!;
+    return std::opt(int)::some(value + 3);
+}
+
+static std::opt(int) add_optional_pair(std::opt(int) lhs, std::opt(int) rhs) {
+    int lhs_value = lhs |> std::opt::try()!;
+    int rhs_value = rhs |> std::opt::try()!;
+    return std::opt(int)::some(lhs_value + rhs_value);
+}
+
+static void test_opt_try() {
+    int a = std::opt::unwrap(maybe_add_one(std::opt(int)::some(41)));
+    const char* b = (maybe_add_one(std::opt(int)::none()) is none()) ? "none" : "some";
+    int c = std::opt::unwrap(add_three(choice::a(39)));
+    const char* d = (add_three(choice::b()) is none()) ? "none" : "some";
+    int e = std::opt::unwrap(add_optional_pair(std::opt(int)::some(20), std::opt(int)::some(22)));
+    const char* f = (add_optional_pair(std::opt(int)::none(), std::opt(int)::some(22)) is none()) ? "none" : "some";
+    const char* g = (add_optional_pair(std::opt(int)::some(20), std::opt(int)::none()) is none()) ? "none" : "some";
+    printf("opt_try %d %s | %d %s | %d %s %s\n", a, b, c, d, e, f, g);
+}
+
+struct nodrop_item : @nodrop {
+    int value;
+};
+
+static void close_item(nodrop_item this) {
+    printf("close %d | ", this.value);
+    @ownership.leak(this);
+}
+
+static std::opt(nodrop_item) maybe_item(std::opt(int) probe) {
+    nodrop_item res = (nodrop_item) { .value = 7 };
+    int value = move probe |> std::opt::try_or(emit .{
+        move res |> close_item();
+    })!;
+    return move res |> std::opt(nodrop_item)::some();
+}
+
+static std::opt(void) maybe_void(bool ok) {
+    if (ok) return _::some(());
+    return _::none();
+}
+
+static std::opt(int) void_then_value(bool ok) {
+    maybe_void(ok) |> std::opt::try_or(emit .{})!;
+    return std::opt(int)::some(3);
+}
+
+static void test_opt_try_with_cleanup() {
+    printf("opt_try_cleanup ");
+    std::opt(nodrop_item) some = maybe_item(std::opt(int)::some(1));
+    match (move some) {
+        some(auto res) => .{ move res |> close_item(); },
+        none() => .{ printf("unexpected | "); }
+    }
+    std::opt(nodrop_item) none = maybe_item(std::opt(int)::none());
+    match (move none) {
+        some(auto res) => .{ move res |> close_item(); },
+        none() => .{ printf("none | "); }
+    }
+    int v1 = std::opt::unwrap(void_then_value(true));
+    const char* v2 = (void_then_value(false) is none()) ? "none" : "some";
+    printf("void %d %s\n", v1, v2);
+}
+
+int unwrap_calls = 0;
+
+static std::opt(int) make_tracked_opt() {
+    unwrap_calls += 1;
+    return std::opt(int)::some(41);
+}
+
+static void test_unwrap_or_else_single_eval() {
+    int value = make_tracked_opt() |> std::opt::unwrap_or(emit .{
+        return;
+    })!;
+    printf("unwrap_single %d %d\n", value, unwrap_calls);
+}
+
+static int staged_while_break() {
+    std::opt(int) value = std::opt(int)::none();
+    int result = move value |> std::opt::unwrap_or(emit .{
+        while (1) {
+            break;
+        }
+        return 0;
+    })!;
+    return result;
+}
+
+static void test_staged_while_break() {
+    printf("staged_while_break %d\n", staged_while_break());
+}
+
+int main() {
+    test_staged_yield();
+    test_context_specialization();
+    test_template_context_specialization();
+    test_yield_context_specialization();
+    test_yield_if_without_else();
+    test_opt_try();
+    test_opt_try_with_cleanup();
+    test_unwrap_or_else_single_eval();
+    test_staged_while_break();
+    return 0;
+}

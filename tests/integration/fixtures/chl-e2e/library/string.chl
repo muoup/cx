@@ -1,0 +1,48 @@
+/* CHL-STDOUT: string Hello, world! */
+/* CHL-STDOUT-NEXT: bytes 6 0 7 9 0 7 */
+/* CHL-STDOUT-NEXT: print 100% */
+
+import std::{collections::vector, io::stdio, memory::allocation, collections::span, panic, collections::string} as std;
+#include <stdio.h>
+
+static void test_string_basic() {
+    std::string s = std::string::new();
+    s |> std::string::append_str("Hello, worl");
+    s |> std::string::append_byte('d');
+    s |> std::string::append_byte('!');
+    printf("string %s\n", s |> std::string::as_str());
+    move s |> std::string::drop();
+}
+
+static void test_string_bytes() {
+    auto text = std::string::new();
+    const char* empty = std::string::as_str(text);
+    if (empty[0] != 0) std::panic("Empty string is missing its terminator");
+
+    std::string::append_byte(text, 9);
+    std::string::append_byte(text, 0);
+    std::string::append_byte(text, 7);
+    const u8 tail[] = { 9, 0, 7 };
+    std::string::append_bytes(text, std::span::new(tail, sizeof(tail)));
+    auto clone = std::string::clone(text);
+    if (!std::string::equals(text, clone)) std::panic("Cloning changed the payload");
+    std::string::as_bytes(clone).data[2] = 8;
+    if (std::string::equals(text, clone)) std::panic("Equality stopped at the interior zero");
+    std::string::drop(move clone);
+
+    auto bytes = std::string::into_bytes(move text);
+    printf("bytes %zu %d %d %d %d %d\n",
+        bytes.length, std::vector::at(bytes, 1),
+        std::vector::at(bytes, 2), std::vector::at(bytes, 3),
+        std::vector::at(bytes, 4), std::vector::at(bytes, 5));
+    std::vector::drop(move bytes);
+
+    std::print("print 100%");
+    std::print_char('\n');
+}
+
+int main() {
+    test_string_basic();
+    test_string_bytes();
+    return 0;
+}

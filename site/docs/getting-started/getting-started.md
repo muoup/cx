@@ -14,7 +14,7 @@ executables with GCC. LLVM is optional; the default backend is Cranelift.
 
 - [Rust](https://www.rust-lang.org/tools/install)
 - [GCC](https://gcc.gnu.org/install/) for linking executables
-- Optional: LLVM, if you want to build with the LLVM backend
+- Optional: LLVM 22 (`LLVM_SYS_221_PREFIX`), if you want to build with the LLVM backend
 
 ## Build the Compiler
 
@@ -54,7 +54,7 @@ chloro main.c
 
 ## Additional Resources
 
-With the compiler built, see [Build System](./build-system.md) for project configuration with `chl.lua`, or [Project Status](./status.md) for what is implemented today.
+With the compiler built, see the [Build System specification](../spec/build-system.md) for project configuration with `chl.lua`, or [Project Status](./status.md) for what is implemented today.
 
 ## Current Status
 

@@ -62,7 +62,7 @@ fn print_general_help() {
     println!("  doc [path]           Extract documentation from the .chl files under a path as JSON");
     println!();
     println!("Legacy single-file mode:");
-    println!("  <file.chl|file.c>...  Compile source files without using chloro.lua");
+    println!("  <file.chl|file.c>...  Compile source files without using chl.lua");
     println!();
     print_common_options();
     println!("  -c                   Compile only; emit an object file.");
@@ -74,7 +74,7 @@ fn print_general_help() {
 fn print_file_help() {
     println!("Usage: {}", usage(Topic::File));
     println!();
-    println!("Compile source files without using chloro.lua.");
+    println!("Compile source files without using chl.lua.");
     println!();
     print_common_options();
     println!("  -c                   Compile only; emit an object file.");

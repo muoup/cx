@@ -1,0 +1,148 @@
+/* CHL-STDOUT: safe_effects 11 21 7 6 */
+/* CHL-STDOUT-NEXT: safe_conv 1 0 */
+/* CHL-STDOUT-NEXT: scoped_unsafe 7 1 4 */
+/* CHL-STDOUT-NEXT: note 1 */
+/* CHL-STDOUT-NEXT: note 2 */
+/* CHL-STDOUT-NEXT: note 3 */
+/* CHL-STDOUT-NEXT: scoped_ctx 5 1 6 3 8 */
+/* CHL-STDOUT-NEXT: scoped_early 1 2 */
+
+#include <stdio.h>
+
+comptime int safe_frozen = 5;
+int threshold = 4;
+
+comptime int checked_frozen(int value) where pre: (value > threshold) {
+    return value;
+}
+
+comptime int frozen_result = checked_frozen(6);
+
+static int increments_local(int value) safe {
+    value = value + 1;
+    return value;
+}
+
+static int contract_helper(int value) {
+    value = value + 1;
+    return value;
+}
+
+static int checked_safe(int value) safe
+where pre: (@unsafe(contract_helper(value)) > value && value > safe_frozen)
+{
+    return value + 1;
+}
+
+static void test_safe_fns_effects() {
+    int incremented = increments_local(10);
+    int overridden = @unsafe(contract_helper(20));
+    int checked_value = checked_safe(6);
+    printf("safe_effects %d %d %d %d\n", incremented, overridden, checked_value, frozen_result);
+}
+
+static int check_pointer_conversions(int* pointer) safe {
+    int* null = (int*) 0;
+    const int* qualified = pointer;
+    void* erased = pointer;
+    return (pointer != null) && (qualified != null) && (erased != null);
+}
+
+static void test_safe_conversions() {
+    int value = 1;
+    printf("safe_conv %d %d\n",
+        check_pointer_conversions(&value), check_pointer_conversions((int*) 0));
+}
+
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+struct plain_struct {
+    int data;
+};
+
+struct unsafe_move_struct : @unsafe_move {
+    int value;
+};
+
+struct unsafe_move_holder : @unsafe_move {
+    unsafe_move_struct inner;
+    int tag;
+};
+
+static int note_eval(int v) {
+    printf("note %d\n", v);
+    return v;
+}
+
+static int consume_unsafe_move(unsafe_move_struct value) safe {
+    return value.value;
+}
+
+static void discharge_nodrop(nodrop_struct value) safe {
+    @unsafe {
+        printf("scoped_unsafe %d ", value.data);
+    };
+    @unsafe {
+        @ownership.leak(value);
+    };
+}
+
+static void unsafe_places() safe {
+    plain_struct plain = (plain_struct) { .data = 1 };
+    @unsafe {
+        printf("%d ", plain.data);
+    };
+    @unsafe(plain).data = 4;
+    @unsafe {
+        printf("%d\n", plain.data);
+    };
+}
+
+static void unsafe_contextual(int cond) safe {
+    unsafe_move_struct first = (unsafe_move_struct) { .value = 5 };
+    unsafe_move_struct second = (unsafe_move_struct) { .value = 6 };
+    unsafe_move_struct third = (unsafe_move_struct) { .value = 8 };
+    unsafe_move_struct fourth = (unsafe_move_struct) { .value = 9 };
+
+    unsafe_move_holder h = @unsafe({ .inner = move first, .tag = note_eval(1) });
+    unsafe_move_holder g = @unsafe(.{
+        note_eval(2);
+        yield @unsafe({ .inner = move second, .tag = note_eval(3) });
+    });
+    unsafe_move_holder k = cond
+        ? @unsafe({ .inner = move third, .tag = 0 })
+        : @unsafe({ .inner = move fourth, .tag = 1 });
+    @unsafe {
+        printf("scoped_ctx %d %d %d %d %d\n",
+            h.inner.value, h.tag, g.inner.value, g.tag, k.inner.value);
+    };
+}
+
+static int unsafe_early(int cond) safe {
+    unsafe_move_struct value = (unsafe_move_struct) { .value = 1 };
+    @unsafe {
+        if (cond) {
+            return move value |> consume_unsafe_move();
+        }
+        @unsafe {
+            return 1 + (move value |> consume_unsafe_move());
+        };
+    };
+}
+
+static void test_scoped_unsafe() {
+    nodrop_struct item = (nodrop_struct) { .data = 7 };
+    discharge_nodrop(move item);
+    unsafe_places();
+    unsafe_contextual(1);
+    printf("scoped_early %d %d\n", unsafe_early(1), unsafe_early(0));
+}
+
+int main() {
+    test_safe_fns_effects();
+    test_safe_conversions();
+    test_scoped_unsafe();
+    return 0;
+}

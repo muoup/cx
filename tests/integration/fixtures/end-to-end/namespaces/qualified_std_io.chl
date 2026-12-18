@@ -1,8 +1,0 @@
-/* CHL-STDOUT: qualified io */
-
-import std::io::stdio;
-
-int main() {
-    std::io::stdio::println("qualified io");
-    return 0;
-}

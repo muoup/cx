@@ -1,0 +1,348 @@
+/* CHL-STDOUT: mem_bytes 157 1 1 */
+/* CHL-STDOUT-NEXT: vmem 40 10 30 | 3 -3 1 | 7 9 | 65 2 1 | 11 22 5 | 8 4 120 | 7 30 1 | 4 8 */
+/* CHL-STDOUT-NEXT: fn_addrs 12 1 1 13 12 */
+/* CHL-STDOUT-NEXT: str_addrs 5 2 502 */
+/* CHL-STDOUT-NEXT: variant_globals 0 42 0.00 | 0 5 0.00 | 2 0 0.00 | 1 0 0.50 | 1 0 4.00 | 0 9 0.00 | 1 */
+/* CHL-STDOUT-NEXT: variant_tags 1 0 1 1 1 1 */
+
+#include <stdio.h>
+#include <string.h>
+
+struct half_ptr {
+    unsigned char bytes[sizeof(int*) / 2];
+};
+
+union address_overlay {
+    int* value;
+    half_ptr halves[2];
+    unsigned char bytes[sizeof(int*)];
+};
+
+union relocation_word {
+    usize bits;
+    int* value;
+};
+
+struct raw_four {
+    unsigned char bytes[4];
+};
+
+struct type_payload : @comptime {
+    unsigned char prefix;
+    -type value;
+};
+
+union opaque_overlay : @comptime {
+    raw_four raw[2];
+    type_payload payload;
+    unsigned int word;
+};
+
+int global_pair[2] = { 43, 67 };
+int* global_next = global_pair + 1;
+
+comptime int pointer_bytes() {
+    int values[2] = { 31, 59 };
+    address_overlay source = { .value = &values[0] };
+    address_overlay result;
+    result.halves[0] = source.halves[0];
+    result.halves[1] = source.halves[1];
+    int first = *result.value;
+    source.value = &values[1];
+    for (int i = 0; i < sizeof(int*); ++i) {
+        if (source.bytes[i] != result.bytes[i]) result.bytes[i] = source.bytes[i];
+    }
+    int second = *result.value;
+    source.value = global_next;
+    result.halves[0] = source.halves[0];
+    result.halves[1] = source.halves[1];
+    return first + second + *result.value;
+}
+
+comptime relocation_word union_relocation() {
+    address_overlay source = { .value = global_next };
+    relocation_word result;
+    half_ptr* halves = (half_ptr*)&result;
+    halves[0] = source.halves[0];
+    halves[1] = source.halves[1];
+    return result;
+}
+
+comptime bool opaque_bytes() {
+    opaque_overlay source;
+    source.word = 0;
+    source.payload.value = int;
+    opaque_overlay target;
+    target.raw[1] = source.raw[0];
+    target.raw[0] = target.raw[1];
+    bool copied = @builtin.eq(type, target.payload.value, int);
+    target.word = 123;
+    return copied && target.word == 123;
+}
+
+comptime int mem_bytes_sum = pointer_bytes();
+comptime bool mem_bytes_copied = opaque_bytes();
+relocation_word relocated_word = union_relocation();
+
+static void test_memory_bytes() {
+    printf("mem_bytes %d %d %d\n", mem_bytes_sum, mem_bytes_copied, relocated_word.value == global_pair + 1);
+}
+
+struct ptr_holder {
+    int* target;
+    int extra;
+};
+
+struct padded_tag {
+    char tag;
+    int value;
+};
+
+union byte_overlay {
+    padded_tag padded;
+    char bytes[8];
+};
+
+union number_union {
+    int whole;
+    float fraction;
+};
+
+enum union tagged_shape {
+    empty,
+    square :: int,
+    pair :: ptr_holder
+};
+
+comptime int vmem_offsets(int which) {
+    int values[5] = { 10, 20, 30, 40, 50 };
+    int* last = &values[4];
+    int* end = values + 5;
+    int* back = end - 2;
+    if (end == last + 1 && back < end) {
+        if (which == 0) return *back;
+        if (which == 1) return *(last - 4);
+        return *(back - 1);
+    }
+    return -1;
+}
+
+comptime int vmem_difference(int which) {
+    ptr_holder holders[4];
+    ptr_holder* first = &holders[0];
+    ptr_holder* fourth = first + 3;
+    char bytes[6];
+    if (which == 0) return fourth - first;
+    if (which == 1) return first - fourth;
+    return &bytes[5] - &bytes[4];
+}
+
+comptime int vmem_copies(int which) {
+    int seven = 7;
+    int nine = 9;
+    ptr_holder original = { &seven, 1 };
+    ptr_holder copy = original;
+    ptr_holder rows[2] = { copy, { &nine, 2 } };
+    ptr_holder moved = rows[1];
+    if (which == 0) return *copy.target;
+    return *moved.target;
+}
+
+comptime int vmem_unions(int which) {
+    union byte_overlay bits;
+    bits.bytes[0] = 65;
+    tagged_shape shape = tagged_shape::square(2);
+    tagged_shape other = shape;
+    union number_union number = { .whole = 1 };
+    if (which == 0) return bits.bytes[0];
+    if (which == 1) return match (other) { square(auto side) => side, _ => 0, };
+    return number.whole;
+}
+
+comptime int vmem_mutation(int which) {
+    ptr_holder holder = { 0, 0 };
+    int value = 1;
+    auto alias = &value;
+    *alias = 11;
+    auto extra = &holder.extra;
+    *extra = 22;
+    holder.target = &value;
+    *holder.target -= 6;
+    if (which == 0) return *alias + 6;
+    if (which == 1) return holder.extra;
+    return value;
+}
+
+comptime int vmem_layout(int which) {
+    union byte_overlay bits;
+    bits.padded = { 'x', 0x01020304 };
+    if (which == 0) return sizeof(padded_tag);
+    if (which == 1) return bits.bytes[4];
+    return bits.bytes[0];
+}
+
+int vmem_initial = 7;
+int vmem_table[3] = { 10, 20, 30 };
+ptr_holder self_holder = { &self_holder.extra, 3 };
+
+comptime int vmem_globals(int which) {
+    if (which == 0) return vmem_initial;
+    if (which == 1) return vmem_table[2];
+    return self_holder.target == &self_holder.extra;
+}
+
+comptime -type vmem_chosen(int which) {
+    -type types[2];
+    types[0] = int;
+    types[1] = long;
+    -type copy = types[which];
+    return copy;
+}
+
+comptime int v_off0 = vmem_offsets(0);
+comptime int v_off1 = vmem_offsets(1);
+comptime int v_off2 = vmem_offsets(2);
+comptime int v_diff0 = vmem_difference(0);
+comptime int v_diff1 = vmem_difference(1);
+comptime int v_diff2 = vmem_difference(2);
+comptime int v_copy0 = vmem_copies(0);
+comptime int v_copy1 = vmem_copies(1);
+comptime int v_uni0 = vmem_unions(0);
+comptime int v_uni1 = vmem_unions(1);
+comptime int v_uni2 = vmem_unions(2);
+comptime int v_mut0 = vmem_mutation(0);
+comptime int v_mut1 = vmem_mutation(1);
+comptime int v_mut2 = vmem_mutation(2);
+comptime int v_lay0 = vmem_layout(0);
+comptime int v_lay1 = vmem_layout(1);
+comptime int v_lay2 = vmem_layout(2);
+comptime int v_glob0 = vmem_globals(0);
+comptime int v_glob1 = vmem_globals(1);
+comptime int v_glob2 = vmem_globals(2);
+comptime -type v_type0 = vmem_chosen(0);
+comptime -type v_type1 = vmem_chosen(1);
+
+static void test_virtual_memory() {
+    printf("vmem %d %d %d | %d %d %d | %d %d | %d %d %d | %d %d %d | %d %d %d | %d %d %d | %d %d\n",
+        v_off0, v_off1, v_off2, v_diff0, v_diff1, v_diff2, v_copy0, v_copy1,
+        v_uni0, v_uni1, v_uni2, v_mut0, v_mut1, v_mut2, v_lay0, v_lay1, v_lay2,
+        v_glob0, v_glob1, v_glob2, (int)sizeof(v_type0), (int)sizeof(v_type1));
+}
+
+typedef int (*int_callback)(int);
+constexpr int addr_add_one(int value) { return value + 1; }
+static int addr_add_two(int value) { return value + 2; }
+
+comptime int evaluate_fn_addrs() {
+    int_callback callback = &addr_add_one;
+    int_callback same = addr_add_one;
+    int_callback other = addr_add_two;
+    return (*callback)(11) + (callback == same) * 100 + (callback != other) * 1000;
+}
+
+comptime int fn_addr_result = evaluate_fn_addrs();
+comptime int_callback saved_cb = &addr_add_one;
+int_callback global_cb = &addr_add_two;
+
+static void test_function_addresses() {
+    printf("fn_addrs %d %d %d %d %d\n",
+        fn_addr_result % 100, (fn_addr_result / 100) % 10,
+        (fn_addr_result / 1000) % 10, (*global_cb)(11), (*saved_cb)(11));
+}
+
+comptime i32 str_len(const char* text) {
+    i32 count = 0;
+    while (text[count]) count++;
+    return count;
+}
+
+comptime i32 str_distance() {
+    const char* start = "abcdef";
+    const char* end = start + 4;
+    return (i32)(end - start) * 100 + *(end + 1);
+}
+
+static void test_string_literal_addresses() {
+    printf("str_addrs %d %d %d\n", str_len("hello"), str_len((const char*)"abc" + 1), str_distance());
+}
+
+enum union geom_shape {
+    circle :: int,
+    square :: double,
+    empty
+};
+
+comptime geom_shape make_circle(int radius) => geom_shape::circle(radius * 2);
+
+comptime geom_shape pick_shape(int which) {
+    geom_shape (*ctor)(int) = geom_shape::circle;
+    if (which == 0) return geom_shape::empty();
+    return ctor(which);
+}
+
+comptime geom_shape folded_shape = make_circle(21);
+comptime geom_shape stored_shape = pick_shape(5);
+comptime geom_shape vacant_shape = pick_shape(0);
+comptime geom_shape designated_shape = { .square = 0.5 };
+geom_shape global_geom_shape = geom_shape::square(4);
+geom_shape (*global_ctor)(int) = geom_shape::circle;
+
+static void print_shape_parts(geom_shape value) {
+    unsigned char* bytes = (unsigned char*)&value;
+    int integer;
+    double real;
+    memcpy(&integer, bytes, sizeof(integer));
+    memcpy(&real, bytes, sizeof(real));
+    printf("%d %d %.2f | ", bytes[8], integer, real);
+}
+
+static void test_variant_constructor_globals() {
+    printf("variant_globals ");
+    print_shape_parts(folded_shape);
+    print_shape_parts(stored_shape);
+    print_shape_parts(vacant_shape);
+    print_shape_parts(designated_shape);
+    print_shape_parts(global_geom_shape);
+    print_shape_parts(global_ctor(9));
+    printf("%d\n", global_ctor == geom_shape::circle);
+}
+
+enum union ct_maybe {
+    none,
+    some :: int
+};
+
+typedef ct_maybe ct_maybe_alias;
+
+comptime bool ct_folded_some = ct_maybe::some(3) is some(_);
+comptime bool ct_folded_none = ct_maybe::some(3) is none();
+
+comptime bool ct_local_tag_test() {
+    ct_maybe value = ct_maybe::none();
+    auto ref = &value;
+    ct_maybe* pointer = &value;
+    return value is none() && !((*ref) is ct_maybe_alias::some(_)) && (*pointer) is none();
+}
+
+comptime bool ct_local_flag = ct_local_tag_test();
+comptime ct_maybe ct_frozen_maybe = ct_maybe::some(1);
+ct_maybe ct_zeroed_maybe;
+comptime bool ct_frozen_some = ct_frozen_maybe is some(_);
+comptime bool ct_zeroed_none = ct_zeroed_maybe is none();
+comptime bool ct_zeroed_some = ct_zeroed_maybe is some(_);
+
+static void test_variant_tag_tests() {
+    printf("variant_tags %d %d %d %d %d %d\n",
+        ct_folded_some, ct_folded_none, ct_local_flag,
+        ct_frozen_some, ct_zeroed_none, !ct_zeroed_some);
+}
+
+int main() {
+    test_memory_bytes();
+    test_virtual_memory();
+    test_function_addresses();
+    test_string_literal_addresses();
+    test_variant_constructor_globals();
+    test_variant_tag_tests();
+    return 0;
+}

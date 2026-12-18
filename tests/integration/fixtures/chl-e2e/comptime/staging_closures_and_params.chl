@@ -1,0 +1,121 @@
+/* CHL-STDOUT: closure_params 0 2 4 | named 0 | frozen 3 | comptime 1 2 | runtime 3 4 | value 55 */
+/* CHL-STDOUT-NEXT: expr_params 42 */
+/* CHL-STDOUT-NEXT: local_ids enter 20 enter 22 sum 42 leave 22 leave 20 returned 42 */
+/* CHL-STDOUT-NEXT: typed_params 11 5 5 */
+/* CHL-STDOUT-NEXT: qualified_param 1 */
+
+#include <stdio.h>
+
+comptime type int_source(type T) => fn(fn(+^T) -> +^void) -> +^void;
+
+comptime int_source(int) upto_evens(^int count) => |fn sink(+^int) -> +^void| => emit .{
+    for (int i = 0; i < count; i++) {
+        sink(emit (i * 2));
+    }
+};
+
+comptime int_source(int) first_item(^int value) => |fn sink(+^int) -> +^void| => sink(value);
+
+comptime +^void each_item(int_source(int) this, fn callback(+^int) -> +^void)
+    => this(|^int value| => emit .{ callback(value); });
+
+comptime ^void with_three(fn callback(int) -> ^void) => callback(3);
+
+int seq_counter = 0;
+static int next_seq() { seq_counter++; return seq_counter; }
+
+comptime +^void at_comptime(fn f(+^int) -> +^void) => f(emit next_seq());
+comptime +^void at_runtime(fn f(+^int) -> +^void) => emit .{ f(emit next_seq()); };
+comptime +^int at_runtime_value(fn f(+^int) -> +^int) => emit .{ yield f(emit next_seq()); };
+
+static void test_staged_closure_params() {
+    int count = 3;
+    printf("closure_params");
+    each_item(upto_evens(emit count), |^auto value| => emit printf(" %d", value));
+    each_item(first_item(emit 0), |^auto value| => emit printf(" | named %d", value));
+    with_three(|int n| => emit printf(" | frozen %d", n));
+    at_comptime(|^auto value| => emit printf(" | comptime %d %d", value, value));
+    at_runtime(|^auto value| => emit printf(" | runtime %d %d", value, value));
+    printf(" | value %d\n", at_runtime_value(|auto value| => value * 10 + value));
+}
+
+comptime ^void invoke_pair(^int& lhs, ^int& rhs, fn proc(^int&, ^int&) -> ^void) {
+    return emit .{
+        proc(lhs, rhs);
+    };
+}
+
+static void store_sum(int* output, int lhs, int rhs) {
+    *output = lhs + rhs;
+}
+
+static void test_staged_expression_params() {
+    int lhs = 20;
+    int rhs = 22;
+    int result = 0;
+    invoke_pair(emit lhs, emit rhs) <| |^auto& left, ^auto& right| => emit store_sum(&result, left, right);
+    printf("expr_params %d\n", result);
+}
+
+static void leave_generated(int value) {
+    printf("leave %d ", value);
+}
+
+comptime +^void with_generated_local(^int initial, fn proc(+^int&) -> +^void) {
+    return emit .{
+        int staged_value = initial;
+        printf("enter %d ", staged_value);
+        defer leave_generated(staged_value);
+        proc(emit staged_value)!;
+    };
+}
+
+static int nested_generated_locals() {
+    with_generated_local(emit 20)! <| |^auto& left| => emit $
+    with_generated_local(emit 22)! <| |^auto& right| then
+
+    printf("sum %d ", left + right);
+    return left + right;
+}
+
+static void test_staged_local_ids() {
+    printf("local_ids ");
+    int r = nested_generated_locals();
+    printf("returned %d\n", r);
+}
+
+comptime ^void with_ref(^int& v, fn body(^int&) -> ^void) => emit .{ body(v); };
+comptime ^int apply_pair(fn f(^int, ^int) -> ^int, ^int a, ^int b) => emit f(a, b);
+
+static void test_typed_closure_params() {
+    int x = 10;
+    with_ref(emit x, |^int& v| => emit .{ v += 1; });
+    int d = apply_pair(|auto a, auto b| => a - b, emit 8, emit 3);
+    int output = 0;
+    auto reference = &output;
+    *reference = apply_pair(|auto a, auto b| => a - b, emit 8, emit 3);
+    printf("typed_params %d %d %d\n", x, d, output);
+}
+
+comptime type State::context(type T) = struct { T value; };
+comptime type Carrier(type S) = @strong struct : @comptime {
+    fn next(^S&) -> ^void;
+};
+
+comptime auto make_carrier() -> Carrier(State::context(int ref*)) => {
+    .next = |^State::context(int ref*)& state| => emit .{}
+};
+
+static void test_qualified_staged_parameter() {
+    comptime make_carrier();
+    printf("qualified_param 1\n");
+}
+
+int main() {
+    test_staged_closure_params();
+    test_staged_expression_params();
+    test_staged_local_ids();
+    test_typed_closure_params();
+    test_qualified_staged_parameter();
+    return 0;
+}

@@ -1,0 +1,19 @@
+struct nocopy_struct : @nocopy {
+    int data;
+};
+
+enum union Choice : @nocopy {
+    none,
+    some :: nocopy_struct
+};
+
+nocopy_struct read(Choice& value) {
+    match (value) {
+        some(auto& inner) => return move inner,
+        none() => return (nocopy_struct) { .data = 0 },
+    }
+}
+
+int main() {
+    return 0;
+}
