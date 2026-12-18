@@ -110,8 +110,8 @@ pub(crate) fn evaluate(
             Ok(value) => {
                 if let Some(entry) = completed {
                     owned_nominals = entry.owned_nominals;
-                    #[cfg(debug_assertions)]
-                    {
+
+                    if cfg!(debug_assertions) {
                         let defined = value::as_type(&value).expect("a type generator yields a type");
                         types::verify_symbolic_layout(context.env_mut(), defined, entry.recorded, span)?;
                     }
