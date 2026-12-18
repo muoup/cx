@@ -1,0 +1,12 @@
+/* CHL-STDOUT: Hello, World! */
+
+#include <stdio.h>
+
+static void test_hello_world() {
+    printf("Hello, World!\n");
+}
+
+int main() {
+    test_hello_world();
+    return 0;
+}

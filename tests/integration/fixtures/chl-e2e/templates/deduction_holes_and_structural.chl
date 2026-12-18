@@ -1,0 +1,228 @@
+/* CHL-STDOUT: basic_deduct 15 16.00 */
+/* CHL-STDOUT-NEXT: structural 7 5 6 5 9 4 42 42 43 11 */
+/* CHL-STDOUT-NEXT: eval_order 3 2 3 1 2 3 */
+/* CHL-STDOUT-NEXT: dbl_member 42 43 */
+/* CHL-STDOUT-NEXT: hole_type 12 8 */
+/* CHL-STDOUT-NEXT: hole_value 4 6 9 3 5 */
+/* CHL-STDOUT-NEXT: inner_holes 3 5 3 13 6 8 2 4 7 */
+/* CHL-STDOUT-NEXT: dep_type 4 8 8 16 */
+/* CHL-STDOUT-NEXT: recov_arg 12 12 9 */
+
+#include <stdio.h>
+
+static T add_generic(comptime type T, T a, T b) => a + b;
+
+static void test_basic_template_deduction() {
+    int ix = 5;
+    int iy = 10;
+    float fx = 5.5;
+    float fy = 10.5;
+    printf("basic_deduct %d %.2f\n", add_generic(_, ix, iy), add_generic(_, fx, fy));
+}
+
+static T sd_identity(comptime type T, T value) => value;
+static T sd_first(comptime type T, const T& a, const T& b) => a;
+static T sd_read(comptime type T, T& value) => value;
+static T sd_load(comptime type T, T* value) => *value;
+static T sd_head(comptime type T, T values[]) => values[0];
+static T sd_apply(comptime type T, T (*f)(T), T value) => f(value);
+static U sd_convert(comptime type T, comptime type U, T value, U (*f)(T)) => f(value);
+comptime T sd_twice(comptime type T, T value) => value + value;
+
+static int sd_doubled(int x) => x * 2;
+static float sd_bumped(int x) => (float)(x + 1);
+comptime int sd_folded = sd_twice(_, 11) / 2;
+
+static void test_structural_deduction() {
+    const int x = 5;
+    int y = 6;
+    int values[3] = { 9, 8, 7 };
+    printf("structural %d %d %d %d %d %d %d %d %.0f %d\n",
+        sd_identity(_, 7), sd_first(_, x, y), sd_first(_, y, x), sd_read(_, x), sd_head(_, values),
+        sd_load(_, &values[2]) - sd_load(_, &x) + 2, sd_apply(_, sd_doubled, 21), sd_apply(_, &sd_doubled, 21),
+        sd_convert(_, _, 42, sd_bumped), sd_folded);
+}
+
+int eval_count = 0;
+static int eval_bump() {
+    eval_count = eval_count + 1;
+    return eval_count;
+}
+
+static int eval_tick(comptime type T, const T& value) {
+    static int calls = 0;
+    calls = calls + 1;
+    return calls;
+}
+
+static void test_deduction_evaluation() {
+    int sum = add_generic(_, eval_bump(), eval_bump());
+    int c = eval_count;
+    int r2 = add_generic(int, 1, 2.0);
+    const int x = 1;
+    int y = 2;
+    int a = eval_tick(_, x);
+    int b = eval_tick(int, y);
+    int d = eval_tick(_, 3);
+    printf("eval_order %d %d %d %d %d %d\n", sum, c, r2, a, b, d);
+}
+
+comptime type box_holder(comptime type T) => struct { T i; };
+
+box_holder(U) box_holder::map_val(comptime type T, comptime type U, box_holder(T)& this, U (*func)(T)) {
+    return (box_holder(U)) { .i = func(this.i) };
+}
+
+static float float_add_one(int x) => (float)(x + 1);
+
+static void test_double_template_member_deduction() {
+    box_holder(int) a = (box_holder(int)) { .i = 42 };
+    box_holder(float) b = a |>(2) box_holder::map_val(int, float, float_add_one);
+    printf("dbl_member %d %.0f\n", a.i, b.i);
+}
+
+static void bounded_arr(comptime type A = int[_], A* p) {
+    printf("hole_type %d ", (int)sizeof(A));
+}
+
+comptime type ht_boxed(type T) => struct { T value; };
+static void sized_gen(comptime type T = _, comptime fn& gen(comptime type) -> type, gen(T) p) {
+    printf("%d\n", (int)sizeof(T));
+}
+
+static void test_hole_type_deduction() {
+    int arr[3];
+    bounded_arr(&arr);
+    ht_boxed(long) cells;
+    sized_gen(ht_boxed, cells);
+}
+
+comptime type hv_buffer(comptime type T, comptime usize size) => struct { T data[size]; };
+comptime type hv_sized(comptime int n) => struct { int x; };
+comptime type hv_tagged(comptime type T, comptime T tag) => struct { T value; };
+
+static usize hv_length(comptime type T = _, comptime usize len = _, const hv_buffer(T, len)& b) => len;
+static usize hv_named(comptime type T = _, comptime usize len = 1, const hv_buffer(T, len)& b) => len;
+static long hv_tag(comptime type T = _, comptime T value = _, const hv_tagged(T, value)& t) => (long)value;
+static usize hv_agreed(comptime usize len = _, const hv_buffer(int, len)& b, const hv_sized(len)& s) => len;
+
+static void test_hole_value_deduction() {
+    hv_buffer(int, 4) four;
+    hv_buffer(char, 6) six;
+    hv_tagged(long, 9) nine;
+    hv_buffer(int, 3) three;
+    hv_sized(3) also_three;
+    hv_buffer(short, 5) five;
+    hv_buffer(short, _) generated = five;
+
+    printf("hole_value %d %d %d %d %d\n",
+        (int)hv_length(four), (int)hv_named(.len = _, six),
+        (int)hv_tag(nine), (int)hv_agreed(three, also_three),
+        (int)hv_length(generated));
+}
+
+comptime type ih_buffer(comptime type T, comptime int N = _) => struct { T data[N]; };
+comptime type ih_fixed(int N = 2) => struct { int data[N]; };
+comptime type ih_array(comptime type T, comptime int N = _) = T[N];
+
+static usize ih_length(ih_buffer(int)& value) => sizeof(value.data) / sizeof(int);
+static usize ih_explicit_hole(comptime type T = _, ih_buffer(T, .N = _)& value)
+    => sizeof(value.data) / sizeof(T);
+static T ih_first(ih_buffer(_: T)& value) => (T)value.data[0];
+static int ih_doubled(ih_buffer(_: T, .N = _: N)& value)
+where pre: (sizeof(T) == sizeof(int))
+    => N * 2;
+static usize ih_both(ih_buffer(int)& left, ih_buffer(int)& right) => ih_length(left) + ih_length(right);
+static usize ih_ordinary_default(ih_fixed()& value) => sizeof(value.data) / sizeof(int);
+static usize ih_override_default(ih_fixed(.N = _)& value) => sizeof(value.data) / sizeof(int);
+static usize ih_array_length(ih_array(int)& value) => sizeof(value) / sizeof(int);
+
+static void test_inner_holes() {
+    ih_buffer(int, .N = 3) a = { .data = { 11 } };
+    ih_buffer(int, .N = 5) b = { .data = { 13 } };
+    ih_fixed() fixed;
+    ih_fixed(.N = 4) override;
+    ih_fixed(.N = _) recovered = override;
+    int array[7];
+    printf("inner_holes %d %d %d %d %d %d %d %d %d\n",
+        (int)ih_length(a), (int)ih_length(b), (int)ih_explicit_hole(a), ih_first(b),
+        ih_doubled(a), (int)ih_both(a, b),
+        (int)ih_ordinary_default(fixed), (int)ih_override_default(recovered), (int)ih_array_length(array));
+}
+
+comptime type align_tag(usize align) = @strong struct : @comptime { usize value; };
+comptime auto default_align_tag(type T) -> align_tag(@builtin.align_of(T)) => { .value = @builtin.align_of(T) };
+
+comptime type aligned_holder(type T, align_tag(@builtin.align_of(T)) A = default_align_tag(T)) => @strong struct {
+    T item;
+};
+
+comptime type aligned_wrapped(align_tag(_: n) A) => @strong struct {
+    usize data;
+};
+
+static usize read_aligned_holder(const aligned_holder(_: T, .A = _: A)& h) => A.value;
+static usize read_aligned_wrapped(const aligned_wrapped(_: A)& w) => A.value;
+
+comptime align_tag(8) custom8 = { .value = 8 };
+comptime align_tag(16) custom16 = { .value = 16 };
+
+static void test_dependent_type_deduction() {
+    aligned_holder(int) h_default = { .item = 1 };
+    aligned_holder(_) deduced_default = h_default;
+
+    aligned_holder(long, .A = custom8) h_custom = { .item = 2 };
+    aligned_holder(_, .A = _) deduced_hole = h_custom;
+    aligned_holder(_, .A = custom8) deduced_explicit = h_custom;
+
+    aligned_wrapped(custom16) w = { .data = 0 };
+    printf("dep_type %zu %zu %zu %zu\n",
+        read_aligned_holder(deduced_default),
+        read_aligned_holder(deduced_hole),
+        read_aligned_holder(deduced_explicit),
+        read_aligned_wrapped(w));
+}
+
+comptime type rec_shape(type T) = struct : @comptime { int marker; };
+comptime type rec_frame(rec_shape(_: T) shape) => struct : @comptime { int extra; };
+comptime type rec_packet(type F, F metadata) => struct { int value; };
+comptime type rec_tagged_shape(type T, int tag) => struct : @comptime { int marker; };
+
+static auto rec_unpack(
+    comptime rec_shape(_: T) shape = _,
+    comptime rec_frame(shape) metadata = _,
+    rec_packet(_, metadata)& self,
+) -> @type(T) => (@type(T))(self.value + shape.marker + metadata.extra);
+
+static int rec_tagged_marker(
+    comptime type T = _,
+    T witness,
+    comptime int tag,
+    comptime rec_tagged_shape(T, tag) shape = _,
+    rec_packet(_, shape)& self,
+) => shape.marker;
+
+comptime rec_shape(long) long_shape = { .marker = 3 };
+comptime rec_frame(long_shape) frame_meta = { .extra = 4 };
+comptime rec_tagged_shape(int, 7) tagged_shape = { .marker = 9 };
+
+static void test_recovered_argument_deduction() {
+    rec_packet(rec_frame(long_shape), frame_meta) value = { .value = 5 };
+    rec_packet(rec_tagged_shape(int, 7), tagged_shape) other = { .value = 0 };
+    printf("recov_arg %ld %ld %d\n",
+        rec_unpack(value), rec_unpack(value, .metadata = frame_meta),
+        rec_tagged_marker(0, 7, other));
+}
+
+int main() {
+    test_basic_template_deduction();
+    test_structural_deduction();
+    test_deduction_evaluation();
+    test_double_template_member_deduction();
+    test_hole_type_deduction();
+    test_hole_value_deduction();
+    test_inner_holes();
+    test_dependent_type_deduction();
+    test_recovered_argument_deduction();
+    return 0;
+}

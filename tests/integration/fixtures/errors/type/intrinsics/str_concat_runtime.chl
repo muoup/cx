@@ -1,0 +1,8 @@
+void append(const str ref* text) {
+    @temp.str_concat(text, "suffix");
+}
+
+int main() {
+    append("prefix");
+    return 0;
+}

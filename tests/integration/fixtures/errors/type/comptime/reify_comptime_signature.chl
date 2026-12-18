@@ -1,0 +1,4 @@
+int main() {
+    auto bad = @reify(fn(comptime int) -> int, |auto x| => x);
+    return 0;
+}

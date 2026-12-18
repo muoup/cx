@@ -1,0 +1,8 @@
+/* CHL-ERROR: @copy_traits */
+
+struct A { int x; };
+struct B { int y; };
+
+struct Duplicate : @copy_traits(A), @copy_traits(B) {
+    int z;
+};

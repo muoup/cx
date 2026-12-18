@@ -1,0 +1,16 @@
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+int bad() {
+    int cond = 0;
+    nodrop_struct value = (nodrop_struct) {
+        .data = 1
+    };
+
+    if (cond) {
+        @ownership.leak(value);
+    }
+
+    return 0;
+}

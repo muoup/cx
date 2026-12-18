@@ -1,0 +1,54 @@
+/* CHL-STDOUT: basic_pipe 6 6 15 */
+/* CHL-STDOUT-NEXT: indexed_pipe 7 7 3 4 */
+/* CHL-STDOUT-NEXT: ambiguous_pipe 0 */
+
+#include <stdio.h>
+import std::optional as std;
+
+struct int_wrapper { int x; };
+
+int_wrapper int_wrapper::transform(int_wrapper wrapper) {
+    wrapper.x += 1;
+    return wrapper;
+}
+
+int_wrapper int_wrapper::new(int x) {
+    return (int_wrapper) { x };
+}
+
+static int sum_three(int lhs, int middle, int rhs) {
+    return lhs + middle + rhs;
+}
+
+static void test_basic_pipe() {
+    int_wrapper wrapper = int_wrapper::new(5) |> int_wrapper::transform();
+    printf("basic_pipe %d %d %d\n",
+        wrapper.x,
+        sum_three(1, 2) <| 3,
+        4 |> sum_three(5) <| 6);
+}
+
+static int sub_ints(int a, int b) { return a - b; }
+static T second_of(comptime type T, T a, T b) { return b; }
+
+static void test_indexed_pipe() {
+    int a = 10 |> sub_ints(3);
+    int b = 3 |>(1) sub_ints(10);
+    int c = 3 |>(2) second_of(_, 1);
+    std::opt(int) o = std::opt(_)::some(4);
+    int d = o |> std::opt::unwrap_or(0);
+    printf("indexed_pipe %d %d %d %d\n", a, b, c, d);
+}
+
+static int id_int(int x) { return x; }
+
+static void test_ambiguous_pipe() {
+    printf("ambiguous_pipe %d\n", 1 |> id_int() > 2);
+}
+
+int main() {
+    test_basic_pipe();
+    test_indexed_pipe();
+    test_ambiguous_pipe();
+    return 0;
+}

@@ -1,0 +1,91 @@
+/* CHL-STDOUT: const 10 6 9 15 6 text abc global 5 9 10 */
+/* CHL-STDOUT-NEXT: volatile 25 11 22 5 3 */
+/* CHL-STDOUT-NEXT: restrict 13 */
+
+#include <stdio.h>
+
+struct int_pair {
+    int left;
+    int right;
+};
+
+static int takes_int(const int x);
+static int takes_int(int x) { return x + 1; }
+
+const int const_limit = 3;
+const char* const_name = "global";
+
+static int sum_const(const int* values, int count) {
+    int total = 0;
+    for (int i = 0; i < count; i++) total += values[i];
+    return total;
+}
+
+static T first_const(comptime type T, const T& a, const T& b) { return a; }
+static int read_const_pair(const int_pair& pair) { return pair.left + pair.right; }
+
+static void test_const_qualifier() {
+    const int x = 5;
+    int y = x;
+    y += x;
+    const int values[] = { 1, 2, 3 };
+    const int_pair pair = { 4, 5 };
+    int_pair copy = pair;
+    copy.left = 10;
+    const int* p = &x;
+    p = &y;
+    const char* text = "text";
+    char buffer[8] = "abc";
+    const char* view = buffer;
+    int z = first_const(_, x, y);
+    auto w = @ownership.copy(x);
+    w = 9;
+    printf("const %d %d %d %d %d %s %s %s %d %d %d\n",
+        y, sum_const(values, const_limit), read_const_pair(pair), read_const_pair(copy),
+        takes_int(x), text, view, const_name, z, w, *p);
+}
+
+struct u32_pair {
+    u32 a;
+    u32 b;
+};
+
+struct u32_bits {
+    u32 low : 4;
+    u32 high : 4;
+};
+
+static void test_volatile_access() {
+    volatile u32 x = 10;
+    volatile u32* p = &x;
+    *p = 25;
+    u32 y = *p;
+
+    volatile struct u32_pair pair = { 11, 22 };
+    u32 pa = pair.a;
+    u32 pb = pair.b;
+
+    volatile struct u32_bits bits = { 5, 3 };
+    u32 bl = bits.low;
+    u32 bh = bits.high;
+
+    printf("volatile %u %u %u %u %u\n", y, pa, pb, bl, bh);
+}
+
+static int add_restrict(int* restrict a, int* restrict b) {
+    *a += 3;
+    return *a + *b;
+}
+
+static void test_restrict_qualifier() {
+    int a = 4;
+    int b = 6;
+    printf("restrict %d\n", add_restrict(&a, &b));
+}
+
+int main() {
+    test_const_qualifier();
+    test_volatile_access();
+    test_restrict_qualifier();
+    return 0;
+}

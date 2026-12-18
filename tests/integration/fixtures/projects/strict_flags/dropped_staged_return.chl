@@ -1,0 +1,11 @@
+comptime ^void discard(fn body(^int) -> ^void) {
+    return emit .{};
+}
+
+int missing_return() {
+    discard() <| |^auto unused| => emit .{ return 1; };
+}
+
+int main(void) {
+    return 0;
+}

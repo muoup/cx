@@ -5,9 +5,9 @@ import type * as Preset from '@docusaurus/preset-classic';
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
 const config: Config = {
-  title: 'CX Programming Language',
+  title: 'Chloro Programming Language',
   tagline: 'A C-shaped systems language experiment in linear resources',
-  favicon: 'img/favicon.svg',
+  favicon: 'img/favicon.png',
 
   // Future flags, see https://docusaurus.io/docs/api/docusaurus-config#future
   future: {
@@ -47,6 +47,8 @@ const config: Config = {
       {
         docs: {
           sidebarPath: './sidebars.ts',
+          docsRootComponent: "@site/src/components/DocsRoot",
+          exclude: ['manual/**'],
           sidebarCollapsible: false,
           // A generated directory's index page becomes the parent of the pages beside it
           async sidebarItemsGenerator({defaultSidebarItemsGenerator, ...args}) {
@@ -57,7 +59,8 @@ const config: Config = {
               return items;
             }
             const rest = items.filter((item) => !(item.type === 'doc' && item.id === id));
-            return [{type: 'category', label: index.title, link: {type: 'doc', id}, items: rest}];
+            const className = args.item.dirName === 'stdlib' ? 'chl-stdlib-tree' : undefined;
+            return [{type: 'category', label: index.title, className, link: {type: 'doc', id}, items: rest}];
           },
           editUrl:
             'https://github.com/muoup/cx/tree/docs/site/',
@@ -71,7 +74,7 @@ const config: Config = {
   ],
 
   themeConfig: {
-    image: 'img/cx-social-card.png',
+    image: 'img/chl-social-card.png',
     colorMode: {
       respectPrefersColorScheme: true,
     },
@@ -82,6 +85,12 @@ const config: Config = {
           sidebarId: 'guidesSidebar',
           position: 'left',
           label: 'Guides',
+        },
+        {
+          type: 'docSidebar',
+          sidebarId: 'specSidebar',
+          position: 'left',
+          label: 'Language Spec',
         },
         {
           type: 'docSidebar',
@@ -106,6 +115,7 @@ const config: Config = {
       style: 'light',
       links: [
         {label: 'Guides', to: '/docs/getting-started'},
+        {label: 'Language Spec', to: '/docs/spec/overview'},
         {label: 'Manual', to: '/docs/manual/overview'},
         {label: 'Standard Library', to: '/docs/stdlib'},
         {label: 'GitHub', href: 'https://github.com/muoup/cx'},
@@ -113,6 +123,7 @@ const config: Config = {
       copyright: `© ${new Date().getFullYear()} Zachary Verlardi`,
     },
     prism: {
+      additionalLanguages: ['lua'],
       theme: prismThemes.github,
       darkTheme: prismThemes.dracula,
     },

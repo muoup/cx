@@ -1,0 +1,8 @@
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+int bad() {
+    nodrop_struct value = (nodrop_struct) { .value = 1 };
+    return 0;
+}

@@ -1,0 +1,10 @@
+struct nocopy_struct : @nocopy {
+    int value;
+};
+
+comptime bool attempt() {
+    nocopy_struct pending;
+    return &pending != 0;
+}
+
+comptime bool result = attempt();

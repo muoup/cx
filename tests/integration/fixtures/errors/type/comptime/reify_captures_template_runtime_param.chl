@@ -1,0 +1,8 @@
+int capture_runtime(comptime type T, T runtime_value) {
+    fn* thunk(void*) -> int = @reify(fn(void*) -> int, |auto unused| => (int) runtime_value);
+    return thunk((void*) 0);
+}
+
+int main() {
+    return capture_runtime(int, 5);
+}

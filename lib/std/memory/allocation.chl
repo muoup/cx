@@ -1,0 +1,31 @@
+import std::{
+    optional, panic, math, memory,
+    memory::allocator
+} as std;
+
+extern "C":
+
+#ifdef _WIN32
+void* _aligned_malloc(usize size, usize alignment);
+void _aligned_free(void* pointer);
+#else
+int posix_memalign(void** pointer, usize alignment, usize size);
+#endif
+
+public:
+
+comptime type raw_allocation(usize minimum_alignment) = struct : @nodrop {
+    void* data;
+    usize size;
+};
+
+comptime type allocation(std::allocator(_: minimum_alignment) A)
+    = @strong raw_allocation(minimum_alignment);
+
+void* allocation::leak(allocation(_) allocation) {
+    defer @ownership.leak(allocation);
+    return allocation.data;
+}
+
+allocation(A) allocation::from_raw(comptime std::allocator(_) A, void* data, usize size)
+    => { .data = data, .size = size } as allocation(A);

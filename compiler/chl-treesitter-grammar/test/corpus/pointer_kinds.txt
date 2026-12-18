@@ -1,0 +1,101 @@
+==================
+Pointer kinds
+==================
+
+int ref* ref, weak;
+int* nonnull* ptr;
+auto variable : int ref** = &ref;
+int value(int* source) {
+    return *(source as int ref*);
+}
+
+---
+
+(source_file
+  (declaration
+    (variable_declaration
+      (type
+        (builtin_type_sequence
+          (builtin_type)))
+      (declarator_with_initializer
+        (declarator
+          (pointer_modifier
+            (pointer_kind)
+            (operator))
+          (identifier)))
+      (declarator_with_initializer
+        (declarator
+          (identifier)))))
+  (declaration
+    (variable_declaration
+      (type
+        (builtin_type_sequence
+          (builtin_type)))
+      (declarator_with_initializer
+        (declarator
+          (pointer_modifier
+            (operator))
+          (pointer_modifier
+            (pointer_kind)
+            (operator))
+          (identifier)))))
+  (declaration
+    (variable_declaration
+      (builtin_type)
+      (identifier)
+      (type
+        (builtin_type_sequence
+          (builtin_type))
+        (pointer_modifier
+          (pointer_kind)
+          (operator))
+        (pointer_modifier
+          (operator)))
+      (operator)
+      (expression
+        (unary_expression
+          (operator)
+          (expression
+            (primary_expression
+              (qualified_name
+                (identifier))))))))
+  (function_definition
+    (type
+      (builtin_type_sequence
+        (builtin_type)))
+    (function_declarator
+      (callable_name
+        (qualified_name
+          (identifier)))
+      (parameter_list
+        (parameter
+          (type
+            (builtin_type_sequence
+              (builtin_type))
+            (pointer_modifier
+              (operator)))
+          (declarator
+            (identifier)))))
+    (function_body
+      (compound_statement
+        (return_statement
+          (keyword)
+          (expression
+            (unary_expression
+              (operator)
+              (expression
+                (primary_expression
+                  (parenthesized_expression
+                    (expression
+                      (as_expression
+                        (expression
+                          (primary_expression
+                            (qualified_name
+                              (identifier))))
+                        (keyword)
+                        (type
+                          (builtin_type_sequence
+                            (builtin_type))
+                          (pointer_modifier
+                            (pointer_kind)
+                            (operator)))))))))))))))

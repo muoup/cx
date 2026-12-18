@@ -8,3 +8,10 @@ export function chapterLabel(label: string): {number: number; title: string} | u
 export function sidebarLinks(items: PropSidebarItem[]): PropSidebarItemLink[] {
     return items.flatMap((item) => (item.type === "category" ? sidebarLinks(item.items) : item.type === "link" ? [item] : []));
 }
+
+export function samePath(a?: string, b?: string): boolean {
+    if (!a || !b) {
+        return false;
+    }
+    return a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+}

@@ -1,0 +1,5 @@
+int ref* missing;
+
+int main() {
+    return *missing;
+}

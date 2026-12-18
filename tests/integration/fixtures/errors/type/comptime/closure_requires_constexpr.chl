@@ -1,0 +1,7 @@
+int runtime_only(int value) => value + 1;
+
+comptime ^int apply(fn callback(^int) -> ^int) => callback(emit 1);
+
+int main() {
+    return apply(|int value| => runtime_only(value));
+}

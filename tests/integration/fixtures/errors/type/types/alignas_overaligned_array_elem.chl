@@ -1,0 +1,7 @@
+/* CHL-ERROR: T0085 */
+comptime type Overaligned = alignas(16) u32;
+
+int main() {
+    Overaligned arr[4];
+    return (int)arr[0];
+}

@@ -1,0 +1,15 @@
+import std::io::stdio;
+
+#include <stdlib.h>
+
+public:
+
+unreachable panic(const str ref* message) {
+    std::io::stdio::printf("PANIC: %s\n", message);
+    exit(1);
+}
+
+unreachable todo(const str ref* message) {
+    std::io::stdio::printf("TODO: %s\n", message);
+    exit(1);
+}

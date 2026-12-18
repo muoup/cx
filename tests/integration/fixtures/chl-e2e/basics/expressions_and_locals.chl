@@ -1,0 +1,253 @@
+/* CHL-STDOUT: order 12 1 21 1 1 2 1 2 */
+/* CHL-STDOUT-NEXT: indirect 9 9 7 5 5 17 */
+/* CHL-STDOUT-NEXT: let_copy 1 7 5 7 11 */
+/* CHL-STDOUT-NEXT: let_struct 1 13 17 2 23 0 */
+/* CHL-STDOUT-NEXT: let_loop 9 2 9 4 4 11 100 2 102 11 102 6 7 3 1 */
+/* CHL-STDOUT-NEXT: let_logic 0 1 1 1 20 */
+/* CHL-STDOUT-NEXT: snapshot 1 9 2 8 */
+/* CHL-STDOUT-NEXT: merge 90 7 22 8 1 17 31 32 */
+/* CHL-STDOUT-NEXT: merge_ref 17 23 24 32 */
+
+#include <stdio.h>
+#include <string.h>
+
+int op_values[4] = { 3, 5, 7, 11 };
+int op_order = 0;
+
+static int op_offset(void) {
+    op_order = op_order * 10 + 1;
+    return 1;
+}
+
+static int* op_pointer(void) {
+    op_order = op_order * 10 + 2;
+    return op_values;
+}
+
+static void test_operand_evaluation_order() {
+    op_order = 0;
+    int* first = op_offset() + op_pointer();
+    int o1 = op_order;
+    op_order = 0;
+    int* second = op_pointer() + op_offset();
+    int o2 = op_order;
+    int index = 1;
+    int* third = index + (index = 2, op_values);
+    int* base = op_values;
+    int* fourth = base + (base = op_values + 2, 1);
+    printf("order %d %d %d %d %d %d %d %d\n",
+        o1, (int)(first - op_values),
+        o2, (int)(second - op_values),
+        (int)(third - op_values), index,
+        (int)(fourth - op_values), (int)(base - op_values));
+}
+
+int indirect_values[3] = { 1, 2, 3 };
+comptime int* indirect_middle = &indirect_values[1];
+
+struct bit_pair {
+    unsigned int low : 3;
+    unsigned int high : 5;
+};
+
+static void test_indirect_operand_values() {
+    *indirect_middle = 9;
+    int old = *indirect_middle;
+    int a = 4;
+    int b = 5;
+    int* pointer = &a;
+    *pointer = (pointer = &b, 7);
+    struct bit_pair bits = { 1, 2 };
+    struct bit_pair* bit_pointer = &bits;
+    bit_pointer->high = 17;
+    printf("indirect %d %d %d %d %d %u\n",
+        indirect_values[1], old, a, b, *pointer, bit_pointer->high);
+}
+
+struct int_pair {
+    int left;
+    int right;
+};
+
+struct nocopy_item : @nocopy {
+    int value;
+};
+
+struct nodrop_item : @nodrop {
+    int value;
+};
+
+struct self_node {
+    self_node* self;
+    int value;
+};
+
+struct raw_byte {
+    unsigned char value;
+};
+
+static int_pair make_pair(int value) {
+    return (int_pair) { .left = value, .right = 2 };
+}
+
+static nocopy_item make_nocopy(int value) {
+    return (nocopy_item) { .value = value };
+}
+
+static int touch_counter(int* counter) {
+    *counter = *counter + 1;
+    return 1;
+}
+
+static int countdown(int n) {
+    int i = n;
+    i--;
+    i -= 1;
+    return i;
+}
+
+static void initialize_nocopy() {
+    nocopy_item data;
+    data = (nocopy_item) { .value = 1 };
+}
+
+static void test_let_initialization() {
+    initialize_nocopy();
+    int_pair original = (int_pair) { .left = 1, .right = 2 };
+    int_pair copied = original;
+    copied.left = 7;
+    int orig1 = original.left;
+    int copy1 = copied.left;
+    auto alias = &original;
+    (*alias).left = 5;
+
+    nocopy_item pending;
+    pending = (nocopy_item) { .value = 11 };
+    printf("let_copy %d %d %d %d %d\n", orig1, copy1, original.left, copied.left, pending.value);
+
+    nodrop_item unused;
+
+    self_node node = { .self = &node, .value = 13 };
+    int_pair returned = make_pair(17);
+
+    raw_byte bytes;
+    raw_byte source = { .value = 23 };
+    memcpy(&bytes, &source, 1);
+    unsigned char b1 = bytes.value;
+    memset(&bytes, 0, 1);
+    printf("let_struct %d %d %d %d %d %d\n",
+        node.self == &node, node.self->value, returned.left, returned.right, b1, bytes.value);
+
+    int_pair mutated = make_pair(3);
+    mutated.left = 9;
+    int_pair snapshot = mutated;
+    snapshot.right = 4;
+    int counted = countdown(5);
+    counted++;
+
+    int loop_vals[6];
+    for (int i = 0; i < 3; i++) {
+        int_pair chosen = i % 2 ? make_pair(i) : (int_pair) { .left = 10, .right = i };
+        chosen.right += 100;
+        auto view = &chosen;
+        (*view).left++;
+        loop_vals[i * 2] = chosen.left;
+        loop_vals[i * 2 + 1] = chosen.right;
+    }
+
+    nocopy_item owned = make_nocopy(5);
+    owned.value = owned.value + 1;
+    nocopy_item later;
+    later = make_nocopy(7);
+
+    int_pair target = { .left = 1, .right = 1 };
+    int_pair* pointer = &target;
+    pointer->left = 3;
+    printf("let_loop %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+        mutated.left, mutated.right, snapshot.left, snapshot.right, counted,
+        loop_vals[0], loop_vals[1], loop_vals[2], loop_vals[3], loop_vals[4], loop_vals[5],
+        owned.value, later.value, target.left, pointer == &target);
+
+    int calls = 0;
+    int zero = 0;
+    int skipped = zero && touch_counter(&calls);
+    int taken = !zero && touch_counter(&calls);
+    int either = taken || touch_counter(&calls);
+    int nested = calls ? (taken ? 20 : 30) : (either ? 40 : 50);
+    printf("let_logic %d %d %d %d %d\n", skipped, taken, either, calls, nested);
+}
+
+struct wide_struct {
+    long first;
+    long second;
+    long third;
+    long fourth;
+    long fifth;
+};
+
+static long observe_wide(wide_struct saved, int ignored) {
+    return saved.first;
+}
+
+static int replace_wide(wide_struct* value, long first) {
+    *value = (wide_struct) { first, 20, 30, 40, 50 };
+    return 0;
+}
+
+static void test_value_snapshot() {
+    wide_struct value = { 1, 2, 3, 4, 5 };
+    long copied = observe_wide(value, replace_wide(&value, 9));
+    long c_after = value.first;
+
+    value = (wide_struct) { 2, 3, 4, 5, 6 };
+    long moved = observe_wide(move value, (value = (wide_struct) { 8, 7, 6, 5, 4 }, 0));
+    printf("snapshot %ld %ld %ld %ld\n", copied, c_after, moved, value.first);
+}
+
+static int& ref_identity(int& value) { return value; }
+static nocopy_item& ref_borrow(nocopy_item& value) { return value; }
+
+static nocopy_item choose_nocopy(int condition) {
+    nocopy_item left = { 11 };
+    nocopy_item right = { 22 };
+    return condition ? move left : move right;
+}
+
+static int_pair snapshot_pair() {
+    int_pair value = { 31, 32 };
+    defer .{ value.left = 99; };
+    return value;
+}
+
+static void test_merge_value_capture() {
+    int value = 3;
+    int yielded = .{
+        defer .{ value = 90; };
+        yield value ? value + 4 : 0;
+    };
+    nocopy_item chosen = choose_nocopy(0);
+    int matched = match (chosen.value) {
+        22 => yielded + 1,
+        _ => 0,
+    };
+    int logical = (matched && chosen.value) || 0;
+    int other = 5;
+    auto alias = &(value ? other : value);
+    *alias = 17;
+    int_pair pair = snapshot_pair();
+    printf("merge %d %d %d %d %d %d %d %d\n",
+        value, yielded, chosen.value, matched, logical, other, pair.left, pair.right);
+    int captured = ref_identity(other);
+    ref_identity(other) = 23;
+    ref_borrow(chosen).value = 24;
+    printf("merge_ref %d %d %d %d\n", captured, other, chosen.value, snapshot_pair().right);
+}
+
+int main() {
+    test_operand_evaluation_order();
+    test_indirect_operand_values();
+    test_let_initialization();
+    test_value_snapshot();
+    test_merge_value_capture();
+    return 0;
+}

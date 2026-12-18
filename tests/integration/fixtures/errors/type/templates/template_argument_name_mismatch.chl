@@ -1,0 +1,9 @@
+import std::collections::vector;
+
+int main() {
+    std::collections::vector::vector(int) ints = std::collections::vector::vector::new(int);
+    std::collections::vector::vector(f64) floats = move ints;
+
+    move floats |> std::collections::vector::vector::drop(.T = f64);
+    return 0;
+}

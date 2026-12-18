@@ -1,0 +1,17 @@
+/* CHL-ERROR: error[M0010]: parameter 'value' of 'runtime_argument_piped_comptime::take_address' requires a comptime value */
+/* CHL-ERROR: note: variable 'items' is not available during comptime evaluation */
+
+comptime type box(type T) => struct {
+    T value;
+};
+
+T& unwrap(box(_: T)& self) => self.value;
+comptime T* take_address(comptime type T = _, T& value) => &value;
+
+int main() {
+    box(int) items = { .value = 7 };
+    auto ptr = items
+        |> unwrap()
+        |> take_address();
+    return *ptr;
+}

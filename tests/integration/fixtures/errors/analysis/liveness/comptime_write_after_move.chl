@@ -1,0 +1,14 @@
+struct nodrop_struct : @nodrop { int value; };
+
+comptime void write_after_move() {
+    nodrop_struct resource = { 1 };
+    nodrop_struct moved = move resource;
+    @ownership.leak(moved);
+    resource.value = 2;
+    @ownership.leak(resource);
+}
+
+int main() {
+    write_after_move();
+    return 0;
+}

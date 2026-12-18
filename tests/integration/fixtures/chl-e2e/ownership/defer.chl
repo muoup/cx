@@ -1,0 +1,231 @@
+/* CHL-STDOUT: cleanup 11 */
+/* CHL-STDOUT-NEXT: body 2 */
+/* CHL-STDOUT-NEXT: cleanup 12 */
+/* CHL-STDOUT-NEXT: mark 0 */
+/* CHL-STDOUT-NEXT: mark 2 */
+/* CHL-STDOUT-NEXT: mark 1 */
+/* CHL-STDOUT-NEXT: mark 4 */
+/* CHL-STDOUT-NEXT: mark 3 */
+/* CHL-STDOUT-NEXT: returned 7 */
+/* CHL-STDOUT-NEXT: mark 10 */
+/* CHL-STDOUT-NEXT: mark 11 */
+/* CHL-STDOUT-NEXT: mark 21 */
+/* CHL-STDOUT-NEXT: mark 20 */
+/* CHL-STDOUT-NEXT: mark 22 */
+/* CHL-STDOUT-NEXT: mark 31 */
+/* CHL-STDOUT-NEXT: mark 30 */
+/* CHL-STDOUT-NEXT: preserved 5 */
+/* CHL-STDOUT-NEXT: switch 1 */
+/* CHL-STDOUT-NEXT: switch 0 */
+/* CHL-STDOUT-NEXT: arm 2 */
+/* CHL-STDOUT-NEXT: yielded 7 */
+/* CHL-STDOUT-NEXT: inner 2 */
+/* CHL-STDOUT-NEXT: outer 1 */
+/* CHL-STDOUT-NEXT: loop 3 */
+/* CHL-STDOUT-NEXT: loop 2 */
+/* CHL-STDOUT-NEXT: loop 1 */
+/* CHL-STDOUT-NEXT: early 5 */
+/* CHL-STDOUT-NEXT: late 5 */
+/* CHL-STDOUT-NEXT: late 6 */
+/* CHL-STDOUT-NEXT: unsafe 9 */
+/* CHL-STDOUT-NEXT: discarded 1 */
+/* CHL-STDOUT-NEXT: internal 2 */
+
+#include <stdio.h>
+
+static void run_cloned(int value) {
+    defer .{
+        int cleanup_value = value + 10;
+        printf("cleanup %d\n", cleanup_value);
+    };
+    if (value == 1) return;
+    printf("body %d\n", value);
+}
+
+static void test_defer_cloned_local() {
+    run_cloned(1);
+    run_cloned(2);
+}
+
+static int mark(int value) {
+    printf("mark %d\n", value);
+    return value;
+}
+
+static void same_scope_lifo() {
+    defer mark(1);
+    defer mark(2);
+    mark(0);
+}
+
+static int nested_return() {
+    defer mark(3);
+    {
+        defer mark(4);
+        return 7;
+    }
+}
+
+static void loop_exits() {
+    for (int i = 0; i < 3; i += 1) {
+        defer mark(i + 10);
+        if (i == 0) {
+            continue;
+        }
+        if (i == 1) {
+            break;
+        }
+    }
+}
+
+static void nested_fallthrough() {
+    {
+        defer mark(20);
+        mark(21);
+    }
+    mark(22);
+}
+
+static void implicit_return() {
+    defer mark(30);
+    mark(31);
+}
+
+struct boxed_int {
+    int value;
+};
+
+static void overwrite_box(boxed_int* value) {
+    value->value = 99;
+}
+
+static boxed_int preserve_return_value() {
+    boxed_int value = (boxed_int) { .value = 5 };
+    defer overwrite_box(&value);
+    return value;
+}
+
+static void test_defer_control_flow() {
+    FILE* stream = tmpfile();
+    if (!stream) return;
+    defer fclose(stream);
+
+    same_scope_lifo();
+    printf("returned %d\n", nested_return());
+    loop_exits();
+    nested_fallthrough();
+    implicit_return();
+
+    boxed_int value = preserve_return_value();
+    printf("preserved %d\n", value.value);
+}
+
+static void say(const char* label, int value) {
+    printf("%s %d\n", label, value);
+}
+
+static void exit_switch(int value) {
+    switch (value) {
+        case 1: {
+            defer say("switch", value);
+            break;
+        }
+        default: {
+            defer say("switch", value);
+        }
+    }
+}
+
+static int yield_arm(int value) {
+    int result = match (value) {
+        2 => .{
+            defer say("arm", value);
+            yield value + 5;
+        },
+        _ => 0,
+    };
+    printf("yielded %d\n", result);
+    return result;
+}
+
+static void shadowed_defer() {
+    int value = 1;
+    defer say("outer", value);
+    {
+        int value = 2;
+        defer say("inner", value);
+    }
+}
+
+static void loop_cleanup() {
+    int count = 3;
+    while (count > 0) {
+        defer .{ count -= 1; };
+        defer say("loop", count);
+        if (count > 1) {
+            continue;
+        }
+    }
+}
+
+static int counted_defer(int value) {
+    defer .{
+        int seen = value;
+        say("late", seen);
+    };
+    if (value == 5) {
+        printf("early %d\n", value);
+        return value;
+    }
+    return value + 1;
+}
+
+static void unsafe_cleanup(int* pointer) {
+    @unsafe {
+        defer say("unsafe", *pointer);
+    };
+}
+
+static void test_defer_exit_paths() {
+    exit_switch(1);
+    exit_switch(0);
+    yield_arm(2);
+    shadowed_defer();
+    loop_cleanup();
+    counted_defer(5);
+    counted_defer(6);
+    int nine = 9;
+    unsafe_cleanup(&nine);
+}
+
+static int discarded_helper() {
+    return 1;
+}
+
+static void test_defer_discarded_and_internal() {
+    int flag = 0;
+    {
+        defer discarded_helper();
+        flag = 1;
+    }
+    int loop_sum = 0;
+    {
+        defer .{
+            for (int i = 0; i < 3; i++) {
+                if (i == 1) continue;
+                if (i == 2) break;
+                loop_sum += 2;
+            }
+        };
+    }
+    printf("discarded %d\n", flag);
+    printf("internal %d\n", loop_sum);
+}
+
+int main() {
+    test_defer_cloned_local();
+    test_defer_control_flow();
+    test_defer_exit_paths();
+    test_defer_discarded_and_internal();
+    return 0;
+}

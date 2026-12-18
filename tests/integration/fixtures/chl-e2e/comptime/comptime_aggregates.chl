@@ -1,0 +1,179 @@
+/* CHL-STDOUT: aggregates 1 1 1 | 0 1 10 48 16 | 23 25 15 7 17 31 1 | 31 10 2 2 | 4 4 9 4 */
+/* CHL-STDOUT-NEXT: ctx_agg 42 17 */
+
+#include <stdio.h>
+
+struct policy : @comptime {
+    fn apply(-^int) -> -^int;
+    fn alternate(-^int) -> -^int;
+    -type item;
+    unsigned int flag : 1;
+    int amount;
+};
+
+struct policy_wrapper : @comptime {
+    policy policies[2];
+};
+
+enum union policy_choice : @comptime {
+    none,
+    some :: policy
+};
+
+struct value_only : @comptime {
+    int value;
+};
+
+union policy_either : @comptime {
+    int value;
+    policy policy;
+};
+
+struct static_pair {
+    char first;
+    int second;
+};
+
+constexpr int agg_increment(int value) {
+    return value + 1;
+}
+
+comptime type increment_type = @type.type_of(agg_increment);
+comptime type bare_fn = fn(int) -> int;
+
+struct function_field {
+    fn* callback(int) -> int;
+};
+
+comptime policy make_policy(int amount) {
+    return {
+        .apply = |auto value| => .{
+            int operand = value;
+            yield operand + amount;
+        },
+        .alternate = |auto value| => value,
+        .item = int,
+        .amount = amount
+    };
+}
+
+comptime int field_offset() {
+    static_pair value = { 1, 2 };
+    char* base = (char*)&value;
+    char* second = (char*)&value.second;
+    return (int)(second - base);
+}
+
+comptime int from_choice(policy p) {
+    if (policy_choice::none() is some(auto absent)) return 0;
+    policy_choice choice = policy_choice::some(p);
+    return match (choice) {
+        none() => 0,
+        some(auto found) => found.apply(10),
+    };
+}
+
+comptime int slots_check() {
+    policy rows[2][2] = { { make_policy(1), make_policy(2) }, { make_policy(3), make_policy(4) } };
+    policy* second_row = rows[1];
+    *(second_row + 1) = make_policy(8);
+    int first = rows[0][1].apply(10);
+    int second = 1[second_row].apply(10);
+    policy* p = &rows[1][1];
+    char* apply = (char*)&(*p).apply;
+    auto alternate = &(*p).alternate;
+    *alternate = (*p).apply;
+    (*p).flag = 1;
+    int updated = (*p).alternate(10);
+    *(int*)(apply + __builtin_offsetof(policy, amount)) = 7;
+    return (char*)alternate - apply == 1
+        && apply - (char*)&rows == 3 * sizeof(policy)
+        && updated == 18 && (*p).flag == 1 && (*p).amount == 7
+        ? first + second + (int)(p - second_row) : 0;
+}
+
+comptime int stored_functions() {
+    bare_fn callbacks[10];
+    callbacks[1] = agg_increment;
+    return callbacks[1](9);
+}
+
+constexpr int function_stride() {
+    return (int)((&agg_increment + 2) - &agg_increment);
+}
+
+comptime int folded_stride = function_stride();
+comptime policy_wrapper policies = { { make_policy(3), make_policy(5) } };
+comptime value_only scalar_ct = { 7 };
+comptime int projected = scalar_ct.value;
+comptime int selected = from_choice(policies.policies[1]);
+comptime policy_either either = { .policy = make_policy(7) };
+comptime int from_union = either.policy.apply(10);
+
+static int apply_policy(comptime policy p, comptime int value) {
+    return p.apply(emit value);
+}
+
+static void test_comptime_aggregates() {
+    fn* pointer(int) -> int = agg_increment;
+    function_field field = { pointer };
+    policy* opaque = 0;
+    printf("aggregates %d %d %d | %zu %zu %zu %zu %zu | %d %d %d %d %d %d %d | %d %d %d %d | %zu %zu %zu %zu\n",
+        @builtin.size_of(increment_type) == @builtin.size_of(void*),
+        field.callback(9) == 10, opaque == 0,
+        @builtin.size_of(void), sizeof(agg_increment),
+        @builtin.size_of(bare_fn[10]), @builtin.size_of(policy[2][3]), @builtin.size_of(policy_wrapper),
+        apply_policy(policies.policies[0], 20), apply_policy(policies.policies[1], 20),
+        selected, projected, from_union, pointer(30),
+        field_offset() == __builtin_offsetof(static_pair, second),
+        slots_check(), stored_functions(), folded_stride, function_stride(),
+        @builtin.align_of(policy), __builtin_offsetof(policy, amount),
+        __builtin_offsetof(policy_wrapper, policies[1].alternate), @builtin.size_of(value_only));
+}
+
+comptime +type carrier(type S) = @strong struct : @comptime {
+    ^S initial;
+};
+
+comptime +type carrier_wrapper = struct : @comptime {
+    carrier(int) items[2];
+};
+
+comptime auto pack_carriers(^int a, ^int b) -> carrier_wrapper => {
+    .items = { { .initial = a }, { .initial = b } }
+};
+
+comptime +^int read_carriers(carrier_wrapper data) {
+    ^int first = data.items[0].initial;
+    ^int second = data.items[1].initial;
+    return emit (first + second);
+}
+
+comptime -^int inc_code(-^int code) => emit (code + 1);
+comptime +type staged_choice = enum union : @comptime {
+    some :: ^int,
+    none
+};
+
+comptime staged_choice choose_code(^int code) => staged_choice::some(code);
+
+comptime +^int unwrap_code(staged_choice choice) => match (choice) {
+    some(auto code) => code,
+    none() => emit 0,
+};
+
+comptime int force_code(-^int code) => code;
+static int specialize_code(comptime -^int code) => code;
+
+static void test_contextual_aggregate() {
+    int n = 39;
+    printf("ctx_agg %d %d\n",
+        read_carriers(pack_carriers(unwrap_code(choose_code(emit n)), emit 3)),
+        specialize_code(emit 10) + force_code(inc_code(emit 6)));
+}
+
+int main() {
+    test_comptime_aggregates();
+    test_contextual_aggregate();
+    return 0;
+}

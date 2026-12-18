@@ -1,0 +1,23 @@
+comptime type Field(type T) => struct { T value; };
+comptime type Wrap(type T) => struct { Field(T&) nested; };
+
+int inner(comptime type T, int x) {
+    Wrap(T) data;
+    return x;
+}
+
+int outer(comptime type T, comptime int N, int x) {
+    return inner(T, x + N);
+}
+
+int main() {
+    return outer(int, 7, 20) + outer(int, 7, 42);
+}
+
+/* CHL-ERROR: error[T0017] */
+/* CHL-ERROR: note: while instantiating 'Field(int&)' */
+/* CHL-ERROR: note: while instantiating 'Wrap(int)' */
+/* CHL-ERROR: note: instantiation stack */
+/* CHL-ERROR: inner at specialization_stack.chl:10 */
+/* CHL-ERROR: note: while specializing 'outer(T = int, N = 7)' */
+/* CHL-ERROR: specialization_stack.chl:14:12 */

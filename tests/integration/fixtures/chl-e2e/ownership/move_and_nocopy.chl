@@ -1,0 +1,151 @@
+/* CHL-STDOUT: copyable_reinit 2 */
+/* CHL-STDOUT-NEXT: nocopy_reinit 2 */
+/* CHL-STDOUT-NEXT: nocopy_loop 2 */
+/* CHL-STDOUT-NEXT: nocopy_branches 1 2 */
+/* CHL-STDOUT-NEXT: return_in_if 0 1 */
+/* CHL-STDOUT-NEXT: plain_copy 1 */
+/* CHL-STDOUT-NEXT: variant_move 1 1 1 0 1 7 1 */
+
+#include <stdio.h>
+
+struct copyable_struct {
+    int value;
+};
+
+struct nocopy_struct : @nocopy {
+    int value;
+};
+
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+static void consume_copyable(copyable_struct data) {}
+static int consume_nocopy(nocopy_struct data) { return data.value; }
+
+static void test_copyable_reinitialize() {
+    copyable_struct data = (copyable_struct) { .value = 1 };
+    consume_copyable(move data);
+    data = (copyable_struct) { .value = 2 };
+    printf("copyable_reinit %d\n", data.value);
+}
+
+static void test_nocopy_reinitialize() {
+    nocopy_struct data = (nocopy_struct) { .value = 1 };
+    consume_nocopy(move data);
+    data = (nocopy_struct) { .value = 2 };
+    printf("nocopy_reinit %d\n", consume_nocopy(move data));
+}
+
+static void test_nocopy_for_continue() {
+    int i = 0;
+    nocopy_struct data = (nocopy_struct) { .value = 1 };
+    for (; i < 1; i++) {
+        consume_nocopy(move data);
+        data = (nocopy_struct) { .value = 2 };
+        continue;
+    }
+    printf("nocopy_loop %d\n", consume_nocopy(move data));
+}
+
+static int move_both_branches(int cond) {
+    nocopy_struct data = (nocopy_struct) { .value = cond ? 1 : 2 };
+    if (cond) {
+        return consume_nocopy(move data);
+    } else {
+        return consume_nocopy(move data);
+    }
+}
+
+static void test_nocopy_move_both_branches() {
+    printf("nocopy_branches %d %d\n", move_both_branches(1), move_both_branches(0));
+}
+
+static void leak_nocopy(nocopy_struct data) {
+    @ownership.leak(data);
+}
+
+static int return_in_if_helper(int cond) {
+    nocopy_struct data = (nocopy_struct) { .value = 1 };
+    if (cond) {
+        leak_nocopy(move data);
+        return 0;
+        int impossible = data.value;
+    }
+    leak_nocopy(move data);
+    return 1;
+}
+
+static void test_return_in_if_block() {
+    printf("return_in_if %d %d\n", return_in_if_helper(1), return_in_if_helper(0));
+}
+
+struct empty_copyable {};
+static int take_empty(empty_copyable val) { return 1; }
+
+static void test_plain_struct_copy() {
+    empty_copyable val;
+    printf("plain_copy %d\n", take_empty(val));
+}
+
+enum union nocopy_slot : @nocopy {
+    held :: nocopy_struct,
+    vacant
+};
+
+enum union nodrop_holder : @nodrop {
+    some :: nodrop_struct,
+    none
+};
+
+static bool check_slot(nocopy_slot& slot) {
+    return slot is held(_);
+}
+
+static nodrop_holder build_holder(int value) {
+    nodrop_struct item = { .value = value };
+    return nodrop_holder::some(move item);
+}
+
+static int consume_slot(nocopy_slot slot) {
+    int tested = slot is held(_);
+    @ownership.leak(slot);
+    return tested;
+}
+
+static void test_variant_ownership_and_ctors() {
+    nocopy_struct token = { .value = 7 };
+    nocopy_slot slot = nocopy_slot::held(move token);
+    nocopy_struct other = { .value = 8 };
+    nocopy_slot designated = { .held = move other };
+    @ownership.leak(designated);
+
+    nodrop_struct first = { .value = 3 };
+    nodrop_holder holder = nodrop_holder::some(move first);
+    nodrop_holder (*make)(nodrop_struct) = nodrop_holder::some;
+    nodrop_struct second = { .value = 4 };
+    nodrop_holder stored = make(move second);
+
+    int t1 = slot is held(_);
+    int t2 = check_slot(slot);
+    int t3 = holder is some(_);
+    int t4 = holder is none();
+    nocopy_slot moved = move slot;
+    int still = moved is held(_);
+    int c1 = consume_slot(move moved);
+    int r1 = (build_holder(1)) is some(_);
+    @ownership.leak(holder);
+    @ownership.leak(stored);
+    printf("variant_move %d %d %d %d %d %d %d\n", t1, t2, t3, t4, c1, still * 7, r1);
+}
+
+int main() {
+    test_copyable_reinitialize();
+    test_nocopy_reinitialize();
+    test_nocopy_for_continue();
+    test_nocopy_move_both_branches();
+    test_return_in_if_block();
+    test_plain_struct_copy();
+    test_variant_ownership_and_ctors();
+    return 0;
+}

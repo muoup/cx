@@ -1,0 +1,9 @@
+/* CHL-ERROR: Cannot convert a null pointer to a non-null pointer */
+int nonnull* checked(int* raw) safe {
+    return raw as int nonnull*;
+}
+
+int main() {
+    checked(0);
+    return 0;
+}

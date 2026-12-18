@@ -24,29 +24,29 @@
 }
 
 /* Fills are unscoped since the generated markup uses plain class names. */
-:global(.b1) { fill: var(--cx-bush-1); }
-:global(.b2) { fill: var(--cx-bush-2); }
-:global(.b3) { fill: var(--cx-bush-3); }
-:global(.berry) { fill: var(--cx-berry); }
-:global(.fh) { fill: var(--cx-facet-hi); }
-:global(.fl) { fill: var(--cx-facet-lo); }
-:global(.dl) { fill: var(--cx-bush-3); }
+:global(.b1) { fill: var(--chl-bush-1); }
+:global(.b2) { fill: var(--chl-bush-2); }
+:global(.b3) { fill: var(--chl-bush-3); }
+:global(.berry) { fill: var(--chl-berry); }
+:global(.fh) { fill: var(--chl-facet-hi); }
+:global(.fl) { fill: var(--chl-facet-lo); }
+:global(.dl) { fill: var(--chl-bush-3); }
 
 .bush {
   position: absolute;
   overflow: visible;
 }
 
-.bush > g { transform-origin: 50% 50%; }
+.bush > g { transform-origin: 50% 50%; transform-box: view-box; }
 
-.topLeft { left: -30px; top: -34px; width: clamp(230px, 21vw, 400px); aspect-ratio: 1; }
-.topRight { right: -36px; top: -40px; width: clamp(330px, 30vw, 560px); aspect-ratio: 1; }
-.bottomLeft { left: -36px; bottom: -40px; width: clamp(320px, 29vw, 540px); aspect-ratio: 1; }
-.bottomRight { right: -30px; bottom: -34px; width: clamp(250px, 23vw, 430px); aspect-ratio: 1; }
+.topLeft { left: -30px; top: -34px; width: clamp(190px, 18vw, 320px); aspect-ratio: 1; }
+.topRight { right: -36px; top: -40px; width: clamp(300px, 26vw, 480px); aspect-ratio: 1; }
+.bottomLeft { left: -36px; bottom: -40px; width: clamp(270px, 24vw, 460px); aspect-ratio: 1; }
+.bottomRight { right: -30px; bottom: -34px; width: clamp(230px, 21vw, 390px); aspect-ratio: 1; }
 .topRight > g { transform: scaleX(-1); }
 .bottomLeft > g { transform: scaleY(-1); }
 .bottomRight > g { transform: scale(-1); }
-.bottomLeft.small { width: 220px; }
+.bottomLeft.small { width: min(170px, 14vw); opacity: 0.52; }
 
 .wind {
   position: absolute;
@@ -56,13 +56,13 @@
 }
 
 .far {
-  --leaf-opacity: 0.6;
+  --leaf-opacity: 0.38;
   --bob: 10px;
   --gust-h: 28px;
 }
 
 .near {
-  --leaf-opacity: 0.9;
+  --leaf-opacity: 0.58;
   --bob: 22px;
   --gust-h: 56px;
   --travel: calc(100vw + 200px);
@@ -105,7 +105,7 @@
 
 .gust path {
   fill: none;
-  stroke: var(--cx-bush-3);
+  stroke: var(--chl-bush-3);
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-dasharray: 28 200;
@@ -116,8 +116,8 @@
 
 @keyframes gust {
   0% { stroke-dashoffset: 28; opacity: 0; }
-  6% { opacity: 0.9; }
-  40% { stroke-dashoffset: -100; opacity: 0.9; }
+  6% { opacity: 0.44; }
+  40% { stroke-dashoffset: -100; opacity: 0.44; }
   46%, 100% { stroke-dashoffset: -100; opacity: 0; }
 }
 

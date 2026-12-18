@@ -1,0 +1,13 @@
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+enum union Result : @nocopy {
+    ok :: int,
+    err :: nodrop_struct
+};
+
+int main() {
+    Result value;
+    return 0;
+}

@@ -1,0 +1,17 @@
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+int main() {
+    nodrop_struct value = (nodrop_struct) {
+        .data = 1
+    };
+
+    nodrop_struct adopted = @unsafe(@ownership.adopt(value));
+    move adopted |> nodrop_struct::drop();
+    return 0;
+}
+
+void nodrop_struct::drop(nodrop_struct this) {
+    @ownership.leak(this);
+}

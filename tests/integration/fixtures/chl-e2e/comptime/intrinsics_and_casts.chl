@@ -1,0 +1,223 @@
+/* CHL-STDOUT: native 42 42 21.0 2 1 1 40 */
+/* CHL-STDOUT-NEXT: ct_queries 1 42 */
+/* CHL-STDOUT-NEXT: runtime_cap 4 1 */
+/* CHL-STDOUT-NEXT: str_concat 1 a0bcd0e 0 0 */
+/* CHL-STDOUT-NEXT: as_cast 1 */
+/* CHL-STDOUT-NEXT: computed_type 1 */
+/* CHL-STDOUT-NEXT: poly_ctx 1 1 1 */
+/* CHL-STDOUT-NEXT: fn_param 1 2 3 */
+
+#include <stdio.h>
+
+typedef int (*int_callback)(int);
+
+struct layout_pair {
+    int first;
+    long second;
+};
+
+static void test_native_intrinsics() {
+    int x = 40;
+    int y = 2;
+    int sum = @builtin.add(int, x, y);
+    int inferred = @builtin.add(_, x, y);
+    long wide = @builtin.cast.int(long, sum);
+    double half = @builtin.div(double, @builtin.cast.int_to_float(double, sum), 2.0);
+    int truncated = @builtin.cast.float_to_int(int, 2.75);
+    bool equal = @builtin.eq(int, sum, 42);
+    @internal.assert(@ownership.copy(equal), "sum is 42");
+    @internal.assert(inferred == sum, "inferred builtin add");
+    @internal.assert(int (*)(int) == int_callback, "abstract C function-pointer type");
+    @internal.assert(@builtin.eq(type, int (*)(int), int_callback), "typed equality");
+    @internal.assert(int != long, "type inequality");
+    @internal.assert(@builtin.offset_of(struct layout_pair, second) == 8, "offset_of");
+    @internal.assume(@ownership.copy(equal));
+
+    int* p = &x;
+    int* q = @builtin.add(int*, p, 1);
+    long elements = @builtin.sub(long, q, p);
+    char* bytes = @builtin.cast.bitcast(char*, p);
+    int* back = @builtin.cast.bitcast(int*, bytes);
+
+    printf("native %d %ld %.1f %d %d %ld %d\n",
+        sum, wide, half, truncated, equal, elements, *back);
+}
+
+comptime int twice_ct(comptime int v) => @builtin.add(int, v, v);
+
+comptime bool type_queries = @type.is_int(int)
+    && !@type.is_int(double)
+    && @type.is_float(double)
+    && @type.is_pointer(int*)
+    && @type.is_signed(int)
+    && !@type.is_signed(unsigned int)
+    && @type.is_reference(const int&)
+    && !@type.is_const(const int&)
+    && @type.is_const(const int)
+    && !@type.is_const(const int*)
+    && @type.pointer_inner(int*) == int
+    && @type.reference_inner(const int&) == const int
+    && @type.decay(const int&) == int
+    && @type.decay(int[4]) == int*
+    && @builtin.eq(type, @type.unqualify(const volatile int), int)
+    && @builtin.eq(_, @type.unqualify(const int* const), const int*)
+    && @type.unqualify(const int&) == const int&
+    && @type.type_of(5) == int
+    && int != long
+    && @builtin.size_of(long) == 8
+    && @builtin.align_of(int) == 4
+    && @builtin.offset_of(struct layout_pair, second) == 8
+    && @builtin.cast.int(long, 5) == 5L
+    && @builtin.cast.float(double, 1.5f) == 1.5;
+
+comptime int ct_doubled = twice_ct(21);
+
+static void test_native_intrinsic_evaluation() {
+    printf("ct_queries %d %d\n", (int)type_queries, ct_doubled);
+}
+
+static void test_unevaluated_runtime_capture() {
+    int runtime = 42;
+    usize size = comptime sizeof(runtime);
+    bool same = comptime @builtin.eq(type, @type.reference_inner(@type.type_of(runtime)), int);
+    printf("runtime_cap %zu %d\n", size, (int)same);
+}
+
+comptime const str ref* concat_prefix = "a\0b";
+comptime const str ref* concat_suffix(bool long_form) {
+    if (long_form) return "cd\0";
+    return "c";
+}
+comptime bool concat_unsized = @builtin.eq(type, @type.type_of(@temp.str_concat("a", "b")), str ref*);
+
+static void test_str_concat() {
+    const char* joined = @temp.str_concat(concat_prefix, @temp.str_concat(concat_suffix(true), "e"));
+    const char* empty = @temp.str_concat("", "");
+    printf("str_concat %d %c%d%c%c%c%d%c %d %d\n",
+        concat_unsized,
+        joined[0], joined[1], joined[2], joined[3], joined[4], joined[5], joined[6], joined[7],
+        empty[0]);
+}
+
+typedef @strong int strong_int;
+typedef @strong int& strong_int_ref;
+
+struct type_shape : @comptime { -type T; };
+comptime type_shape int_shape = { int };
+
+comptime type select_int(bool wide) => wide ? long : int;
+comptime type wrapped_strong(type T) => @strong T;
+
+static int& view_strong(strong_int& value) => value as int&;
+static const int& read_strong(const strong_int& value) => (const int&)value;
+static volatile int& volatile_view_strong(volatile strong_int& value) => value as volatile int&;
+static int& unwrap_strong_ref(strong_int_ref value) => (int&)value;
+static T& generic_view(wrapped_strong(_: T)& value) => value as T&;
+
+static void test_as_cast() {
+    strong_int value = 4 as strong_int;
+    auto first = &view_strong(value);
+    *first = 7;
+    auto second = &read_strong(value);
+    int projected = 2 * 3.9 as int_shape.T + 1;
+    int product = 5.9 as int * (1 + 1);
+    int grouped = 5.9 as (int) * 2;
+    int called = 4.9 as select_int(false);
+    int chained = 6.9 as int as strong_int as int;
+    int conditional = 8.9 as (false ? long : int);
+    int* pointer = 0 as int*;
+    wrapped_strong(int) wrapped = 5 as wrapped_strong(int);
+    generic_view(wrapped) = 11;
+    bool ok = *second == 7 && projected == 7 && product == 10 && grouped == 10 && called == 4
+        && chained == 6 && conditional == 8 && pointer == 0 && (wrapped as int) == 11;
+    volatile_view_strong(value) = 9;
+    printf("as_cast %d\n", (int)(ok && (int)value == 9));
+}
+
+comptime type alias_t = int;
+
+struct named_shape : @comptime {
+    -type T;
+    const str ref* header;
+};
+
+comptime named_shape client_shape = { int, "CLIENT" };
+comptime named_shape server_shape = { int, "SERVER" };
+
+struct t_counter {
+    alias_t T;
+};
+
+comptime type shape_payload(named_shape shape) => @strong @type(shape.T);
+
+static auto unwrap_payload(comptime named_shape shape, shape_payload(shape) value) -> @type(shape.T)
+    => (@type(shape.T)) value;
+
+comptime ^int copy_as_shape(named_shape shape, ^int input) => emit .{
+    @type(shape.T) value = input;
+    yield value;
+};
+
+static void test_computed_type() {
+    t_counter counter = { 0 };
+    t_counter* counter_ptr = &counter;
+    counter.T++;
+    counter_ptr->T++;
+
+    @type(client_shape.T) value = 42;
+    @type(client_shape.T)* pointer = &value;
+    shape_payload(client_shape) packet = (shape_payload(client_shape)) *pointer;
+    bool ok = counter.T == 2
+        && unwrap_payload(client_shape, packet) == 42
+        && copy_as_shape(client_shape, emit value) == 42
+        && @builtin.eq(type, @type(client_shape.T), int)
+        && @builtin.eq(type, @type(const int*), const int*)
+        && !@builtin.eq(type, shape_payload(client_shape), shape_payload(server_shape));
+    printf("computed_type %d\n", (int)ok);
+}
+
+comptime type poly_id(type T) => T;
+comptime type poly_first(type T, type U) => T;
+comptime type poly_output(type T) => T;
+comptime type poly_pair(type T, type U) = struct : @comptime {
+    T first;
+    U second;
+};
+
+comptime type poly_plain = poly_id(int);
+comptime type poly_indep = poly_id(-^int);
+comptime type poly_out = poly_output(int);
+comptime +type poly_ctx = poly_id(+^int);
+comptime +type poly_mixed = poly_first(int, +^int);
+comptime +type poly_mixed_pair = poly_pair(int, +^int);
+
+static void test_polymorphic_contextual_type() {
+    printf("poly_ctx %d %d %d\n",
+        @builtin.eq(type, poly_plain, int),
+        @builtin.eq(type, poly_indep, -^int) && @builtin.eq(type, poly_out, int),
+        @builtin.eq(type, poly_ctx, ^int));
+}
+
+comptime T ct_fn_id(type T, T value) => value;
+comptime int ct_fn_val = ct_fn_id(int, 1);
+
+comptime ^void ct_each(type T = _, ^T first, ^T second, fn callback(^T) -> ^void)
+    => emit .{ callback(first); callback(second); };
+
+static void test_comptime_fn_type_parameter() {
+    printf("fn_param %d", ct_fn_val);
+    ct_each(emit 2, emit 3, |^auto item| => emit printf(" %d", item));
+    printf("\n");
+}
+
+int main() {
+    test_native_intrinsics();
+    test_native_intrinsic_evaluation();
+    test_unevaluated_runtime_capture();
+    test_str_concat();
+    test_as_cast();
+    test_computed_type();
+    test_polymorphic_contextual_type();
+    test_comptime_fn_type_parameter();
+    return 0;
+}

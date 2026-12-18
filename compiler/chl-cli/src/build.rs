@@ -1,0 +1,142 @@
+use crate::{help::Topic, log::error};
+use chl_log::CHLResult;
+use std::path::PathBuf;
+use std::process::{Command as ProcessCommand, ExitCode};
+
+use chl_pipeline::project;
+use chl_pipeline_data::config::{
+    find_project_root, load_project, ProjectConfig, TargetKind, CONFIG_FILE, DEBUG_PROFILE,
+};
+use chl_pipeline_data::package::Packages;
+use chl_pipeline_data::{BuildConfig, CompilationMode, CompilerBackend};
+
+use crate::{
+    args::{BuildArgs, RunArgs},
+    setup_internal_directory,
+};
+
+pub(crate) fn run_project(args: RunArgs) -> CHLResult<ExitCode> {
+    let project = load(Topic::Run)?;
+    let selected = match args.build.targets.first() {
+        Some(name) => {
+            let index = target_index(&project, name, Topic::Run)?;
+            if project.targets[index].kind == TargetKind::FfiLib {
+                return Err(error(
+                    format!("'{name}' is an ffi-lib and cannot be run"),
+                    Some(Topic::Run),
+                ));
+            }
+            index
+        }
+        None => match project.executables().as_slice() {
+            [index] => *index,
+            [] => {
+                return Err(error(
+                    "the project has no executable to run",
+                    Some(Topic::Run),
+                ))
+            }
+            several => {
+                let names = several
+                    .iter()
+                    .map(|index| format!("  {}", project.targets[*index].name))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                return Err(error(
+                    format!("the project has several executables; pass one to 'chl run'\n{names}"),
+                    Some(Topic::Run),
+                ));
+            }
+        },
+    };
+
+    let outputs = build(&project, args.build, &[selected])?;
+    let executable = &outputs[0];
+    let status = ProcessCommand::new(executable)
+        .args(&args.executable_args)
+        .status()
+        .map_err(|err| {
+            error(
+                format!("failed to run {}: {err}", executable.display()),
+                None,
+            )
+        })?;
+    Ok(ExitCode::from(status.code().unwrap_or(1) as u8))
+}
+
+pub fn build_project(args: BuildArgs, topic: Topic) -> CHLResult<Vec<PathBuf>> {
+    let project = load(topic)?;
+    let selected = match args.targets.is_empty() {
+        true => project.selectable().collect(),
+        false => args
+            .targets
+            .iter()
+            .map(|name| target_index(&project, name, topic))
+            .collect::<CHLResult<Vec<_>>>()?,
+    };
+    if selected.is_empty() {
+        return Err(error("the project has no targets to build", Some(topic)));
+    }
+    build(&project, args, &selected)
+}
+
+fn load(topic: Topic) -> CHLResult<ProjectConfig> {
+    let invocation_directory = std::env::current_dir()
+        .map_err(|err| error(format!("failed to get current directory: {err}"), None))?;
+    let root = find_project_root(&invocation_directory).ok_or_else(|| {
+        error(
+            format!("no {CONFIG_FILE} found; this command requires a project file"),
+            Some(topic),
+        )
+    })?;
+    load_project(&root)
+}
+
+fn target_index(project: &ProjectConfig, name: &str, topic: Topic) -> CHLResult<usize> {
+    project
+        .target(name)
+        .ok_or_else(|| error(format!("unknown target '{name}'"), Some(topic)))
+}
+
+fn build(project: &ProjectConfig, args: BuildArgs, selected: &[usize]) -> CHLResult<Vec<PathBuf>> {
+    let name = args.profile.as_deref().unwrap_or(DEBUG_PROFILE);
+    let profile = project
+        .profile(name)
+        .ok_or_else(|| error(format!("unknown profile '{name}'"), None))?;
+    let mut common = args.common;
+    common.settings = common.settings.inherit(&profile.settings);
+    let compiler = common.compiler();
+    check_backend(compiler.backend)?;
+
+    let base = BuildConfig {
+        compiler,
+        compilation_mode: CompilationMode::Executable,
+        output: project.root.clone(),
+        internal_directory: setup_internal_directory(&project.root)?,
+        packages: Packages::new(Vec::new(), None),
+
+        link_entries: vec![],
+        native_objects: vec![],
+        header_modules: Default::default(),
+        core_adapter: common.core_adapter,
+        verbose: common.verbose,
+        dump: common.dump,
+        module_mode: true,
+        record_lsp_data: false,
+    };
+
+    project::build(&base, project, profile, selected)
+}
+
+fn check_backend(backend: CompilerBackend) -> CHLResult<()> {
+    match backend {
+        CompilerBackend::Cranelift => Ok(()),
+        #[cfg(feature = "backend-llvm")]
+        CompilerBackend::LLVM => Ok(()),
+        #[cfg(not(feature = "backend-llvm"))]
+        CompilerBackend::LLVM => Err(error(
+            "LLVM backend is not enabled in this build; rebuild chl with the 'backend-llvm' feature",
+            None,
+        )),
+    }
+}

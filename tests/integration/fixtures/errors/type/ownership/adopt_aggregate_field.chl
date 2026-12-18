@@ -1,0 +1,9 @@
+#include <stdlib.h>
+struct nodrop_struct : @nodrop { int data; };
+struct Holder { nodrop_struct& reference; };
+int main() {
+    nodrop_struct* ptr = malloc(sizeof(nodrop_struct));
+    *ptr = (nodrop_struct){ .data = 1 };
+    Holder holder = { .reference = @unsafe(@ownership.adopt(*ptr)) };
+    return holder.reference.data;
+}

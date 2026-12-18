@@ -1,0 +1,272 @@
+/* CHL-STDOUT: by_value 42 799 1 15 42 7 8 5 6 9 */
+/* CHL-STDOUT-NEXT: constexpr_fn 9 runtime branch 0 */
+/* CHL-STDOUT-NEXT: callstages 42 42 42 */
+/* CHL-STDOUT-NEXT: blockstage 42 */
+/* CHL-STDOUT-NEXT: iforce_imap 42 42 */
+/* CHL-STDOUT-NEXT: ct_control 11 22 42 -1 60 30 40 40 50 312 */
+/* CHL-STDOUT-NEXT: ct_prefix 13 28 14 12 10 10 */
+/* CHL-STDOUT-NEXT: single_eval 1 9 */
+/* CHL-STDOUT-NEXT: ret_conv 44 3 44 1 2 2 42 */
+
+#include <stdio.h>
+import std::optional as std;
+
+constexpr int ct_increment(int value) {
+    value += 1;
+    return value;
+}
+
+comptime int nested_comptime(int value) {
+    return ct_increment(ct_increment(value));
+}
+
+constexpr int ct_overwrite(int value) {
+    value = 99;
+    return value;
+}
+
+comptime int isolation_check() {
+    int original = 7;
+    int changed = ct_overwrite(original);
+    return original * 100 + changed;
+}
+
+constexpr int ct_identity(int value) => value;
+
+comptime int single_evaluation() {
+    int calls = 0;
+    int result = ct_identity(calls++);
+    return result * 100 + calls;
+}
+
+comptime int preconditioned(int value) where pre: (value > 0) => value + 2;
+comptime int postconditioned(int value) where post(result): (result > value) => value + 3;
+
+constexpr int sum_to(int value) {
+    if (value <= 0) return 0;
+    return value + sum_to(value - 1);
+}
+
+comptime type integer_type() => int;
+comptime type integer_alias = integer_type();
+
+comptime int nested_result = nested_comptime(40);
+comptime int isolation_result = isolation_check();
+comptime int single_result = single_evaluation();
+comptime int recursive_result = sum_to(5);
+comptime int precondition_result = preconditioned(5);
+comptime int postcondition_result = postconditioned(5);
+
+struct int_pair { int left; int right; };
+
+comptime int_pair update_pair(int_pair pair) {
+    pair.left += 1;
+    return pair;
+}
+
+comptime int_pair original_pair = { .left = 5, .right = 9 };
+comptime int_pair changed_pair = update_pair(original_pair);
+
+static void test_by_value_calls() {
+    integer_alias type_result = 42;
+    printf("by_value %d %d %d %d %d %d %d %d %d %d\n",
+        nested_result, isolation_result, single_result, recursive_result, type_result,
+        precondition_result, postcondition_result,
+        original_pair.left, changed_pair.left, changed_pair.right);
+}
+
+constexpr int choose_branch(int n);
+
+constexpr int choose_branch(int n) {
+    if (n > 0) return n * n;
+    printf("runtime branch ");
+    return 0;
+}
+
+static void test_constexpr_function() {
+    int constant = comptime choose_branch(3);
+    printf("constexpr_fn %d ", constant);
+    int runtime = choose_branch(0);
+    printf("%d\n", runtime);
+}
+
+constexpr int ct_twice(int value) => 2 * value;
+comptime -^int calculate_twice(int value) => ct_twice(emit value);
+comptime ^int apply_twice(^int value) => ct_twice(value);
+
+static void test_constexpr_callstages() {
+    int value = 21;
+    printf("callstages %d %d %d\n", calculate_twice(21), apply_twice(emit value), ct_twice(emit value));
+}
+
+constexpr int apply_blockstage(int value, comptime fn func(int) -> int) {
+    if (value < 0) return 0;
+    return func(value);
+}
+
+comptime ^int plus_blockstage(^int value, ^int delta) => apply_blockstage(value, |^int x| => emit (x + delta));
+
+static void test_constexpr_blockstage() {
+    int delta = 22;
+    int value = 20;
+    printf("blockstage %d\n", plus_blockstage(emit value, emit delta));
+}
+
+comptime int ct_force_opt() {
+    -^std::opt(int) code = emit std::opt(int)::some(20);
+    std::opt(int) value = std::opt::map(code, |-^int x| => emit (x + 22));
+    return match (move value) { some(auto n) => n, none() => 0 };
+}
+
+comptime -^std::opt(int) ct_imap_opt(-^std::opt(int) value, -^int delta)
+    => std::opt::map(value, |-^int x| => emit (x + delta));
+
+static void test_constexpr_iforce_imap() {
+    auto value = ct_imap_opt(emit std::opt(int)::some(20), emit 22);
+    printf("iforce_imap %d %d\n", ct_force_opt(), std::opt::unwrap(move value));
+}
+
+comptime int ct_match_choose(int value) {
+    return match (value) {
+        1 => 11,
+        auto other => other + 20,
+    };
+}
+
+comptime int ct_match_unwrap(std::opt(int) value) {
+    return match (move value) {
+        some(auto inner) => inner + 1,
+        none() => -1,
+    };
+}
+
+comptime int ct_classify_switch(int value) {
+    int result = 0;
+    switch (value) {
+        case 1: result += 10;
+        default: result += 20;
+        case 2: result += 30; break;
+        case 3:
+        case 4: result += 40; break;
+    }
+    return result;
+}
+
+comptime int ct_count_loop() {
+    int result = 0;
+    for (int i = 0; i < 4; i++) {
+        switch (i) {
+            case 1: continue;
+            case 2: result += 10; break;
+            default: result += 1;
+        }
+        result += 100;
+    }
+    return result;
+}
+
+static void test_comptime_control_flow() {
+    printf("ct_control %d %d %d %d %d %d %d %d %d %d\n",
+        ct_match_choose(1), ct_match_choose(2),
+        ct_match_unwrap(std::opt(int)::some(41)), ct_match_unwrap(std::opt(int)::none()),
+        ct_classify_switch(1), ct_classify_switch(2), ct_classify_switch(3),
+        ct_classify_switch(4), ct_classify_switch(9),
+        ct_count_loop());
+}
+
+struct width_box { int value; };
+constexpr int ct_square(int n) => n * n;
+static int add_ints(int a, int b) => a + b;
+
+comptime int ct_accumulate(bool enabled) {
+    int n = 1;
+    comptime if (enabled) n += 2;
+    else n += 4;
+    comptime match (n) {
+        3 => n += 2,
+        _ => n += 10,
+    }
+    comptime .{ n *= 2; };
+    comptime if (enabled) return n;
+    return n - 24;
+}
+
+static void test_comptime_prefix() {
+    int runtime = ct_accumulate(false);
+    comptime if (true) {
+        @internal.assert(ct_square(2) == 4, "comptime if");
+    } else {
+        @internal.assert(runtime == 0, "unselected arm");
+    }
+    comptime match (1) {
+        1 => @internal.assert(ct_square(3) == 9, "comptime match"),
+        _ => @internal.assert(runtime == 0, "unselected arm"),
+    }
+    int call = comptime ct_square(3) + ct_square(2);
+    int block = comptime .{
+        int n = ct_square(5);
+        n += 3;
+        yield n;
+    };
+    int matched = comptime match (4) {
+        4 => 14,
+        _ => runtime,
+    };
+    struct width_box typed = comptime .{ yield { .value = 12 }; };
+    int comma = add_ints(comptime ct_square(2), runtime);
+    printf("ct_prefix %d %d %d %d %d %d\n",
+        call, block, matched, typed.value, ct_accumulate(true), comma);
+}
+
+comptime int calculate_single_eval() {
+    int count = 0;
+    int target = 0;
+    auto reference = &target;
+    *reference = (count += 1, 9);
+    return count * 10 + target;
+}
+comptime int single_eval_result = calculate_single_eval();
+
+static void test_assignment_single_evaluation() {
+    printf("single_eval %d %d\n", single_eval_result / 10, single_eval_result % 10);
+}
+
+comptime unsigned char narrow_byte() => 300;
+comptime int truncate_double() => 3.75;
+comptime ^unsigned char staged_narrow() => emit 300;
+static void noop_fn() {}
+static void implicit_void() => noop_fn();
+static int implicit_yield() => .{ yield 42; };
+
+static int rt_positive(int x) safe
+where pre: (x > 0), post(result): (result > x)
+{
+    return x + 1;
+}
+
+comptime int ct_positive(int x)
+where pre: (x > 0), post(result): (result > x)
+{
+    return x + 1;
+}
+
+static void test_return_conversions() {
+    implicit_void();
+    auto staged = staged_narrow();
+    printf("ret_conv %d %d %d %d %d %d %d\n",
+        narrow_byte(), truncate_double(), staged, (int)sizeof(staged),
+        rt_positive(1), ct_positive(1), implicit_yield());
+}
+
+int main() {
+    test_by_value_calls();
+    test_constexpr_function();
+    test_constexpr_callstages();
+    test_constexpr_blockstage();
+    test_constexpr_iforce_imap();
+    test_comptime_control_flow();
+    test_comptime_prefix();
+    test_assignment_single_evaluation();
+    test_return_conversions();
+    return 0;
+}

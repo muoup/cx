@@ -1,6 +1,9 @@
-use cx_pipeline::standard_compilation;
-use cx_pipeline_data::{
-    ArchitectureConfig, CompilationMode, CompilerBackend, CompilerConfig, OptimizationLevel,
+use chl_log::error::CHLError;
+use chl_log::CHLResult;
+use chl_pipeline::compile;
+use chl_pipeline_data::package::{PackageId, Packages};
+use chl_pipeline_data::{
+    BuildConfig, CompilationMode, CompilerBackend, CompilerConfig, OptimizationLevel,
 };
 use std::fmt::{Display, Formatter};
 use std::path::{Path, PathBuf};
@@ -16,7 +19,7 @@ pub struct TestTempDir {
 impl TestTempDir {
     pub fn new(test_name: &str) -> Self {
         let unique_id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join("cx-test-suite").join(format!(
+        let path = std::env::temp_dir().join("chl-test-suite").join(format!(
             "{}-{}-{}",
             sanitize_name(test_name),
             std::process::id(),
@@ -29,6 +32,12 @@ impl TestTempDir {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    pub(crate) fn internal_directory(&self) -> PathBuf {
+        let internal_directory = self.path.join("internal");
+        std::fs::create_dir_all(&internal_directory).expect("failed to create internal directory");
+        internal_directory
     }
 }
 
@@ -59,32 +68,34 @@ impl Display for CompilationFailure {
 pub fn compiler_config(
     backend: CompilerBackend,
     output: PathBuf,
-    working_directory: &Path,
+    source_root: &Path,
     internal_directory: &Path,
     compilation_mode: CompilationMode,
-) -> CompilerConfig {
-    CompilerConfig {
-        architecture: ArchitectureConfig::native(),
-        backend,
-        optimization_level: match backend {
-            CompilerBackend::Cranelift => OptimizationLevel::O0,
-            CompilerBackend::LLVM => OptimizationLevel::O1,
+) -> (BuildConfig, PackageId) {
+    let (packages, package) =
+        Packages::standalone(source_root.to_path_buf(), vec![], vec![], None);
+    let config = BuildConfig {
+        compiler: CompilerConfig {
+            optimization_level: match backend {
+                CompilerBackend::Cranelift => OptimizationLevel::O0,
+                CompilerBackend::LLVM => OptimizationLevel::O1,
+            },
+            ..CompilerConfig::new(backend)
         },
-        require_explicit_return: None,
         output,
-        unsafe_mode: false,
         compilation_mode,
         verbose: false,
         dump: false,
-        working_directory: working_directory.to_path_buf(),
         internal_directory: internal_directory.to_path_buf(),
+        packages,
         module_mode: true,
-        project_config: None,
+        record_lsp_data: false,
         link_entries: vec![],
         native_objects: vec![],
-        include_dirs: vec![],
-        predefined_macros: vec![],
-    }
+        header_modules: Default::default(),
+        core_adapter: None,
+    };
+    (config, package)
 }
 
 pub fn compile_file(
@@ -93,50 +104,70 @@ pub fn compile_file(
     compilation_mode: CompilationMode,
     temp_dir: &TestTempDir,
 ) -> Result<CompilationResult, CompilationFailure> {
-    let working_directory = input
+    let (config, package) = file_config(input, backend, compilation_mode, temp_dir);
+    timed_compilation(config, |config| compile(config, package, &[input.to_path_buf()]).map(drop))
+}
+
+/// [`compile_file`] at `optimization_level` instead of the backend's test default.
+pub fn compile_file_at(
+    input: &Path,
+    backend: CompilerBackend,
+    optimization_level: OptimizationLevel,
+    compilation_mode: CompilationMode,
+    temp_dir: &TestTempDir,
+) -> Result<CompilationResult, CompilationFailure> {
+    let (mut config, package) = file_config(input, backend, compilation_mode, temp_dir);
+    config.compiler.optimization_level = optimization_level;
+    timed_compilation(config, |config| compile(config, package, &[input.to_path_buf()]).map(drop))
+}
+
+fn file_config(
+    input: &Path,
+    backend: CompilerBackend,
+    compilation_mode: CompilationMode,
+    temp_dir: &TestTempDir,
+) -> (BuildConfig, PackageId) {
+    let source_root = input
         .parent()
         .expect("test source should have a parent directory");
-    let internal_directory = temp_dir.path().join("internal");
-    std::fs::create_dir_all(&internal_directory).expect("failed to create internal directory");
-    let output = temp_dir.path().join("case.out");
-    let config = compiler_config(
+    compiler_config(
         backend,
-        output.clone(),
-        working_directory,
-        &internal_directory,
+        temp_dir.path().join("case.out"),
+        source_root,
+        &temp_dir.internal_directory(),
         compilation_mode,
-    );
+    )
+}
+
+pub(crate) fn timed_compilation(
+    config: BuildConfig,
+    compile: impl FnOnce(BuildConfig) -> CHLResult<()>,
+) -> Result<CompilationResult, CompilationFailure> {
+    let output = config.output.clone();
     let start = Instant::now();
 
-    match standard_compilation(config, base_file_name(input)) {
+    match compile(config) {
         Ok(()) => Ok(CompilationResult {
             output,
             elapsed: start.elapsed(),
         }),
-        Err(error) => {
-            let mut rendered = Vec::new();
-            error
-                .output(&mut rendered)
-                .expect("failed to render compiler error");
-
-            Err(CompilationFailure {
-                code: error.code(),
-                message: error.message(),
-                rendered: String::from_utf8_lossy(&rendered).into_owned(),
-                elapsed: start.elapsed(),
-            })
-        }
+        Err(error) => Err(CompilationFailure::new(&error, start.elapsed())),
     }
 }
 
-pub fn base_file_name(input: &Path) -> &Path {
-    Path::new(
-        input
-            .file_name()
-            .expect("missing file name for test case")
-            .to_str()
-            .expect("test file name was not valid UTF-8"),
-    )
+impl CompilationFailure {
+    pub(crate) fn new(error: &CHLError, elapsed: Duration) -> Self {
+        let mut rendered = Vec::new();
+        error
+            .output(&mut rendered)
+            .expect("failed to render compiler error");
+        Self {
+            code: error.code(),
+            message: error.message(),
+            rendered: String::from_utf8_lossy(&rendered).into_owned(),
+            elapsed,
+        }
+    }
 }
 
 fn sanitize_name(name: &str) -> String {

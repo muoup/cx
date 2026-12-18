@@ -1,0 +1,134 @@
+/* CHL-STDOUT: views 42 42 42 1 1 */
+/* CHL-STDOUT-NEXT: pull_stream 42 22 */
+/* CHL-STDOUT-NEXT: tap_inspect 5 5 */
+/* CHL-STDOUT-NEXT: owning_stream first 1 3 1 4 | released 6 | exhausted 1 5 1 6 | returned 42 1 2 1 6 */
+
+#include <stdio.h>
+import std::{collections::{array, vector}, collections::span, optional, functional, stream, stream::pull} as std;
+
+static void test_collection_views() {
+    auto array = std::array::new(int, 2);
+    std::array::at(array, 1) = 41;
+    if (std::array::get(array, 1) is some(auto element)) (*element)++;
+    auto items = std::array::as_span(array);
+    int ref* first;
+    first = std::span::first(items) |> std::opt::unwrap();
+    auto last = std::span::last(items) |> std::opt::unwrap();
+    if (*first != 0 || *last != 42) return;
+    auto tail = std::span::subspan(items, 1, 1) |> std::opt::unwrap();
+    auto vector = std::vector::from_span(std::span::as_const(tail));
+    printf("views %d %d %d %d %d\n",
+        array.data[1], std::span::at(tail, 0), std::vector::at(vector, 0),
+        std::span::subspan(items, (usize)-1, 2) is none(),
+        std::span::subspan(items, 2, 0) is some(_));
+    std::vector::drop(move vector);
+}
+
+static void test_contextual_pull_stream() {
+    auto values = std::vector::new(int);
+    values |> std::vector::push(20);
+    values |> std::vector::push(22);
+    int total = 0;
+    std::vector::for_each(emit values) <| |^int& item| => emit .{
+        total += item;
+        item += 2;
+    };
+    printf("pull_stream %d %d\n", total, std::vector::at(values, 0));
+    move values |> std::vector::drop();
+}
+
+static int read_int_ref(int& value) => value;
+
+static void test_functional_tap_inspect() {
+    int input = 4;
+    int tapped = read_int_ref(input) |> std::tap(|^auto& value| => emit .{
+        value += 1;
+    });
+    int observed = 0;
+    int inspected = move tapped |> std::inspect(|^auto& value| => emit .{
+        observed = value;
+    });
+    printf("tap_inspect %d %d\n", inspected, observed);
+}
+
+struct stream_item : @nodrop { int value; };
+int stream_init;
+int stream_steps;
+int stream_epilogues;
+int stream_dropped;
+
+void stream_item::drop(stream_item this) {
+    stream_dropped += this.value;
+    @ownership.leak(this);
+}
+
+comptime std::pull_stream(std::vector(stream_item), stream_item) make_items() => {
+    .initial = emit .{
+        stream_init++;
+        auto values = std::vector::new(stream_item);
+        for (int n = 1; n <= 3; n++) {
+            std::vector::push(values, (stream_item) { n });
+        }
+        yield move values;
+    },
+    .next = |^std::vector(stream_item)& values| => emit .{
+        if (++stream_steps == 1) yield _::skip();
+        yield match (std::vector::pop(values)) {
+            some(auto value) => _::value(move value),
+            none() => _::stop(),
+        };
+    },
+    .elem_epilogue = _::none(),
+    .state_epilogue = _::some(|^std::vector(stream_item) values| => emit .{
+        stream_epilogues++;
+        std::vector::drop_with(values, stream_item::drop);
+    }),
+};
+
+static void reset_stream_counters() {
+    stream_init = 0;
+    stream_steps = 0;
+    stream_epilogues = 0;
+    stream_dropped = 0;
+}
+
+static int return_from_sink() {
+    make_items() |> std::stream::to_push() |> std::stream::for_each(|^stream_item value| => emit .{
+        stream_item::drop(value);
+        return 42;
+    })!;
+    return 0;
+}
+
+static void test_owning_stream() {
+    reset_stream_counters();
+    std::opt(stream_item) found = make_items()
+        |> std::stream::pull_filter(|^stream_item& value| => emit (value.value != 3), .drop = _::some(stream_item::drop))
+        |> std::stream::to_push()
+        |> std::stream::find_first(|^stream_item& value| => emit (value.value == 2), .drop = _::some(stream_item::drop));
+    int f1 = stream_init, f2 = stream_steps, f3 = stream_epilogues, f4 = stream_dropped;
+    stream_item::drop(std::opt::unwrap(move found));
+    int rel = stream_dropped;
+
+    reset_stream_counters();
+    make_items()
+        |> std::stream::pull_map(|^stream_item value| => value)
+        |> std::stream::to_push()
+        |> std::stream::map(|^stream_item value| => value)
+        |> std::stream::for_each(stream_item::drop);
+    int e1 = stream_init, e2 = stream_steps, e3 = stream_epilogues, e4 = stream_dropped;
+
+    reset_stream_counters();
+    int ret = return_from_sink();
+    printf("owning_stream first %d %d %d %d | released %d | exhausted %d %d %d %d | returned %d %d %d %d %d\n",
+        f1, f2, f3, f4, rel, e1, e2, e3, e4, ret,
+        stream_init, stream_steps, stream_epilogues, stream_dropped);
+}
+
+int main() {
+    test_collection_views();
+    test_contextual_pull_stream();
+    test_functional_tap_inspect();
+    test_owning_stream();
+    return 0;
+}

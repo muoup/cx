@@ -1,0 +1,14 @@
+struct nocopy_struct : @nocopy {
+    int data;
+};
+
+nocopy_struct& pass(nocopy_struct& value) {
+    return value;
+}
+
+int main() {
+    nocopy_struct resource = (nocopy_struct) { .data = 1 };
+    auto copied = @ownership.copy(pass(resource));
+    @unsafe(@ownership.leak(resource));
+    return 0;
+}

@@ -1,0 +1,13 @@
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+int main() {
+    nodrop_struct* ptr = malloc(sizeof(nodrop_struct));
+    ptr->data = 1;
+    nodrop_struct value = @unsafe(@ownership.adopt(*ptr));
+    free(ptr);
+    return 0;
+}
+
+#include <stdlib.h>

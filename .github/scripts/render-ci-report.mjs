@@ -1,13 +1,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const root = process.env.CX_REPORT_DIR || "publisher-input";
+const root = process.env.CHL_REPORT_DIR || "publisher-input";
 const event = readJson(process.env.GITHUB_EVENT_PATH) || {};
 const workflowRun = event.workflow_run || {};
 const pullRequest = readJson(path.join(root, "pull-request.json")) || {};
 const metadata = readJson(path.join(root, "pr", "metadata.json"));
 const pullRequestNumber = Number(pullRequest.number || 0);
-const outputPath = process.env.CX_REPORT_OUTPUT || path.join(root, "comment.md");
+const outputPath = process.env.CHL_REPORT_OUTPUT || path.join(root, "comment.md");
 
 if (!pullRequestNumber) {
   fs.writeFileSync(outputPath, "");
@@ -33,8 +33,8 @@ const usableReport = artifactIssue ? null : report;
 const baselineCases = indexCases(baselineReport);
 
 const lines = [
-  "<!-- cx-ci-report -->",
-  `## CX CI · ${status(workflowRun.conclusion)}`,
+  "<!-- chl-ci-report -->",
+  `## Chloro CI · ${status(workflowRun.conclusion)}`,
   "",
   `Commit: ${link(commit.slice(0, 8), commit ? `${repositoryUrl}/commit/${commit}` : "")} · ${link("View workflow run", runUrl)}`,
   `Pull request: ${link(`#${pullRequestNumber}`, pullRequest.html_url || `${repositoryUrl}/pull/${pullRequestNumber}`)}`,
@@ -60,20 +60,71 @@ if (artifactIssue) {
 } else if (!usableReport?.cases || !Array.isArray(usableReport.cases)) {
   lines.push("Benchmark artifact was unavailable; see the benchmark job logs for details.");
 } else {
-  lines.push("| Case | Backend | Compile | Δ | Execute | Δ |");
-  lines.push("| --- | --- | ---: | ---: | ---: | ---: |");
+  const reference = usableReport.reference;
+  const referenceCases = new Map(
+    usableReport.cases.filter((result) => result.reference).map((result) => [subjectKey(result), result]),
+  );
+  const table = (subject, timings, results) => {
+    const columns = timings.flatMap((timing) => {
+      const title = timing[0].toUpperCase() + timing.slice(1);
+      return reference ? [title, "Δ", `vs ${reference.command}`] : [title, "Δ"];
+    });
+    const rows = [
+      `| ${subject} | Backend | ${columns.map(cell).join(" | ")} |`,
+      `| --- | --- |${" ---: |".repeat(columns.length)}`,
+    ];
 
-  for (const result of usableReport.cases) {
-    const baseline = baselineCases.get(caseKey(result));
+    for (const result of results) {
+      const baseline = baselineCases.get(caseKey(result));
+      const referenceResult = result.reference ? null : referenceCases.get(subjectKey(result));
+      const cells = timings.flatMap((timing) => {
+        const current = result[timing];
+        const timingCells = [formatTiming(current), formatDelta(medianOf(current), medianOf(baseline?.[timing]))];
+        if (reference) {
+          timingCells.push(formatRatio(medianOf(current), medianOf(referenceResult?.[timing])));
+        }
+        return timingCells;
+      });
+      rows.push(`| ${cell(result.workload ?? result.case)} | ${cell(result.backend)} | ${cells.map(cell).join(" | ")} |`);
+    }
+    return rows;
+  };
+
+  lines.push(
+    ...table(
+      "Case",
+      ["compile", "execute"],
+      usableReport.cases.filter((result) => result.workload == null),
+    ),
+  );
+
+  if (reference) {
     lines.push(
-      `| ${cell(result.case)} | ${cell(result.backend)} | ${cell(formatTiming(result.compile))} | ${cell(formatDelta(result.compile?.mean_ms, baseline?.compile?.mean_ms))} | ${cell(formatTiming(result.execute))} | ${cell(formatDelta(result.execute?.mean_ms, baseline?.execute?.mean_ms))} |`,
+      "",
+      `\`vs ${cell(reference.command)}\` compares each chl time with the \`${cell(reference.command)}\` time (${cell(reference.version)}).`,
+    );
+  }
+
+  const workloads = new Map();
+  for (const result of usableReport.cases.filter((result) => result.workload != null)) {
+    workloads.set(result.case, [...(workloads.get(result.case) || []), result]);
+  }
+  for (const [name, results] of workloads) {
+    lines.push(
+      "",
+      "<details>",
+      `<summary>${escapeHtml(name)} workloads</summary>`,
+      "",
+      ...table("Workload", ["execute"], results),
+      "",
+      "</details>",
     );
   }
 
   if (baselineReport?.cases && baselineMetadata) {
     const baselineBranch = baselineMetadata.base_branch || pullRequest.base?.ref || "base";
     const baselineCommit = baselineReport.commit || baselineMetadata.source_sha || "";
-    const baselineRunId = process.env.CX_BASELINE_RUN_ID || "";
+    const baselineRunId = process.env.CHL_BASELINE_RUN_ID || "";
     const baselineRunUrl = baselineRunId ? `${repositoryUrl}/actions/runs/${baselineRunId}` : "";
     lines.push(
       "",
@@ -130,23 +181,45 @@ function indexCases(reportDocument) {
 }
 
 function caseKey(result) {
-  return `${result?.case || ""}\u0000${result?.backend || ""}`;
+  return `${subjectKey(result)}\u0000${result?.backend || ""}`;
+}
+
+function subjectKey(result) {
+  return `${result?.case || ""}\u0000${result?.workload || ""}`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>]/g, (character) => `&#${character.charCodeAt(0)};`);
+}
+
+function formatRatio(current, reference) {
+  if (!Number.isFinite(current) || !Number.isFinite(reference) || current <= 0 || reference <= 0) {
+    return "—";
+  }
+  const ratio = current / reference;
+  const factor = Math.max(ratio, 1 / ratio).toFixed(2);
+  if (factor === "1.00") {
+    return "same";
+  }
+  return `${factor}× ${ratio > 1 ? "slower" : "faster"}`;
 }
 
 function formatTiming(timing) {
-  if (!timing || !Number.isFinite(timing.mean_ms)) {
+  if (!timing) {
+    return "—";
+  }
+  const median = medianOf(timing);
+  if (!Number.isFinite(median)) {
     return "n/a";
   }
 
-  const margin = Number.isFinite(timing.margin_of_error_ms)
-    ? timing.margin_of_error_ms
-    : marginOfError(timing.samples_ms);
-  const useSeconds = timing.mean_ms >= 1000;
+  const useSeconds = median >= 1000;
   const divisor = useSeconds ? 1000 : 1;
   const unit = useSeconds ? "s" : "ms";
-  const formattedMargin = Number.isFinite(margin) ? (margin / divisor).toFixed(2) : "n/a";
+  const spread = spreadOf(timing);
+  const formattedSpread = Number.isFinite(spread) ? ` ± ${(spread / divisor).toFixed(2)}` : "";
 
-  return `${(timing.mean_ms / divisor).toFixed(2)} ± ${formattedMargin} ${unit}`;
+  return `${(median / divisor).toFixed(2)}${formattedSpread} ${unit}`;
 }
 
 function formatDelta(current, baseline) {
@@ -157,23 +230,33 @@ function formatDelta(current, baseline) {
   return `${delta >= 0 ? "+" : ""}${delta.toFixed(1)}%`;
 }
 
-function marginOfError(samples) {
-  if (!Array.isArray(samples) || samples.length < 2) {
-    return null;
+// Reports from before the median ± MAD summary carry no `mad_ms`, so it is recomputed from their samples
+function medianOf(timing) {
+  if (Number.isFinite(timing?.median_ms)) {
+    return timing.median_ms;
   }
-  const mean = samples.reduce((sum, sample) => sum + sample, 0) / samples.length;
-  const variance = samples.reduce((sum, sample) => sum + (sample - mean) ** 2, 0) / (samples.length - 1);
-  const standardError = Math.sqrt(variance / samples.length);
-  return tCritical95(samples.length - 1) * standardError;
+  return Array.isArray(timing?.samples_ms) ? median(timing.samples_ms) : null;
 }
 
-function tCritical95(degreesOfFreedom) {
-  const values = [
-    12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228,
-    2.201, 2.179, 2.160, 2.145, 2.131, 2.120, 2.110, 2.101, 2.093, 2.086,
-    2.080, 2.074, 2.069, 2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042,
-  ];
-  return values[degreesOfFreedom - 1] || 1.96;
+function spreadOf(timing) {
+  const samples = Array.isArray(timing?.samples_ms) ? timing.samples_ms : [];
+  if (samples.length < 2) {
+    return null;
+  }
+  if (Number.isFinite(timing.mad_ms)) {
+    return timing.mad_ms;
+  }
+  const center = median(samples);
+  return median(samples.map((sample) => Math.abs(sample - center)));
+}
+
+function median(samples) {
+  if (samples.length === 0) {
+    return null;
+  }
+  const sorted = [...samples].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
 }
 
 function status(conclusion) {

@@ -1,0 +1,6 @@
+int main() {
+    int x = 7;
+    int& r = x;
+    int sum = @unsafe(@ownership.adopt(r)) + 1;
+    return sum;
+}

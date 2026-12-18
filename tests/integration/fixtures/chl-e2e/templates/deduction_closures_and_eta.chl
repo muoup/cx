@@ -1,0 +1,177 @@
+/* CHL-STDOUT: as_is_deduct 9 2 5 6 8 11 */
+/* CHL-STDOUT-NEXT: closure_deduct call 1 | call4 4 | call6 pre 6 | transform 4.5 | forwarded 5 | conditional 7 | ordinary 8 10 12 14 */
+/* CHL-STDOUT-NEXT: param_scope 1 */
+/* CHL-STDOUT-NEXT: dep_defaults 2 8 16 24 */
+/* CHL-STDOUT-NEXT: ref_deduct 5 8 9 */
+/* CHL-STDOUT-NEXT: eta 1 1 1 0 1 1 9 42 */
+/* CHL-STDOUT-NEXT: nested_staged 1 */
+
+#include <stdio.h>
+import std::{collections::vector, math, optional} as std;
+import std::memory::box as std;
+
+static void inc_ptr(int ref* value) { *value += 1; }
+static void apply_cb(comptime type T = _, comptime fn callback(^T) -> ^void, T value) { callback(emit value); }
+
+static int checked_sum(comptime type T = _, T first, T second) {
+    @internal.assert(@builtin.eq(type, T, int), "expected an unqualified int");
+    return first + second;
+}
+
+static void test_as_is_deduction() {
+    int x = 1;
+    int y = 2;
+    int minimum = std::min(x, y);
+    x = minimum + 8;
+
+    auto values = std::vector::new(int);
+    defer move values |> std::vector::drop();
+    int value = 5;
+    std::vector::push(values, value);
+    apply_cb(inc_ptr, &value);
+
+    int staged_value = 3;
+    auto selected = std::opt::if_then(emit true, emit (staged_value + 5));
+    if (selected is some(auto item)) staged_value = item;
+
+    const int constant = 4;
+    if (minimum != 1) return;
+    printf("as_is_deduct %d %d %d %d %d %d\n",
+        x, y, std::vector::at(values, 0), value, staged_value, checked_sum(constant, 7));
+}
+
+comptime ^void cl_call(type T = _, fn f(^T) -> ^void) => f(emit 1);
+comptime ^void cl_call4(type T = _, ^T v, fn f(^T) -> ^void) => f(v);
+comptime ^void cl_call6(type T = _, ^T v, fn f(^T) -> ^void) => emit .{ printf("call6 pre "); f(v); };
+comptime ^U cl_transform(type T = _, type U = _, ^T v, fn f(^T) -> ^U) => f(v);
+comptime ^int cl_forward(^int value) => value;
+comptime type cl_identity(type T) => T;
+comptime ^T cl_conditional(type T = _, fn f(^cl_identity(true ? int : T)) -> ^T) => f(emit 7);
+
+comptime int eval_now(comptime fn callback(int) -> int, int x) => callback(x);
+static int apply_specialized(comptime fn callback(int) -> int, int x) => callback(x);
+static auto twice_fn(comptime type T = _, T x) -> T => x + x;
+
+static void test_closure_deduction() {
+    printf("closure_deduct ");
+    cl_call(|^int x| => emit printf("call %d | ", x));
+    cl_call4(emit 4, |^int x| => emit printf("call4 %d | ", x));
+    cl_call6(emit 6, |^int x| => emit printf("%d | ", x));
+    double d = cl_transform(emit 3, |auto x| => x * 1.5);
+    printf("transform %.1f | ", d);
+    printf("forwarded %d | ", cl_transform(emit 5, |^auto x| => cl_forward(x)));
+    printf("conditional %d | ", cl_conditional(|auto x| => x));
+    auto double_value = |int x| => x * 2;
+    printf("ordinary %d %d %d %d\n",
+        comptime eval_now(double_value, 4),
+        double_value(5),
+        cl_transform(emit 6, twice_fn),
+        apply_specialized(|int x| => x + 7, 7));
+}
+
+int scope_T = 3;
+static int scope_increment(int& value) => ++value;
+static int unrelated_defaulted(comptime type T = _) => 0;
+
+static void test_defaulted_type_parameter_scope() {
+    int value = 0;
+    scope_T * scope_increment(value);
+    printf("param_scope %d\n", value);
+}
+
+struct layout_cfg { unsigned long alignment; };
+comptime layout_cfg make_aligned(unsigned long alignment) => (layout_cfg) { alignment };
+
+static auto calc_alignment(
+    comptime type T = _,
+    comptime layout_cfg a = make_aligned(@builtin.align_of(T)),
+    comptime unsigned long requested = a.alignment,
+    T value,
+) -> unsigned long
+    where pre: (a.alignment >= @builtin.align_of(T)), pre: (requested >= @builtin.align_of(T))
+    => requested;
+
+static void test_dependent_defaults() {
+    long x = 10;
+    unsigned long a = calc_alignment((short) 1);
+    unsigned long b = calc_alignment(x);
+    unsigned long c = calc_alignment(x, .a = make_aligned(16));
+    unsigned long d = calc_alignment(x, .requested = 24);
+    printf("dep_defaults %lu %lu %lu %lu\n", a, b, c, d);
+}
+
+static T take_opt(comptime type T = _, std::opt(T) this) {
+    match (move this) {
+        some(auto& val) => return val,
+        none() => return *(T*)0,
+    }
+}
+
+static void test_reference_deduction() {
+    int place = 5;
+    std::box(int) boxed = std::box::new(@ownership.copy(place));
+    int boxed_val = std::box::deref(boxed);
+    move boxed |> std::box::drop();
+
+    int first = 1;
+    int second = 2;
+    std::opt(int ref*) a = std::opt(int ref*)::some(&first);
+    std::opt(int ref*) b = std::opt(int ref*)::some(&second);
+    int ref* defaulted = take_opt(move a);
+    int ref* hole = take_opt(.T = _, move b);
+    *defaulted = 8;
+    *hole = 9;
+    printf("ref_deduct %d %d %d\n", boxed_val, first, second);
+}
+
+int eta_calls = 0;
+int eta_shared = 0;
+
+static int eta_next() { return ++eta_calls; }
+static long eta_mix(short a, int b, long c) => a + b + c;
+static int& eta_reference() => eta_shared;
+
+comptime ^R eta_run(type R = _, fn callback() -> ^R) => callback();
+static auto eta_specialize(comptime type R = _, comptime fn callback() -> -^R) -> R => callback;
+
+comptime ^R eta_run_args(
+    type A = _, type B = _, type C = _, type R = _,
+    fn callback(^A, ^B, ^C) -> ^R, ^A a, ^B b, ^C c,
+) => callback(a, b, c);
+
+comptime bool quotes_function(type T = _, ^T) => !@builtin.eq(type, T, int);
+comptime bool named_quote(type R = _, ^fn callback() -> R) => @builtin.eq(type, R, int);
+comptime bool trailing_quote(^fn() -> int callback) => true;
+
+static void test_staged_eta_deduction() {
+    int q1 = quotes_function(emit eta_next);
+    int q2 = named_quote(emit eta_next);
+    int q3 = trailing_quote(emit eta_next);
+    ^int first = eta_run(eta_next);
+    ^long second = eta_run_args(eta_mix, (short) 2, 3, 4L);
+    int before = eta_calls;
+    int result = first;
+    auto alias = &eta_specialize(eta_reference);
+    *alias = 42;
+    printf("eta %d %d %d %d %d %d %ld %d\n",
+        q1, q2, q3, before, result, eta_calls, (long)second, eta_shared);
+}
+
+comptime ^T nested_id(type T = _, ^T v) => v;
+
+static void test_staged_nested_deduction() {
+    int x = 1;
+    int y = nested_id(emit nested_id(emit x));
+    printf("nested_staged %d\n", y);
+}
+
+int main() {
+    test_as_is_deduction();
+    test_closure_deduction();
+    test_defaulted_type_parameter_scope();
+    test_dependent_defaults();
+    test_reference_deduction();
+    test_staged_eta_deduction();
+    test_staged_nested_deduction();
+    return 0;
+}

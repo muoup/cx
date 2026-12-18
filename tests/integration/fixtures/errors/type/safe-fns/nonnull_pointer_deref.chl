@@ -1,0 +1,8 @@
+int read(int nonnull* pointer) safe {
+    return *pointer;
+}
+
+int main() {
+    int value = 0;
+    return read(&value);
+}

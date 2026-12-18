@@ -1,0 +1,191 @@
+/* CHL-STDOUT: basic_emit 42 18 */
+/* CHL-STDOUT-NEXT: nested_emit 42 */
+/* CHL-STDOUT-NEXT: templated_emit 37 4.5 9 */
+/* CHL-STDOUT-NEXT: emit_pipe 21 42 44 7 53 417 1 21 */
+/* CHL-STDOUT-NEXT: indep_quote 1 42 */
+/* CHL-STDOUT-NEXT: ctx_match_quote 42 22 42 */
+/* CHL-STDOUT-NEXT: fold 86 42 20 0 */
+/* CHL-STDOUT-NEXT: quote_synth 3 6 6 | fed 7 | 6 | 12 | 4 | 15 */
+
+#include <stdio.h>
+import std::optional as std;
+import std::collections::{span, vector} as std;
+
+comptime ^T emit_twice(comptime type T, ^T value) => emit (value * 2);
+comptime ^T emit_add_ten(comptime type T, ^T value) => emit (value + 10);
+
+static void test_basic_emit() {
+    int value = emit_twice(int, emit 21);
+    int chained = emit_add_ten(int, emit emit_twice(int, emit 4));
+    printf("basic_emit %d %d\n", value, chained);
+}
+
+comptime ^int emit_add_one(^int value) => emit (value + 1);
+comptime ^int emit_add_two(^int value) => emit (emit_add_one(emit value) + 1);
+
+static void test_nested_emit() {
+    int value = 40;
+    printf("nested_emit %d\n", emit_add_two(emit value));
+}
+
+comptime ^T pass_emitted(comptime type T, ^T value) => emit value;
+comptime ^T choose_first_emitted(comptime type T, ^T lhs, ^T rhs) => emit lhs;
+
+static void test_templated_emit() {
+    int int_value = pass_emitted(int, emit 37);
+    float float_value = pass_emitted(float, emit 4.5);
+    int selected = choose_first_emitted(int, emit 9, emit 100);
+    printf("templated_emit %d %.1f %d\n", int_value, float_value, selected);
+}
+
+static int inc_ref(int& x) => ++x;
+static int rt_twice(int x) => x * 2;
+static int join_digits(int a, int b, int c) => 100 * a + 10 * b + c;
+
+comptime ^int pipe_increment(^int x) => emit (x + 1);
+comptime ^int pipe_runtime_steps(^int& x) => emit x |> emit inc_ref() |> emit rt_twice();
+comptime ^int pipe_mixed_steps(^int& x) => emit x |> pipe_increment() |> emit rt_twice();
+comptime ^int pipe_wide(^int a, ^int b) => emit $ a + b |> rt_twice();
+comptime ^int pipe_combine(^int a, ^int b) => emit (10 * a + b);
+comptime ^int pipe_indexed(^int x) => x |>(1) emit join_digits(2) <| 7;
+comptime ^T pipe_fallback(type T = _, ^T value, ^std::opt(T) alternate)
+    => emit (alternate |> std::opt::unwrap_or(value));
+comptime ^usize pipe_span_length(type T = _, ^std::span(T) view) => emit view.length;
+comptime ^usize pipe_vector_length(^std::vector(_: T, .A = _)& this)
+    => this |> emit std::vector::as_span() |> pipe_span_length();
+
+static void test_emit_pipe() {
+    int x = 20;
+    int runtime = pipe_runtime_steps(emit x);
+    int mixed = pipe_mixed_steps(emit x);
+    int a = 3;
+    int b = 2;
+    int expanded = pipe_wide(emit a, emit b);
+    int delimited = pipe_combine(emit $ a + b, emit a);
+
+    auto vector = std::vector::new(int);
+    defer move vector |> std::vector::drop();
+    vector |> std::vector::push(42);
+    usize length = pipe_vector_length(emit vector);
+
+    int recovered = pipe_fallback(emit x, emit _::none());
+    printf("emit_pipe %d %d %d %d %d %d %d %d\n",
+        x, runtime, mixed, expanded, delimited, pipe_indexed(emit x), (int)length, recovered);
+}
+
+comptime -^-type quoted_type() => -emit int;
+comptime type quoted_number = quoted_type();
+comptime -^int quoted_value() => -emit 42;
+comptime int force_indep(-^int value) => value;
+
+static void test_independent_comptime_quote() {
+    printf("indep_quote %d %d\n", @builtin.eq(type, quoted_number, int), force_indep(quoted_value()));
+}
+
+comptime type staged_binop = fn(^int, ^int) -> ^int;
+enum union maybe_binop : @comptime { none, some :: staged_binop };
+struct int_box { int value; };
+
+static int add_two_ints(int lhs, int rhs) => lhs + rhs;
+comptime maybe_binop add_choice = maybe_binop::some(add_two_ints);
+comptime maybe_binop sub_choice = maybe_binop::none();
+
+static int_box run_quote_choice(comptime maybe_binop choice, int& lhs, int rhs) {
+    return comptime match (choice) {
+        some(auto& apply) => emit .{
+            lhs = apply(emit lhs, emit rhs);
+            yield { .value = lhs };
+        },
+        none() => emit { .value = lhs - rhs },
+    };
+}
+
+static void test_contextual_match_quote() {
+    int lhs = 32;
+    int sum = run_quote_choice(add_choice, lhs, 10).value;
+    int other = 32;
+    int values[2] = comptime match (1) {
+        1 => emit { sum, lhs },
+        _ => emit { 0, 0 },
+    };
+    printf("ctx_match_quote %d %d %d\n",
+        values[0], run_quote_choice(sub_choice, other, 10).value, values[1]);
+}
+
+comptime ^int q_add(^int a, ^int b) => emit (a + b);
+comptime ^int q_id(^int x) => x;
+comptime ^int q_ignore(^int x) => emit 20;
+comptime -^int q_constant(+^int x) => emit 42;
+comptime ^int q_zero() => emit 0;
+comptime ^int q_callback(fn f(^int) -> ^int) => f(emit 2);
+
+comptime -type pure_type(-type T) => T;
+comptime type num_alias = int;
+comptime type plain_alias = pure_type(num_alias);
+comptime type ct_pair(type A, type B) = struct { A a; B b; };
+comptime -type p_alias = ct_pair(int, char);
+
+comptime ^int q_total(^int x) {
+    ^int y = emit (x + 1);
+    return q_add(y, emit 20);
+}
+
+comptime int q_calculate() {
+    ^int y = emit 21;
+    -^int z = q_total(y);
+    -^int a = q_callback(q_id);
+    -^int b = q_callback(q_constant);
+    return z + a + b;
+}
+
+static void test_contextuality_fold() {
+    int x = 21;
+    ^int code = emit x;
+    printf("fold %d %d %d %d\n", q_calculate(), q_total(code), q_ignore(code), q_zero());
+}
+
+comptime ^void synth_use(fn f(^int) -> ^int) => emit printf("%d\n", f(emit 2));
+comptime ^int synth_dbl(^int x) => emit (x * 2);
+
+comptime ^void synthesized_quotes() {
+    auto q = emit (1 + 2);
+    auto twice = |^int x| => emit (x * 2);
+    auto bump = |^int& x| => emit .{ x += 1; };
+    auto feed = |fn sink(^int) -> ^void| => sink(emit 7);
+    return emit .{
+        int y = 5;
+        bump(emit y);
+        printf("%d %d %d | ", q, twice(q), y);
+        feed(|^auto v| => emit printf("fed %d | ", v));
+    };
+}
+
+comptime ^void stored_quotes() {
+    auto g = |^int x| => emit (x + 10);
+    auto h = @ownership.copy(g);
+    return emit .{
+        printf("%d | ", h(emit 2));
+        printf("%d | ", synth_dbl(emit 2));
+        printf("%d\n", g(emit 5));
+    };
+}
+
+static void test_quote_synthesis() {
+    printf("quote_synth ");
+    synthesized_quotes();
+    auto c = |^int x| => emit (x * 3);
+    printf("%d | ", c(emit 2));
+    stored_quotes();
+}
+
+int main() {
+    test_basic_emit();
+    test_nested_emit();
+    test_templated_emit();
+    test_emit_pipe();
+    test_independent_comptime_quote();
+    test_contextual_match_quote();
+    test_contextuality_fold();
+    test_quote_synthesis();
+    return 0;
+}

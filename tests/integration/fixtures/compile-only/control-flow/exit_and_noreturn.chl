@@ -1,0 +1,49 @@
+typedef int callback_fn(int value);
+typedef unreachable (*halt_fn)(void);
+
+void noop() {}
+
+void forward() => noop();
+
+int identity(int value) => value;
+
+int choose(int condition) {
+    if (condition) {
+        return 1;
+    } else {
+        return 2;
+    }
+}
+
+int spin() {
+    while (1) {}
+}
+
+int rounded_float() {
+    if (1e-50f) {
+    } else {
+        return 1;
+    }
+}
+
+unreachable halt() {
+    while (1) {}
+}
+
+int calls_noreturn(fn* stop() _Noreturn -> void) {
+    stop();
+}
+
+void never_exits() {
+    defer 123;
+    while (1) {}
+}
+
+int main() {
+    callback_fn* callback = identity;
+    halt_fn stop_fn;
+    void* opaque;
+    forward();
+    callback(choose(1));
+    halt();
+}

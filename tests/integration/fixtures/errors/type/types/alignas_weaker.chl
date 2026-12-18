@@ -1,0 +1,5 @@
+/* CHL-ERROR: T0084 */
+int main() {
+    alignas(2) u32 x = 0;
+    return (int)x;
+}

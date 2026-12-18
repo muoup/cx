@@ -1,0 +1,131 @@
+/* CHL-STDOUT: strong 1 1 1 1 1 1 1 1 4 1 8 1 1 1 1 */
+/* CHL-STDOUT-NEXT: transparent 1 1 */
+
+#include <stdio.h>
+import std::collections::{string, vector} as std;
+import std::optional as std;
+import std::stream as std;
+
+typedef @strong int meters;
+typedef meters distance;
+typedef @strong int seconds;
+
+comptime type record(type T) = struct { T value; };
+comptime type ignored(type T) = struct { int value; };
+comptime type payload(type T) = @strong struct { int value; };
+comptime type legacy(type T) => struct { int value; };
+comptime type returned(type T) { return struct { int value; }; }
+comptime type boxed(type T) => .{ yield @strong struct { int value; }; };
+comptime type linked_node(type T) => @strong struct { linked_node(T)* next; T value; };
+comptime type scalar(type T) = @strong int;
+comptime type compound(type T) = struct { @strong int tag; T value; };
+struct forward_data;
+typedef @strong struct forward_data strong_data;
+struct forward_data { int value; };
+
+static int width(comptime type T = _, record(T)* value) => (int)sizeof(T);
+static int argument_width(comptime type T = _, payload(T)* value) => (int)sizeof(T);
+
+static void test_strong_types() {
+    meters m = (meters)3;
+    distance d = m + (meters)1;
+    struct { int value; } anonymous = { .value = 2 };
+    linked_node(int) tail = { .value = 1 };
+    linked_node(int) head = { .next = &tail, .value = 0 };
+    payload(long)* p = (payload(long)*)0;
+    const meters qualified = m;
+    strong_data data = { .value = 1 };
+    printf("strong %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+        !@builtin.eq(type, meters, int),
+        @builtin.eq(type, meters, distance),
+        !@builtin.eq(type, meters, seconds),
+        !@builtin.eq(type, std::vector(int), std::vector(meters)),
+        @builtin.eq(type, ignored(int), ignored(float)),
+        !@builtin.eq(type, payload(int), payload(float)),
+        !@builtin.eq(type, legacy(int), legacy(float)) && !@builtin.eq(type, returned(int), returned(float)),
+        !@builtin.eq(type, boxed(int), boxed(float)),
+        (int)d,
+        width(&anonymous) == sizeof(int) && head.next->value == 1,
+        argument_width(p),
+        @builtin.eq(type, @type.unqualify(const meters), meters),
+        !@builtin.eq(type, scalar(int), scalar(float)),
+        (int)qualified == 3 && data.value == 1,
+        @builtin.eq(type, compound(int), compound(int)));
+}
+
+comptime type t_pointer(type Pointee = int) = Pointee*;
+comptime type t_indirect(type Element) = t_pointer(.Pointee = t_pointer(.Pointee = Element));
+comptime type t_buffer(type Element, usize Length) = Element[Length];
+comptime type t_borrow(type T) = T&;
+comptime type t_header_pointer(type T) => T*;
+comptime type t_payload(type T) = struct : @nodrop { std::string header; T body; };
+comptime type t_dependent_payload(type T) = struct { t_header_pointer(T) header; T body; };
+comptime type t_vector_payload(type T) = struct : @nodrop { std::vector(T) body; };
+comptime type t_fixed(type T) = struct { int value; };
+comptime type t_forwarded(type T) = t_fixed(T);
+comptime type t_callback(type T) => fn(+^T) -> +^void;
+comptime type t_shape(type T) = struct : @comptime { t_callback(T) sink; };
+
+static usize t_pointee_size(comptime type T = _, t_indirect(T) value) => sizeof(T);
+static usize t_length(comptime type T = _, comptime usize N = _, t_buffer(T, N)& values) => N;
+static bool t_is_const(comptime type T = _, t_borrow(T) value) => @type.is_const(T);
+static usize t_payload_size(comptime type T = _, t_payload(T)* value) => sizeof(T);
+static usize t_dependent_size(comptime type T = _, t_dependent_payload(T)* value) => sizeof(T);
+static usize t_vector_payload_size(comptime type T = _, t_vector_payload(T)* value) => sizeof(T);
+static usize t_fixed_size(t_fixed(_: T) value) => sizeof(T);
+static usize t_fixed_pointee_size(t_fixed(_: T) ref* value) => sizeof(T);
+static usize t_optional_size(std::opt(t_fixed(_: T)) value) => sizeof(T);
+static usize t_shape_size(comptime t_shape(_: T) value) => sizeof(T);
+static void ignore_double(double value) {}
+comptime t_shape(double) configured_shape = { ignore_double };
+
+comptime fn(fn(+^int) -> +^bool) -> +^bool emit_seven()
+    => |fn sink(+^int) -> +^bool| => sink(7);
+
+static void test_transparent_aliases() {
+    int** p = 0;
+    t_indirect(_) q = p;
+    int array[3] = {};
+    t_buffer(_, _) copy = array;
+    const int constant = 0;
+    struct : @nodrop { std::string header; double body; }* record = 0;
+    struct { double* header; double body; }* dependent = 0;
+    struct : @nodrop { std::vector(long) body; }* vector = 0;
+    t_fixed(int) first = { 1 };
+    const t_fixed(double) second = first;
+    t_forwarded(double) third = second;
+    t_fixed(_) inferred = third;
+    struct { t_fixed(int) item; } left = { first };
+    struct { t_fixed(double) item; } right = left;
+    std::opt(t_fixed(double)) optional = _::some(second);
+
+    int observed = 0;
+    emit_seven() |> std::stream::for_each(|^auto value| => emit .{ observed = value; });
+
+    bool payloads_match =
+        t_payload_size(record) == sizeof(double)
+        && t_dependent_size(dependent) == sizeof(double)
+        && t_vector_payload_size(vector) == sizeof(long);
+    bool instances_match =
+        @builtin.eq(type, t_fixed(int), t_fixed(double))
+        && @builtin.eq(type, t_fixed(int) ref*, t_fixed(double) ref*)
+        && @builtin.eq(type, std::opt(t_fixed(int)), std::opt(t_fixed(double)))
+        && t_fixed_size(first) == sizeof(int)
+        && t_fixed_size(second) == sizeof(double)
+        && t_fixed_size(third) == sizeof(double)
+        && t_fixed_size(inferred) == sizeof(double)
+        && t_fixed_size(right.item) == sizeof(double)
+        && t_fixed_pointee_size(&inferred) == sizeof(double)
+        && t_optional_size(optional) == sizeof(double)
+        && t_shape_size(configured_shape) == sizeof(double);
+    bool deduction_ok = q == p && t_pointee_size(q) == sizeof(int)
+        && t_length(copy) == 3 && t_is_const(constant) && observed == 7;
+
+    printf("transparent %d %d\n", (int)payloads_match, (int)(instances_match && deduction_ok));
+}
+
+int main() {
+    test_strong_types();
+    test_transparent_aliases();
+    return 0;
+}

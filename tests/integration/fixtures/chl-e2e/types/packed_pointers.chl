@@ -1,0 +1,39 @@
+/* CHL-STDOUT: 1 1 1 1 1 1 1 42 */
+#include <stdio.h>
+#include <stdlib.h>
+
+struct Packed : @packed {
+    u8 tag;
+    int value;
+    int items[2];
+    int* ptr;
+};
+
+struct Buffer : @packed {
+    u8 tag;
+    int items[];
+};
+
+static bool is_raw(comptime type T = _, T p) => @builtin.eq(type, T, int*);
+static bool is_ref(comptime type T = _, T p) => @builtin.eq(type, T, int ref*);
+
+comptime int checked(int value) {
+    int* raw = &value;
+    int nonnull* ptr = raw as int nonnull*;
+    return *ptr;
+}
+
+int main() {
+    int value = 7;
+    Packed data = { 1, 2, { 3, 4 }, &value };
+    u8 ref* tag = &data.tag;
+    int* items = data.items;
+    Buffer* buffer = malloc(sizeof(Buffer) + sizeof(int));
+    buffer->items[0] = checked(42);
+    printf("%d %d %d %d %d %d %d %d\n", (int)*tag,
+        is_raw(&data.value), is_raw(&data.items[1]), is_raw(&1[data.items]),
+        items == &data.items[0], is_ref(&data.ptr[0]),
+        is_raw(&buffer->items[0]), buffer->items[0]);
+    free(buffer);
+    return 0;
+}

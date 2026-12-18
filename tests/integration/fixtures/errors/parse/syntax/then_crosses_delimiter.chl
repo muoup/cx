@@ -1,0 +1,11 @@
+comptime ^void with_value(^int& value, fn proc(^int&) -> ^void) {
+    return emit .{
+        proc(value);
+    };
+}
+
+int main() {
+    int source = 1;
+    with_value(emit source, |^int& value| then);
+    return 0;
+}

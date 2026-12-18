@@ -1,0 +1,4 @@
+comptime type ignore(^int code) => int;
+comptime -type Invalid = ignore(+emit 1);
+
+int main() => 0;

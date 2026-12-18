@@ -1,0 +1,15 @@
+/* CHL-ERROR: error[T0024]: conflicting deductions for comptime argument 'metadata' */
+comptime type shape(type T) => struct : @comptime { int marker; };
+comptime type packet(type S, S metadata) => struct { int value; };
+
+int read(comptime shape(_: T) metadata = _, packet(_, metadata)& left, packet(_, metadata)& right)
+    => left.value + right.value;
+
+comptime shape(int) a = { .marker = 1 };
+comptime shape(int) b = { .marker = 2 };
+
+int main() {
+    packet(shape(int), a) left = { .value = 5 };
+    packet(shape(int), b) right = { .value = 7 };
+    return read(left, right);
+}

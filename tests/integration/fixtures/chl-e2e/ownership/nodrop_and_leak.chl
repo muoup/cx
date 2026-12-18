@@ -1,0 +1,254 @@
+/* CHL-STDOUT: cond_drop 7 */
+/* CHL-STDOUT-NEXT: explicit_drop 42 */
+/* CHL-STDOUT-NEXT: leak 7 9 1 */
+/* CHL-STDOUT-NEXT: nodrop_assign 2 3 4 4 3 */
+/* CHL-STDOUT-NEXT: fn_ptr 1 */
+/* CHL-STDOUT-NEXT: comptime_unreached 1 */
+/* CHL-STDOUT-NEXT: match_discharge 7 7 7 */
+/* CHL-STDOUT-NEXT: linear_attrs 1 1 */
+/* CHL-STDOUT-NEXT: implicit_unsafe 3 */
+
+#include <stdio.h>
+#include <stdlib.h>
+
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+struct plain_struct {
+    int value;
+};
+
+struct nocopy_struct : @nocopy {
+    int value;
+};
+
+void nodrop_struct::drop(nodrop_struct this) safe {
+    @unsafe {
+        @ownership.leak(this);
+    };
+}
+
+static void drop_printing(nodrop_struct item, const char* label) {
+    printf("%s %d\n", label, item.value);
+    @ownership.leak(item);
+}
+
+static void test_conditional_drop() {
+    int cond = 1;
+    nodrop_struct value = (nodrop_struct) { .value = 7 };
+    if (cond) {
+        drop_printing(move value, "cond_drop");
+    } else {
+        drop_printing(move value, "cond_drop");
+    }
+}
+
+static nodrop_struct pass_through(nodrop_struct item) {
+    return move item;
+}
+
+static void test_explicit_drop() {
+    nodrop_struct item = (nodrop_struct) { .value = 42 };
+    nodrop_struct forwarded = pass_through(move item);
+    drop_printing(move forwarded, "explicit_drop");
+}
+
+static void discharge_nodrop(nodrop_struct value) {
+    printf("%d ", value.value);
+    @ownership.leak(value);
+}
+
+static void test_leak() {
+    int cond = 1;
+    nodrop_struct first = (nodrop_struct) { .value = 7 };
+    nodrop_struct second = (nodrop_struct) { .value = 9 };
+    printf("leak ");
+    discharge_nodrop(move first);
+    if (cond) {
+        printf("%d ", second.value);
+        @ownership.leak(second);
+    } else {
+        @ownership.leak(second);
+    }
+    plain_struct plain = (plain_struct) { .value = 1 };
+    printf("%d\n", plain.value);
+    nodrop_struct deferred = { .value = 11 };
+    defer @ownership.leak(deferred);
+}
+
+comptime int replace_local_nodrop() {
+    nodrop_struct item;
+    item = (nodrop_struct) { 1 };
+    nodrop_struct old = move item;
+    item = (nodrop_struct) { old.value + 1 };
+    int value = item.value;
+    @ownership.leak(old);
+    @ownership.leak(item);
+    return value;
+}
+
+static void replace_adopted(nodrop_struct& borrowed) {
+    auto item = @ownership.adopt(borrowed);
+    nodrop_struct old = move item;
+    item = (nodrop_struct) { old.value + 1 };
+    @ownership.leak(old);
+    @ownership.leak(item);
+}
+
+static void consume_nocopy(nocopy_struct slot) {}
+
+static int replace_after_branch(bool take) {
+    nocopy_struct slot = { 1 };
+    if (take) consume_nocopy(move slot);
+    slot = (nocopy_struct) { 4 };
+    return slot.value;
+}
+
+static int loop_scratch() {
+    int total = 0;
+    for (int i = 0; i < 4; i++) {
+        total += (i > 0 && i < 3) ? i : 0;
+    }
+    return total;
+}
+
+static void test_nodrop_assignment() {
+    nodrop_struct item;
+    item = (nodrop_struct) { replace_local_nodrop() };
+    int v1 = item.value;
+    replace_adopted(item);
+    int v2 = item.value;
+    @ownership.leak(item);
+    printf("nodrop_assign %d %d %d %d %d\n",
+        v1, v2, replace_after_branch(true), replace_after_branch(false), loop_scratch());
+}
+
+static int destroy_with(void (*destructor)(nodrop_struct)) {
+    nodrop_struct value = (nodrop_struct) { .value = 1 };
+    destructor(move value);
+    return 1;
+}
+
+static void test_associated_fn_ptr() {
+    printf("fn_ptr %d\n", destroy_with(nodrop_struct::drop));
+}
+
+comptime void comptime_discard_unreached(bool create) {
+    if (create) {
+        nodrop_struct item = (nodrop_struct) { .value = 1 };
+    }
+}
+
+static void test_comptime_unreached_nodrop() {
+    comptime_discard_unreached(false);
+    printf("comptime_unreached 1\n");
+}
+
+enum union maybe_nodrop : @nodrop {
+    none,
+    some :: nodrop_struct
+};
+
+static int match_underscore(maybe_nodrop value) {
+    int out = 0;
+    match (move value) {
+        some(auto inner) => .{
+            out = inner.value;
+            move inner |> nodrop_struct::drop();
+        },
+        auto rest => @ownership.leak(rest),
+    }
+    return out;
+}
+
+static int match_branch_discharge(maybe_nodrop value) {
+    int out = 0;
+    match (move value) {
+        some(auto leaf) => .{
+            @unpack(move leaf) {
+                value: field_value
+            };
+            out = field_value;
+        },
+        none() => ()
+    }
+    return out;
+}
+
+static int owned_match_move_payload(maybe_nodrop value) {
+    int out = 0;
+    match (move value) {
+        some(auto inner) => .{
+            out = inner.value;
+            move inner |> nodrop_struct::drop();
+        },
+        none() => ()
+    }
+    return out;
+}
+
+static void test_match_nodrop_discharge() {
+    int a = match_underscore(maybe_nodrop::some((nodrop_struct) { .value = 7 }));
+    int b = match_branch_discharge(maybe_nodrop::some((nodrop_struct) { .value = 7 }));
+    int c = owned_match_move_payload(maybe_nodrop::some((nodrop_struct) { .value = 7 }));
+    printf("match_discharge %d %d %d\n", a, b, c);
+}
+
+enum union nodrop_result : @nodrop {
+    ok :: int,
+    err :: nodrop_struct
+};
+
+static int accept_result_ptr(nodrop_result* result) {
+    return result == (nodrop_result*)0;
+}
+
+static void test_linear_attrs() {
+    nodrop_result* ptr = (nodrop_result*)0;
+    nodrop_result ok_val = nodrop_result::ok(5);
+    int is_ok = ok_val is ok(_);
+    @ownership.leak(ok_val);
+    printf("linear_attrs %d %d\n", accept_result_ptr(ptr), is_ok);
+}
+
+struct heap_int_box : @nodrop {
+    int* ptr;
+};
+
+heap_int_box heap_int_box::new(int init) safe {
+    @unsafe {
+        heap_int_box b = (heap_int_box) {
+            .ptr = malloc(sizeof(int))
+        };
+        *(b.ptr) = init;
+        return move b;
+    };
+}
+
+void heap_int_box::drop(heap_int_box this) {
+    @unsafe {
+        free(this.ptr);
+        @ownership.leak(this);
+    };
+}
+
+static void test_implicit_return_unsafe_block() {
+    heap_int_box value = heap_int_box::new(3);
+    int loaded = *(value.ptr);
+    move value |> heap_int_box::drop();
+    printf("implicit_unsafe %d\n", loaded);
+}
+
+int main() {
+    test_conditional_drop();
+    test_explicit_drop();
+    test_leak();
+    test_nodrop_assignment();
+    test_associated_fn_ptr();
+    test_comptime_unreached_nodrop();
+    test_match_nodrop_discharge();
+    test_linear_attrs();
+    test_implicit_return_unsafe_block();
+    return 0;
+}

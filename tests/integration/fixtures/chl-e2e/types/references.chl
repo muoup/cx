@@ -1,0 +1,250 @@
+/* CHL-STDOUT: as_is 3 100 200 5 8 11 13 14 */
+/* CHL-STDOUT-NEXT: assign_conv 4 5 1 */
+/* CHL-STDOUT-NEXT: assign_depth 9 2 9 3 4 */
+/* CHL-STDOUT-NEXT: auto_strip 1 10 20 9 1 7 11 */
+/* CHL-STDOUT-NEXT: ref_depth 9 9 7 11 4 */
+/* CHL-STDOUT-NEXT: ref_inc 12 12 12 11 */
+/* CHL-STDOUT-NEXT: ref_no_rebind 2 8 4 */
+/* CHL-STDOUT-NEXT: ref_pattern 1 7 7 */
+/* CHL-STDOUT-NEXT: ref_alias 4 */
+/* CHL-STDOUT-NEXT: lifetimes 16 */
+
+#include <stdio.h>
+import std::optional;
+
+static int& pass_int_ref(int& value) {
+    return value;
+}
+
+static int*& pass_int_ptr_ref(int*& value) {
+    return value;
+}
+
+static void test_as_is_auto() {
+    int a = 1;
+    auto copied = @ownership.copy(a);
+    auto aliased = &a;
+    auto called = &pass_int_ref(a);
+    auto explicit_copy = @ownership.copy(pass_int_ref(a));
+    copied = 100;
+    *aliased = 2;
+    *called = 3;
+    explicit_copy = 200;
+    int a_before = a;
+
+    int b = 4;
+    int* p = &b;
+    auto pointer = @ownership.copy(pass_int_ptr_ref(p));
+    *pointer = 5;
+
+    int c = 6;
+    std::optional::opt(int ref*) wrapped = std::optional::opt(int ref*)::some(&c);
+    match (wrapped) {
+        some(auto v) => .{ *v = 7; },
+        none() => (),
+    }
+    match (wrapped) {
+        some(auto& v) => .{ *v += 1; },
+        none() => (),
+    }
+
+    std::optional::opt(int) owned = std::optional::opt(int)::some(9);
+    match (owned) {
+        some(auto v) => .{ v = 10; },
+        none() => (),
+    }
+    match (owned) {
+        some(auto& v) => .{ v += 2; },
+        none() => (),
+    }
+    int owned_val = 0;
+    match (owned) {
+        some(auto v) => .{ owned_val = v; },
+        none() => (),
+    }
+
+    int d = 12;
+    int ref* through = std::optional::opt(int ref*)::some(&d) |> std::optional::opt::unwrap();
+    *through = 13;
+    auto moved = move aliased;
+    *moved = 14;
+    printf("as_is %d %d %d %d %d %d %d %d\n",
+        a_before, copied, explicit_copy, b, c, owned_val, d, a);
+}
+
+typedef int (*int_fn)(void);
+static int five_fn() { return 5; }
+
+static void test_assignment_reference_conversions() {
+    int x = 4;
+    int* p = &x;
+    void* raw = 0;
+    auto ref = &raw;
+    *ref = p;
+    int* restored = 0;
+    auto restored_ref = &restored;
+    *restored_ref = raw;
+    int values[] = { 4, 8 };
+    *restored_ref = values;
+    int* empty = p;
+    auto null_ref = &empty;
+    *null_ref = 0;
+    int_fn function = five_fn;
+    auto fn_ref = &function;
+    *fn_ref = five_fn;
+    printf("assign_conv %d %d %d\n", *restored, function(), empty == 0);
+}
+
+struct int_pair {
+    int left;
+    int right;
+};
+
+static void test_assignment_reference_depth() {
+    int a = 1;
+    int b = 2;
+    auto r = &a;
+    *r = (*r = b, 9);
+    int_pair pair = { 0, 0 };
+    auto ref = &pair;
+    *ref = { 3, 4 };
+    printf("assign_depth %d %d %d %d %d\n", a, b, *r, pair.left, pair.right);
+}
+
+const int auto_global_source = 7;
+auto auto_global_copy = auto_global_source;
+
+static void test_auto_reference_stripping() {
+    int value = 1;
+    auto copied = value;
+    auto from_call = pass_int_ref(value);
+    copied = 10;
+    from_call = 20;
+
+    const int constant = 5;
+    auto mutable_copy = constant;
+    mutable_copy = 9;
+
+    const auto kept_const = value;
+    int original_global = auto_global_copy;
+    auto_global_copy = 11;
+
+    printf("auto_strip %d %d %d %d %d %d %d\n",
+        value, copied, from_call, mutable_copy, kept_const, original_global, auto_global_copy);
+}
+
+static void test_reference_depth() {
+    int x = 1;
+    auto r = &x;
+    auto y = @ownership.copy(r);
+    *y = 9;
+    int z = 7;
+    auto direct = &z;
+    int first = 3;
+    int second = 4;
+    auto reference = &first;
+    *reference = second;
+    auto old = move reference;
+    *old = 11;
+    printf("ref_depth %d %d %d %d %d\n", x, *y, *direct, first, second);
+}
+
+struct counter_box {
+    int value;
+};
+
+static int pre_increment(int& value) { return ++value; }
+static int post_increment(int& value) { return value++; }
+static void decrement_ref(int& value) { --value; }
+static void bump_field(counter_box& counter) { counter.value++; }
+
+static void test_reference_increment() {
+    int value = 10;
+    int before = pre_increment(value);
+    int after = post_increment(value);
+    decrement_ref(value);
+    counter_box counter = { .value = 10 };
+    bump_field(counter);
+    printf("ref_inc %d %d %d %d\n", before + 1, after + 1, value + 1, counter.value);
+}
+
+struct ref_holder {
+    int ref* reference;
+};
+
+static void set_ref(int& target, int value) { target = value; }
+
+static void test_reference_no_rebind() {
+    int a = 1;
+    int b = 2;
+    int c = 3;
+    ref_holder holder = { .reference = &a };
+    *holder.reference = b;
+    b = 3;
+    std::optional::opt(int ref*) item = std::optional::opt(int ref*)::some(&a);
+    item = std::optional::opt(int ref*)::some(&b);
+    match (item) {
+        some(auto& value) => .{ *value = 8; },
+        none() => (),
+    }
+    int ref* p = &c;
+    set_ref(*p, 4);
+    printf("ref_no_rebind %d %d %d\n", a, b, *p);
+}
+
+static void test_reference_pattern_depth() {
+    int a = 1;
+    int b = 2;
+    std::optional::opt(int ref*) item = std::optional::opt(int ref*)::some(&a);
+    match (item) {
+        some(auto value) => .{ value = &b; },
+        none() => (),
+    }
+    match (item) {
+        some(auto& value) => .{ value = &b; },
+        none() => (),
+    }
+    b = 7;
+    match (item) {
+        some(auto value) => .{ printf("ref_pattern %d %d %d\n", a, b, *value); },
+        none() => (),
+    }
+}
+
+static int& alias_ptr(int* ptr) { return *ptr; }
+static int read_ptr(int* ptr) { return alias_ptr(ptr); }
+
+static void test_reference_alias() {
+    int value = 4;
+    printf("ref_alias %d\n", read_ptr(&value));
+}
+
+static const int 'a& life_identity(const int 'a& value) { return value; }
+typedef const int 'a& (*life_callback)(const int 'a& value);
+static const int '_& life_inferred(const int '_& value) { return value; }
+static const int 'a
+& life_split(const int 'a& value) { return value; }
+static const int 'a /*split*/ & life_comment(const int 'a& value) { return value; }
+static int static_life_value = 4;
+static void accepts_static(const int 'static& value) {}
+
+static void test_lifetime_syntax() {
+    int value = 4;
+    accepts_static(static_life_value);
+    printf("lifetimes %d\n",
+        life_identity(value) + life_inferred(value) + life_split(value) + life_comment(value));
+}
+
+int main() {
+    test_as_is_auto();
+    test_assignment_reference_conversions();
+    test_assignment_reference_depth();
+    test_auto_reference_stripping();
+    test_reference_depth();
+    test_reference_increment();
+    test_reference_no_rebind();
+    test_reference_pattern_depth();
+    test_reference_alias();
+    test_lifetime_syntax();
+    return 0;
+}

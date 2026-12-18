@@ -1,0 +1,87 @@
+/* CHL-STDOUT: alias_prefix 1 */
+/* CHL-STDOUT-NEXT: compound 1 */
+/* CHL-STDOUT-NEXT: qualified io */
+/* CHL-STDOUT-NEXT: qualified_union 7 */
+/* CHL-STDOUT-NEXT: addr_ctor 11 */
+/* CHL-STDOUT-NEXT: root_prio 9 */
+/* CHL-STDOUT-NEXT: root_vec 1 */
+/* CHL-STDOUT-NEXT: equivalent declarations */
+
+#include <stdio.h>
+import std::collections::vector as v;
+import std::{collections::vector, optional} as c;
+import std::{net::{udp, address,},};
+import std::io::stdio;
+import std::optional;
+import _alias_root_lib as _;
+import std::collections::vector as _;
+import _equivalent_decl_a as ffi;
+import _equivalent_decl_b as ffi;
+
+static void test_alias_prefix() {
+    v::vector(int) vec = v::vector::new(int);
+    vec |> v::vector::push(42);
+    printf("alias_prefix %zu\n", vec.length);
+    move vec |> v::vector::drop();
+}
+
+static void test_compound_imports() {
+    c::vector(int) values = c::vector::new(int);
+    values |> c::vector::push(1);
+    std::net::address::endpoint address =
+        std::net::address::endpoint::ipv4("127.0.0.1", 80)
+        |> c::opt::unwrap();
+    printf("compound %zu\n", values.length);
+    move values |> c::vector::drop();
+}
+
+static void test_qualified_std_io() {
+    std::io::stdio::println("qualified io");
+}
+
+static void test_qualified_tagged_union() {
+    std::optional::opt(int) value = std::optional::opt(int)::some(7);
+    if (value is some(auto inner)) {
+        printf("qualified_union %d\n", inner);
+    }
+}
+
+static void test_addressable_variant_constructor() {
+    fn* make_some(int) -> std::optional::opt(int) = std::optional::opt(int)::some;
+    std::optional::opt(int) value = make_some(11);
+    if (value is some(auto inner)) {
+        printf("addr_ctor %d\n", inner);
+    }
+}
+
+struct thing {
+    int local;
+};
+
+static void test_root_alias_current_priority() {
+    thing value = (thing) { .local = 9 };
+    printf("root_prio %d\n", value.local);
+}
+
+static void test_root_alias_vector() {
+    vector(int) vec = vector::new(int);
+    vec |> vector::push(7);
+    printf("root_vec %zu\n", vec.length);
+    vector::drop(move vec);
+}
+
+static void test_equivalent_alias_declarations() {
+    ffi::puts("equivalent declarations");
+}
+
+int main() {
+    test_alias_prefix();
+    test_compound_imports();
+    test_qualified_std_io();
+    test_qualified_tagged_union();
+    test_addressable_variant_constructor();
+    test_root_alias_current_priority();
+    test_root_alias_vector();
+    test_equivalent_alias_declarations();
+    return 0;
+}

@@ -1,0 +1,273 @@
+/* CHL-STDOUT: app_eager 13 */
+/* CHL-STDOUT-NEXT: app_call 5 */
+/* CHL-STDOUT-NEXT: app_first 15 */
+/* CHL-STDOUT-NEXT: app_call 5 */
+/* CHL-STDOUT-NEXT: app_second 15 */
+/* CHL-STDOUT-NEXT: app_rest 7 12 ping 21 12 */
+/* CHL-STDOUT-NEXT: app_call 9 */
+/* CHL-STDOUT-NEXT: app_tail 19 8 23 */
+/* CHL-STDOUT-NEXT: cap_frozen 7 7 | repeated 1 1 | alias 12 | dup 3 2 */
+/* CHL-STDOUT-NEXT: cap_cleanup 9 */
+/* CHL-STDOUT-NEXT: cap_ret 7 | snap 23 23 | imp 42 11 */
+/* CHL-STDOUT-NEXT: mat 14 14 6 */
+/* CHL-STDOUT-NEXT: lifted_args lifted string 37 4.5 3 5 9 11 */
+/* CHL-STDOUT-NEXT: lifted_fns twice 5 | twice 6 | kept 12 | twice 7 | plain 14 | twice 8 | done */
+/* CHL-STDOUT-NEXT: ref_results 5 7 3 | alice! */
+/* CHL-STDOUT-NEXT: runtime_spec 12 5 5 */
+/* CHL-STDOUT-NEXT: squash 2 2 3 4 5 */
+
+#include <stdio.h>
+import _staged_capture_source as lib;
+import std::optional as std;
+import std::{stream, collections::{string, vector}} as std;
+
+constexpr int app_add(comptime int amount, int value) => amount + value;
+static T app_identity(comptime type T, T value) => value;
+
+static int app_traced(int value) {
+    printf("app_call %d\n", value);
+    return value + 10;
+}
+
+static int app_sum(int first, int second) => first + second;
+static void app_ping() { printf("ping "); }
+
+comptime ^int app_delayed(fn f(^int) -> ^int) => f(emit 5);
+comptime +^int app_partial(fn f(^int, ^int) -> +^int) => f(emit 3)(emit 4);
+comptime ^int app_curried(fn f(^int) -> ^int) => f(emit 8);
+comptime ^void app_nullary(fn f() -> ^void) => f();
+comptime ^int app_constant(^int code) => code();
+
+comptime int app_eager() {
+    int value = 1;
+    int result = app_add(++value, ++value);
+    return result * 2 + value;
+}
+
+comptime int app_computed = app_eager();
+
+typedef int (*app_callback)(int);
+static app_callback select_callback() => app_traced;
+comptime ^app_callback app_get_cb(fn f() -> ^app_callback) => f();
+
+int app_order = 0;
+static int app_step(int value) { app_order = app_order * 10 + value; return value; }
+
+static void test_application_values() {
+    printf("app_eager %d\n", app_computed);
+    ^int code = app_delayed(app_traced);
+    if (false) {
+        int unused = code;
+    }
+    printf("app_first %d\n", code);
+    printf("app_second %d\n", code);
+    int p = app_partial(app_sum);
+    int cu = app_curried(app_add(4));
+    printf("app_rest %d %d ", p, cu);
+    app_nullary(app_ping);
+    int captured = 20;
+    int q = app_partial(|^int a, ^int b| => emit (captured + a - b + 2));
+    app_step(1);
+    app_step(2);
+    printf("%d %d\n", q, app_order);
+    int cb = app_get_cb(select_callback)(9);
+    printf("app_tail %d %d %d\n", cb, app_curried(app_identity(int)), app_constant(23));
+}
+
+comptime -^int freeze_value() {
+    int captured = 7;
+    -^int code = emit captured;
+    captured = 99;
+    return code;
+}
+comptime -^int saved_frozen = freeze_value();
+comptime ^int fresh_local() => emit .{
+    int local = 0;
+    local += 1;
+    yield local;
+};
+comptime ^int repeat_emit(^int value) => emit (value + value);
+comptime ^void change_ref(^int& value) => emit .{ value += 5; };
+comptime ^void leave_early() => emit return 7;
+
+static int with_cleanup_exit() {
+    int marker = 9;
+    defer printf("cap_cleanup %d\n", marker);
+    leave_early()!;
+    return 0;
+}
+
+struct int_pair { int left; int right; };
+static int rewrite_pair(int_pair* pair) { pair->left = 100; return 3; }
+static int take_pair(int_pair pair, int other) { return pair.left + pair.right + other; }
+
+const int floor_value = 10;
+static int imported_exit(int input) where post(result): (result >= floor_value) {
+    lib::exit_here(emit input)!;
+    return 0;
+}
+
+static void test_staged_capture_lifetimes() {
+    int first = saved_frozen;
+    int second = saved_frozen;
+    int f1 = fresh_local();
+    int f2 = fresh_local();
+    int value = 7;
+    change_ref(emit value);
+    int counter = 0;
+    int duplicated = repeat_emit(emit ++counter);
+    printf("cap_frozen %d %d | repeated %d %d | alias %d | dup %d %d\n",
+        first, second, f1, f2, value, duplicated, counter);
+
+    int ret = with_cleanup_exit();
+    int_pair a = { 10, 10 };
+    int_pair b = { 10, 12 };
+    int_pair* a_address = &a;
+    int_pair* b_address = &b;
+    int left = take_pair(move a, value ? rewrite_pair(a_address) : 0);
+    int right = take_pair(move b, value && rewrite_pair(b_address));
+    ^int code = emit lib::value();
+    int imported = code;
+    printf("cap_ret %d | snap %d %d | imp %d %d\n",
+        ret, left, right, imported, imported_exit(11));
+}
+
+constexpr int mat_add(int left, int right) => left + right;
+comptime -^int mat_forward(-^int code) => code;
+comptime int mat_consume(int value) => value;
+comptime -^int mat_apply_unlifted(fn callback(int) -> -^int) => callback(emit 6);
+comptime int mat_force_return(-^int value) { return value; }
+
+comptime int mat_evaluate(-^int literal, fn callback(-^int, -^int) -> -^int) {
+    int first = literal;
+    -^int block = emit .{
+        int value = 1;
+        while (true) {
+            value += 2;
+            break;
+        }
+        yield value;
+    };
+    int second = mat_consume(mat_forward(block));
+    -^int bound = callback(4, 5);
+    return first + second + mat_consume(bound);
+}
+
+static void test_staged_comptime_materialization() {
+    int eta = mat_evaluate(2, mat_add);
+    int quote = mat_evaluate(2, |auto x, auto y| => mat_add(x, y));
+    int result = mat_force_return(mat_apply_unlifted(|int value| => value));
+    printf("mat %d %d %d\n", eta, quote, result);
+}
+
+comptime ^T lifted_pass(comptime type T, ^T value) => emit value;
+comptime ^int lifted_folded() => 1 + 2;
+comptime ^void lifted_show(^const str ref* message) => emit printf("%s ", message);
+
+static void test_staged_lifted_arguments() {
+    int a = lifted_pass(int, 37);
+    float b = lifted_pass(float, 4.5);
+    int c = lifted_folded();
+    printf("lifted_args ");
+    lifted_show("lifted string");
+    int d = std::opt(int)::none() |> std::opt::unwrap_or(5);
+    int e = std::opt(int)::some(9) |> std::opt::expect("never");
+    ^int f = 11;
+    int g = f;
+    printf("%d %.1f %d %d %d %d\n", a, b, c, d, e, g);
+}
+
+static int fn_twice(int x) { printf("twice %d | ", x); return x * 2; }
+comptime ^void lf_discard(fn f(^int) -> ^void) => f(emit 5);
+comptime ^int lf_keep(fn f(^int) -> ^int) => f(emit 6);
+comptime ^int lf_plain(fn f(int) -> ^int) => f(7);
+comptime ^void lf_piped(fn f(^int) -> ^void) => emit .{ int y = 8; y |> f(); };
+
+static void test_staged_lifted_functions() {
+    printf("lifted_fns ");
+    lf_discard(fn_twice);
+    printf("kept %d | ", lf_keep(fn_twice));
+    printf("plain %d | ", lf_plain(fn_twice));
+    lf_piped(fn_twice);
+    printf("done\n");
+}
+
+int staged_global = 4;
+
+comptime ^void exercise_ref_quotes() {
+    auto quoted = emit staged_global;
+    auto project = |^int& value| => value;
+    return emit .{
+        auto global_alias = &quoted;
+        *global_alias = 5;
+        int value = 3;
+        auto alias = &project(emit value);
+        int copy = project(emit value);
+        *alias = 7;
+        printf("ref_results %d %d %d | ", staged_global, value, copy);
+    };
+}
+
+struct named_entry : @nodrop {
+    std::string name;
+};
+
+void named_entry::drop(named_entry value) {
+    @unpack(move value) { name: name };
+    move name |> std::string::drop();
+}
+
+static void test_staged_reference_results() {
+    exercise_ref_quotes();
+    auto entries = std::vector::new(named_entry);
+    defer move entries |> std::vector::drop_with(named_entry::drop);
+    entries |> std::vector::push((named_entry) { .name = std::string::from_str("alice") });
+
+    entries
+        |> std::vector::pull_stream()
+        |> std::stream::to_push()
+        |> std::stream::map(|^named_entry ref* user| => emit user->name)
+        |> std::stream::for_each(|^std::string& name| => emit std::string::append_str(name, "!"));
+
+    printf("%s\n", std::string::as_str(std::vector::at(entries, 0).name));
+}
+
+int dropped_sum = 0;
+static void drop_int(int value) { dropped_sum += value; }
+static void drop_with(int value, comptime fn destructor(^int) -> ^void) { value |> destructor(); }
+static int run_action(comptime -^void action) { action!; return 0; }
+comptime +^int finish_cb(fn callback(^int) -> +^int) => callback(2);
+
+static void test_staged_runtime_specialization() {
+    drop_with(7, drop_int);
+    drop_with(4, |^auto value| => emit drop_int(value + 1));
+    int result = run_action(emit .{ return 5; });
+    int local = 3;
+    fn add(^int, ^int) -> ^int = |auto x, auto y| => x + y;
+    fn partial(^int) -> +^int = add(emit local);
+    printf("runtime_spec %d %d %d\n", dropped_sum, result, finish_cb(partial));
+}
+
+comptime +type lifted_type(+type T) => ^T;
+comptime ^int sq_succ(^int v) => emit (v + 1);
+comptime lifted_type(^int) sq_twice(^int v) => emit (v * 2);
+comptime ^void sq_invoke(^int v, fn proc(^int) -> ^void) => proc(v);
+
+static void test_staged_squash() {
+    int one = 1;
+    printf("squash %d %d %d", sq_succ(emit one), sq_twice(emit one), 3);
+    sq_invoke(emit 4, |^auto value| => emit printf(" %d", value));
+    sq_invoke(emit 5, |^auto value| => emit .{ emit printf(" %d\n", value); });
+}
+
+int main() {
+    test_application_values();
+    test_staged_capture_lifetimes();
+    test_staged_comptime_materialization();
+    test_staged_lifted_arguments();
+    test_staged_lifted_functions();
+    test_staged_reference_results();
+    test_staged_runtime_specialization();
+    test_staged_squash();
+    return 0;
+}

@@ -1,0 +1,84 @@
+#include <stdlib.h>
+#include <string.h>
+
+import std::{
+    optional, panic, math, memory,
+    memory::allocation
+} as std;
+
+public:
+
+comptime type fn_alloc(usize minimum_alignment) = 
+    fn(+^usize) -> +^std::opt(std::raw_allocation(minimum_alignment));
+comptime type fn_resize(usize minimum_alignment) = 
+    fn(+^std::raw_allocation(minimum_alignment), +^usize) -> +^std::raw_allocation(minimum_alignment);
+comptime type fn_free(usize minimum_alignment) = 
+    fn(+^std::raw_allocation(minimum_alignment)) -> +^void;
+
+comptime type allocator(usize minimum_alignment) = @strong struct : @comptime {
+    fn_alloc(minimum_alignment) allocate;
+    fn_free(minimum_alignment) deallocate;
+    std::opt(fn_resize(minimum_alignment)) realloc;
+};
+
+auto allocate(comptime allocator(_) A, usize size) -> std::allocation(A)
+    => try_allocate(A, size) |> std::opt::expect("std::allocation failed");
+
+void deallocate(std::allocation(_: A) block) {
+    if (block.size != 0)
+        A.deallocate(emit (std::raw_allocation(_alignment(A))) move block);
+    else
+        @ownership.leak(block);
+}
+
+void resize(std::allocation(_: A)& block, usize size) {
+    if (!try_resize(block, size)) std::panic("allocation resize failed");
+}
+
+auto try_allocate(comptime allocator(_: align) A, usize size) -> std::opt(std::allocation(A)) {
+    if (size == 0) return _::some({ NULL, 0 });
+
+    return A.allocate(emit size)
+        |> std::opt::map(|std::raw_allocation(align) val| => (std::allocation(A)) move val);
+}
+
+bool try_resize(std::allocation(_: A)& block, usize size) {
+    if (size == block.size) return true;
+    
+    if (size == 0) {
+        auto empty = allocate(A, 0);
+        std::swap(block, empty);
+        move empty |> deallocate();
+        return true;
+    }
+
+    return comptime match (A.realloc) {
+        some(auto& realloc) => emit .{
+            auto raw = @ownership.adopt((std::raw_allocation(_alignment(A))&) block);
+            std::raw_allocation(_alignment(A)) new_alloc = realloc(emit move raw, emit size);
+            
+            if (new_alloc.size == block.size) {
+                @ownership.leak(new_alloc);
+                yield false;
+            }
+            
+            std::swap((std::raw_allocation(_alignment(A))&) block, new_alloc);
+            @ownership.leak(new_alloc);
+            yield true;
+        },
+        none() => emit .{
+            auto new_buffer = try_allocate(A, size)
+                |> std::opt::unwrap_or(emit .{ return false; })!;
+
+            usize copy_size = std::min(block.size, size);
+            if (copy_size != 0) memcpy(new_buffer.data, block.data, copy_size);
+            std::swap(block, new_buffer);
+            move new_buffer |> deallocate();
+            yield true;
+        },
+    }!;
+}
+
+private:
+
+comptime usize _alignment(allocator(_: alignment) A) => alignment;

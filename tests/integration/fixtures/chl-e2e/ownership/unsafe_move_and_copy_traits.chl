@@ -1,0 +1,176 @@
+/* CHL-STDOUT: copy_traits 2 4 6 8 5 12 7 1 1 1 1 9 */
+/* CHL-STDOUT-NEXT: aggregate_traits 1 1 1 1 1 */
+/* CHL-STDOUT-NEXT: unsafe_move 5 6 */
+
+#include <stdio.h>
+
+struct plain_struct {
+    int value;
+};
+
+struct nocopy_struct : @nocopy {
+    int value;
+};
+
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+typedef plain_struct plain_pair[2];
+typedef nocopy_struct* nocopy_pointer;
+typedef nocopy_struct& nocopy_reference;
+typedef const nocopy_struct const_nocopy;
+
+struct from_plain : @copy_traits(plain_struct) {
+    int value;
+};
+
+struct from_plain_array : @copy_traits(plain_pair) {
+    int value;
+};
+
+struct from_nocopy_pointer : @copy_traits(nocopy_pointer) {
+    int value;
+};
+
+struct from_nocopy_reference : @copy_traits(nocopy_reference) {
+    int value;
+};
+
+struct unsafe_move_struct : @unsafe_move {
+    int value;
+};
+
+struct comptime_struct : @comptime {
+    int value;
+};
+
+struct monotonic_nocopy : @nocopy, @copy_traits(plain_struct) {
+    int value;
+};
+
+struct monotonic_nodrop : @nocopy, @nodrop {
+    int value;
+};
+
+struct multi_copied : @copy_traits(nocopy_struct, unsafe_move_struct) {
+    int value;
+};
+
+struct multi_comptime : @copy_traits(plain_struct, comptime_struct) {
+    comptime_struct inner;
+};
+
+struct unsafe_from_plain : @copy_traits(plain_struct), @unsafe_move {
+    int value;
+};
+
+struct from_const_nocopy : @copy_traits(const_nocopy) {
+    int value;
+};
+
+comptime int read_multi_comptime() {
+    multi_comptime m = { .inner = { .value = 9 } };
+    return m.inner.value;
+}
+
+static void test_copy_traits() {
+    from_plain a = (from_plain) { .value = 1 };
+    from_plain a2 = a;
+    from_plain_array b = (from_plain_array) { .value = 2 };
+    from_plain_array b2 = b;
+    from_nocopy_pointer c = (from_nocopy_pointer) { .value = 3 };
+    from_nocopy_pointer c2 = c;
+    from_nocopy_reference d = (from_nocopy_reference) { .value = 4 };
+    from_nocopy_reference d2 = d;
+    monotonic_nocopy e = (monotonic_nocopy) { .value = 5 };
+    monotonic_nocopy e2 = move e;
+    unsafe_from_plain f = (unsafe_from_plain) { .value = 6 };
+    unsafe_from_plain f2 = f;
+    from_const_nocopy g = (from_const_nocopy) { .value = 6 };
+    g.value = 7;
+    from_const_nocopy g2 = move g;
+
+    printf("copy_traits %d %d %d %d %d %d %d %d %d %d %d %d\n",
+        a.value + a2.value, b.value + b2.value, c.value + c2.value,
+        d.value + d2.value, e2.value, f.value + f2.value, g2.value,
+        @type.is_nocopy(monotonic_nocopy),
+        @type.is_nodrop(monotonic_nodrop),
+        @type.is_nocopy(multi_copied),
+        @type.is_unsafe_move(multi_copied),
+        comptime read_multi_comptime());
+}
+
+typedef nodrop_struct nodrop_pair[2];
+typedef const nodrop_struct const_nodrop;
+
+struct nodrop_array_box : @nodrop {
+    nodrop_pair values;
+};
+
+struct from_const_nodrop : @copy_traits(const_nodrop) {
+    const_nodrop value;
+};
+
+struct unsafe_move_array_box : @unsafe_move {
+    unsafe_move_struct values[2];
+};
+
+struct borrowed_slots {
+    nodrop_struct* item;
+    nodrop_struct ref* reference;
+    unsafe_move_struct* pinned;
+    unsafe_move_struct ref* pinned_reference;
+};
+
+enum union nodrop_result : @nodrop {
+    some :: nodrop_struct,
+    none
+};
+
+static void test_aggregate_traits() {
+    nodrop_array_box* items;
+    from_const_nodrop* copied;
+    unsafe_move_array_box* pinned;
+    borrowed_slots* borrowed;
+    nodrop_result* result;
+    printf("aggregate_traits %d %d %d %d %d\n",
+        @type.is_nodrop(nodrop_array_box),
+        @type.is_nodrop(from_const_nodrop),
+        @type.is_unsafe_move(unsafe_move_array_box),
+        !@type.is_nodrop(borrowed_slots) && !@type.is_unsafe_move(borrowed_slots),
+        @type.is_nodrop(nodrop_result));
+}
+
+struct unsafe_move_container : @unsafe_move {
+    unsafe_move_struct value;
+};
+
+static int consume_unsafe_move(unsafe_move_struct value) safe {
+    return value.value;
+}
+
+static int safe_move_ctx(unsafe_move_struct value) safe {
+    @unsafe {
+        return move value |> consume_unsafe_move();
+    };
+}
+
+static int unsafe_fn_move_ctx(unsafe_move_struct value) {
+    return move value |> consume_unsafe_move();
+}
+
+static void test_unsafe_move_contexts() {
+    unsafe_move_struct first = { .value = 5 };
+    unsafe_move_container second = { .value = { .value = 6 } };
+    printf("unsafe_move %d %d\n",
+        safe_move_ctx(move first),
+        unsafe_fn_move_ctx(move second.value));
+}
+
+int main() {
+    test_copy_traits();
+    test_aggregate_traits();
+    test_unsafe_move_contexts();
+    return 0;
+}

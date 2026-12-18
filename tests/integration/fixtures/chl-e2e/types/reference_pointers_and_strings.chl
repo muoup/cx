@@ -1,0 +1,165 @@
+/* CHL-STDOUT: ref_pointers 9 1 1 6 1 1 1 1 */
+/* CHL-STDOUT-NEXT: indirect 42 42 42 42 -1 10 -1 */
+/* CHL-STDOUT-NEXT: field_copy hello */
+/* CHL-STDOUT-NEXT: member_index 98 */
+/* CHL-STDOUT-NEXT: string_ref hello 6 4 */
+/* CHL-STDOUT-NEXT: variadic text 7 2.500000 */
+
+#include <stdio.h>
+import std::memory as std;
+import std::collections::string as std;
+
+struct slot_state {
+    int value;
+};
+
+static int update_state(slot_state ref* state) safe {
+    state->value = 9;
+    return (*state).value;
+}
+
+static bool is_state_ref(comptime type T = _, T value) => @builtin.eq(type, T, slot_state ref*);
+static bool is_state_raw(comptime type T = _, T value) => @builtin.eq(type, T, slot_state*);
+static bool matches_state_pointee(comptime type T = _, T* value) => @builtin.eq(type, T, slot_state);
+
+static bool check_nonnull(int* raw) safe {
+    int nonnull* checked = raw as int nonnull*;
+    return checked != 0;
+}
+
+static void test_reference_pointers() {
+    slot_state state = { 3 };
+    slot_state ref* borrowed = &state, weak = { 0 };
+    slot_state ref** slot = &borrowed;
+    slot_state* raw = *slot;
+    slot_state nonnull* nonnull = borrowed;
+
+    int value = 6;
+    int ref* stored = &value;
+    std::move_into(&stored, &value);
+    int ref* restored;
+    std::force_initialize(emit restored, emit (int ref**) &stored);
+
+    printf("ref_pointers %d %d %d %d %d %d %d %d\n",
+        update_state(&state), borrowed + 0 == raw, nonnull == raw, *restored,
+        is_state_ref(&state), is_state_raw(borrowed + 0),
+        matches_state_pointee(&state), check_nonnull(&value));
+    if (weak.value != 0) printf("unexpected %d\n", weak.value);
+}
+
+struct point {
+    int x;
+    int y;
+};
+
+enum union maybe_point {
+    none,
+    some :: point
+};
+
+static int read_point_ref(point& value) { return value.x + value.y; }
+static int read_point_ptr(point* value) { return value.x + value.y; }
+
+static int match_point_ref(maybe_point& value) {
+    return match (value) {
+        some(auto& pt) => pt.x + pt.y,
+        none() => -1,
+    };
+}
+
+static int match_point_ptr(maybe_point* value) {
+    return match (*value) {
+        some(auto& pt) => pt.x + pt.y,
+        none() => -1,
+    };
+}
+
+static int is_point_ptr(maybe_point* value) {
+    if (*value is some(auto& pt)) {
+        return pt.x;
+    }
+    return -1;
+}
+
+static void test_indirect_base_ops() {
+    point pt = (point) { .x = 10, .y = 32 };
+    maybe_point some = maybe_point::some(pt);
+    maybe_point none = maybe_point::none();
+    printf("indirect %d %d %d %d %d %d %d\n",
+        read_point_ref(pt), read_point_ptr(&pt),
+        match_point_ref(some), match_point_ptr(&some), match_point_ptr(&none),
+        is_point_ptr(&some), is_point_ptr(&none));
+}
+
+struct str_holder {
+    const str ref* text;
+};
+
+static void test_reference_field_copy() {
+    const str ref* source = "hello";
+    str_holder value = { .text = source };
+    printf("field_copy %s\n", (const char*)value.text);
+}
+
+struct str_cursor {
+    const str ref* source;
+    usize position;
+};
+
+int str_cursor::peek(str_cursor& this) {
+    return ((const char*) this.source)[this.position];
+}
+
+static void test_reference_member_index() {
+    str_cursor value = {
+        .source = "abc",
+        .position = 1
+    };
+    printf("member_index %d\n", value |> str_cursor::peek());
+}
+
+static const char* str_bytes(const str ref* text) => text;
+static char* str_mutable_bytes(str ref* text) => text;
+comptime bool distinct_str_lengths = !@builtin.eq(type, @type.type_of("hi"), @type.type_of("hello"));
+
+static void test_string_reference_coercions() {
+    auto text = "hello";
+    const str ref* erased = text;
+    char* mutable_pointer = text;
+    int condition = 1;
+    auto literal_choice = condition ? "a" : "bb";
+    const char* choice_bytes = literal_choice;
+    if (choice_bytes[0] != 'a') return;
+    const char* choice1 = distinct_str_lengths ? "yes" : str_bytes(erased);
+    const char* choice2 = distinct_str_lengths ? str_bytes(erased) : "no";
+    if (choice1[0] != 'y' || choice2[0] != 'h') return;
+    char exact[5] = text;
+    char padded[8] = "hello";
+    char embedded[_] = "a\0" "b";
+    if (!distinct_str_lengths || sizeof(*text) != 6 || sizeof(text) != sizeof(char*)) return;
+    if (exact[4] != 'o' || padded[5] != 0 || padded[7] != 0) return;
+    if (sizeof(embedded) != 4 || embedded[1] != 0 || embedded[2] != 'b') return;
+    if (str_bytes(erased)[4] != 'o' || mutable_pointer[0] != 'h' || str_mutable_bytes(text)[1] != 'e') return;
+    printf("string_ref %s %d %d\n", str_bytes(erased), (int)sizeof(*text), (int)sizeof(embedded));
+}
+
+static int& pick_int_ref(int& value) { return value; }
+static float& pick_float_ref(float& value) => value;
+
+static void test_variadic_reference_argument() {
+    std::string text = std::string::from_str("text");
+    int count = 7;
+    float half = 2.5f;
+    printf("variadic %s %d %f\n", text |> std::string::as_str(), pick_int_ref(count), pick_float_ref(half));
+    move text |> std::string::drop();
+}
+
+int main() {
+    test_reference_pointers();
+    test_indirect_base_ops();
+    test_reference_field_copy();
+    test_reference_member_index();
+    test_string_reference_coercions();
+    test_variadic_reference_argument();
+    return 0;
+}

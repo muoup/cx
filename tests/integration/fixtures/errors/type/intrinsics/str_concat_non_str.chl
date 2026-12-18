@@ -1,0 +1,4 @@
+int main() {
+    @temp.str_concat("prefix", (const char*) "suffix");
+    return 0;
+}

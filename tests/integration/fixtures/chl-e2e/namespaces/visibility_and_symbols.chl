@@ -1,0 +1,87 @@
+/* CHL-STDOUT: canonical 15 11 10 7 12 1.5 */
+/* CHL-STDOUT-NEXT: comptime_mod 42 42 42 42 43 */
+/* CHL-STDOUT-NEXT: contract_mod 8 12 */
+/* CHL-STDOUT-NEXT: deduct_mod 12 12 */
+/* CHL-STDOUT-NEXT: tmpl_names 11 12 13 11 7 21 22 23 */
+/* CHL-STDOUT-NEXT: global_import 15 25 */
+
+#include <stdio.h>
+import _canonical_symbols as lib;
+import _canonical_symbols as other;
+import _canonical_symbols::Pair as nested;
+import _comptime_by_value as ct_lib;
+import _imported_contract as contract_lib;
+import _imported_deduction as deduct_lib;
+import _template_names_a as tmpl_a;
+import _template_names_a as tmpl_again;
+import _template_names_b as tmpl_b;
+import _global_variables as globals_lib;
+
+typedef struct Local { double unrelated; } Local;
+
+static void test_canonical_symbols() {
+    lib::Pair p = { 4, 8 };
+    lib::Pair ref* alias = &p;
+    other::Pair ref* again = alias;
+    long first = lib::offset;
+    lib::offset = first + 1;
+    printf("canonical %d %ld %ld %d %d %g\n",
+        lib::total(*again), lib::local_copy(6), lib::offset,
+        lib::Pair::associated(p), nested::only_nested(), lib::marker());
+}
+
+comptime type imported_integer = ct_lib::integer_type();
+comptime int imported_result = ct_lib::add_module_bias(38);
+typedef ct_lib::Box(int) imported_box_type;
+comptime imported_box_type imported_box = ct_lib::make_box(int, 38);
+
+static void test_comptime_by_value() {
+    imported_integer type_result = 42;
+    ct_lib::Box(imported_integer) copy = imported_box;
+    printf("comptime_mod %d %d %d %d %d\n",
+        imported_result, type_result, copy.value,
+        ct_lib::runtime_bias(int, 38), ct_lib::runtime_forward(int, 39));
+}
+
+comptime int floor = 100;
+
+static void test_imported_contract() {
+    int value = 4;
+    printf("contract_mod %d %d\n",
+        contract_lib::checked_double(value), contract_lib::checked_scale(int, 3, value));
+}
+
+static void test_imported_deduction() {
+    const int value = 4;
+    printf("deduct_mod %d %d\n",
+        deduct_lib::scale(_, 3, value), deduct_lib::scale(int, 3, value));
+}
+
+static T tmpl_value(comptime type T, T input) => input + 3;
+comptime ^T tmpl_staged(comptime type T, ^T input) => emit input;
+
+static void test_template_names() {
+    int (*first)(int) = tmpl_a::value(int);
+    int (*second)(int) = tmpl_b::value(int);
+    int (*local)(int) = tmpl_value(int);
+    tmpl_a::Box(int) box = { 7 };
+    printf("tmpl_names %d %d %d %d %d %d %d %d\n",
+        first(10), second(10), local(10),
+        tmpl_again::value(_, 10), box |>(1) tmpl_a::Box::read(int),
+        tmpl_a::staged(int, emit 21), tmpl_b::staged(int, emit 22), tmpl_staged(int, emit 23));
+}
+
+static void test_global_var_import() {
+    int* y_ptr = &globals_lib::y;
+    printf("global_import %d %d\n", globals_lib::x, *y_ptr);
+}
+
+int main() {
+    test_canonical_symbols();
+    test_comptime_by_value();
+    test_imported_contract();
+    test_imported_deduction();
+    test_template_names();
+    test_global_var_import();
+    return 0;
+}

@@ -1,0 +1,491 @@
+use chl_hir::ast::types::DeclaredContextuality;
+use rustc_hash::FxHashMap;
+use std::mem;
+
+use chl_hir::ast::{
+    expression::HIRExpression,
+    types::{HIRTagKind, HIRType},
+};
+use chl_hmir::{
+    HMIRAggregateOp, HMIRBodyContext, HMIRBuiltinOp, HMIRCoerceMode, HMIRControlOp, HMIRDefID,
+    HMIRDefKind, HMIRGlobal, HMIROp, HMIROwnershipOp, HMIRStageOp, HMIRTypeOp,
+    body::{HMIRHole, HMIRLocal, HMIRLocalID},
+    expr::{HMIRExpr, HMIRExprID, HMIRExprKind, literal::HMIRLiteral},
+    ty::{
+        HMIRExprType, HMIRExprTypeKind,
+        aggregate::{HMIRDeclaredTraits, HMIRTypeQualifiers},
+        intrinsic::HMIRIntType,
+    },
+    unit::{
+        def::HMIRDeclarationPoint,
+        function::{HMIRFnDefinition, HMIRFnParam},
+    },
+};
+use chl_log::{CHLResult, catalogue::typecheck};
+use chl_namespace::module::QualifiedName;
+use chl_tokens::TokenRange;
+use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
+
+use crate::{
+    builder::HMIRUnitBuilder,
+    expr::{lower_expr, lower_initial_value},
+    log::log_hir_error,
+    ty::lower_type,
+};
+
+#[derive(Debug, Clone, Copy)]
+enum ScopeEntry {
+    Local(HMIRLocalID),
+    Static(HMIRDefID),
+}
+
+pub(crate) enum Symbol {
+    Local(HMIRLocalID),
+    Def(HMIRDefID),
+    Name,
+}
+
+pub(crate) enum ScopeKind<'a> {
+    Plain,
+    Staged,
+    Block {
+        statements: &'a [HIRExpression],
+        next: usize,
+    },
+    Switch {
+        has_default: bool,
+    },
+}
+
+struct Scope<'a> {
+    symbols: FxHashMap<(Option<HIRTagKind>, CHLIdent), ScopeEntry>,
+    kind: ScopeKind<'a>,
+}
+
+pub(crate) struct BodyLowering<'a> {
+    unit: &'a mut HMIRUnitBuilder,
+    point: HMIRDeclarationPoint,
+    body: HMIRBodyContext,
+    scopes: Vec<Scope<'a>>,
+    comptime: bool,
+    // The def whose labels are in scope
+    owner: Option<HMIRDefID>,
+    address_labels: Vec<CHLIdent>,
+    pub(crate) parameter_holes: Option<Vec<(HMIRLocalID, HMIRExprID)>>,
+}
+
+impl<'a> Scope<'a> {
+    fn new(kind: ScopeKind<'a>) -> Self {
+        Self {
+            symbols: FxHashMap::default(),
+            kind,
+        }
+    }
+}
+
+impl<'a> BodyLowering<'a> {
+    pub(crate) fn new(
+        unit: &'a mut HMIRUnitBuilder,
+        point: HMIRDeclarationPoint,
+        comptime: bool,
+    ) -> Self {
+        Self {
+            unit,
+            point,
+            body: HMIRBodyContext::new(),
+            scopes: vec![Scope::new(ScopeKind::Plain)],
+            comptime,
+            owner: None,
+            address_labels: Vec::new(),
+            parameter_holes: None,
+        }
+    }
+
+    pub(crate) fn owned_by(mut self, owner: HMIRDefID) -> Self {
+        self.owner = Some(owner);
+        self
+    }
+
+    pub(crate) fn label_address(&mut self, name: &CHLIdent, span: &TokenRange) -> HMIRExprID {
+        if !self.address_labels.contains(name) {
+            self.address_labels.push(name.clone());
+        }
+        let function = self.owner;
+        let name = name.clone();
+        self.control(HMIRControlOp::LabelAddress { function, name }, span)
+    }
+
+    fn bind_static(&mut self, name: &CHLIdent, def: HMIRDefID) {
+        self.scopes
+            .last_mut()
+            .expect("body lowering always has a root scope")
+            .symbols
+            .insert((None, name.clone()), ScopeEntry::Static(def));
+    }
+
+    pub(crate) fn finish(self) -> HMIRBodyContext {
+        self.body
+    }
+
+    // A lowering for a body of its own, which sees none of the locals of this one
+    pub(crate) fn detached(&mut self, comptime: bool) -> BodyLowering<'_> {
+        BodyLowering::new(self.unit, self.point, comptime)
+    }
+
+    // The signature parameters that the locals of a definition were declared from
+    pub(crate) fn fn_params(&self, locals: &[HMIRLocalID]) -> Vec<HMIRFnParam<HMIRExprID>> {
+        locals
+            .iter()
+            .map(|local| {
+                let local = self.body.local(*local);
+                HMIRFnParam::new(local.comptime(), local.ty())
+            })
+            .collect()
+    }
+
+    pub(crate) fn finish_definition(
+        &mut self,
+        root: HMIRExprID,
+        transparent: bool,
+    ) -> HMIRFnDefinition {
+        let labels = mem::take(&mut self.address_labels);
+        HMIRFnDefinition::new(root, labels, transparent)
+    }
+
+    pub(crate) fn push(&mut self, kind: HMIRExprKind, span: &TokenRange) -> HMIRExprID {
+        self.body.push_expr(HMIRExpr::new(kind, span.clone()))
+    }
+
+    pub(crate) fn op(&mut self, op: impl Into<HMIROp>, span: &TokenRange) -> HMIRExprID {
+        self.push(HMIRExprKind::Op(op.into()), span)
+    }
+
+    pub(crate) fn hole(&mut self, span: &TokenRange) -> HMIRExprID {
+        let hole = self.body.declare_hole(HMIRHole::new(span.clone()));
+        self.push(HMIRExprKind::Hole(hole), span)
+    }
+
+    pub(crate) fn bind_parameter_hole(
+        &mut self,
+        name: &CHLIdent,
+        span: &TokenRange,
+    ) -> CHLResult<HMIRExprID> {
+        if self.parameter_holes.is_none() {
+            return log_hir_error(
+                span,
+                &typecheck::INVALID_CONTEXT,
+                (
+                    "a hole binding".into(),
+                    "an expression outside a parameter type".into(),
+                ),
+            );
+        }
+        let key = (None, name.clone());
+        if self.scopes[0].symbols.contains_key(&key) {
+            return log_hir_error(
+                span,
+                &typecheck::DUPLICATE_ITEM,
+                (
+                    format!("binding '{name}'"),
+                    "this function signature".into(),
+                ),
+            );
+        }
+        let ty = self.hole(span);
+        let local =
+            self.body
+                .declare_local(HMIRLocal::new(Some(name.clone()), ty, span.clone(), true));
+        self.scopes[0].symbols.insert(key, ScopeEntry::Local(local));
+        let site = self.push(HMIRExprKind::Local(local), span);
+        self.parameter_holes.as_mut().unwrap().push((local, site));
+        Ok(site)
+    }
+
+    pub(crate) fn local(&self, local: HMIRLocalID) -> &HMIRLocal {
+        self.body.local(local)
+    }
+
+    pub(crate) fn block(
+        &mut self,
+        statements: Vec<HMIRExprID>,
+        scoped: bool,
+        yields: bool,
+        span: &TokenRange,
+    ) -> HMIRExprID {
+        self.push(
+            HMIRExprKind::Block {
+                statements,
+                scoped,
+                yields,
+            },
+            span,
+        )
+    }
+
+    pub(crate) fn def_expr(&mut self, name: QualifiedName, span: &TokenRange) -> HMIRExprID {
+        self.push(HMIRExprKind::Name { name, tag: None }, span)
+    }
+
+    pub(crate) fn type_ref(&mut self, kind: HMIRExprTypeKind, span: &TokenRange) -> HMIRExprID {
+        self.expr_type(
+            kind,
+            HMIRTypeQualifiers::default(),
+            HMIRDeclaredTraits::default(),
+            None,
+            span,
+        )
+    }
+
+    pub(crate) fn comptime(&self) -> bool {
+        self.comptime
+    }
+
+    pub(crate) fn with_stage<T>(&mut self, comptime: bool, f: impl FnOnce(&mut Self) -> T) -> T {
+        let previous = mem::replace(&mut self.comptime, comptime);
+        let result = f(self);
+        self.comptime = previous;
+        result
+    }
+
+    pub(crate) fn scoped<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.scoped_as(ScopeKind::Plain, f)
+    }
+
+    pub(crate) fn scoped_as<T>(&mut self, kind: ScopeKind<'a>, f: impl FnOnce(&mut Self) -> T) -> T {
+        self.scopes.push(Scope::new(kind));
+        let result = f(self);
+        self.scopes.pop();
+        result
+    }
+
+    fn block_scope(&mut self) -> Option<&mut Scope<'a>> {
+        self.scopes
+            .iter_mut()
+            .rev()
+            .find(|scope| matches!(scope.kind, ScopeKind::Block { .. }))
+    }
+
+    // Lowers what remains of the current block. A 'then' calls this from within a statement of
+    // that block, which leaves the block's own call with nothing further to lower.
+    pub(crate) fn lower_block_statements(&mut self) -> CHLResult<Vec<HMIRExprID>> {
+        let mut lowered = Vec::new();
+        while let Some(Scope {
+            kind: ScopeKind::Block { statements, next },
+            ..
+        }) = self.block_scope()
+        {
+            if *next == statements.len() {
+                break;
+            }
+            let statements = *statements;
+            *next += 1;
+            let index = *next - 1;
+            lowered.push(lower_expr(self, &statements[index])?);
+        }
+        Ok(lowered)
+    }
+
+    fn enclosing_switch(&mut self) -> Option<&mut bool> {
+        self.scopes
+            .iter_mut()
+            .rev()
+            .take_while(|scope| !matches!(scope.kind, ScopeKind::Staged))
+            .find_map(|scope| match &mut scope.kind {
+                ScopeKind::Switch { has_default } => Some(has_default),
+                _ => None,
+            })
+    }
+
+    pub(crate) fn in_switch(&mut self) -> bool {
+        self.enclosing_switch().is_some()
+    }
+
+    // Records a 'default' label in the enclosing switch, returning whether it is the first
+    pub(crate) fn declare_switch_default(&mut self) -> bool {
+        self.enclosing_switch()
+            .is_some_and(|has_default| !mem::replace(has_default, true))
+    }
+
+    pub(crate) fn declare(
+        &mut self,
+        name: Option<&CHLIdent>,
+        ty: HMIRExprID,
+        comptime: bool,
+        span: &TokenRange,
+    ) -> HMIRLocalID {
+        let local =
+            self.body
+                .declare_local(HMIRLocal::new(name.cloned(), ty, span.clone(), comptime));
+        if let Some(name) = name {
+            self.scopes
+                .last_mut()
+                .expect("body lowering always has a root scope")
+                .symbols
+                .insert((None, name.clone()), ScopeEntry::Local(local));
+        }
+        local
+    }
+
+    pub(crate) fn declare_local(
+        &mut self,
+        name: Option<&CHLIdent>,
+        ty: HMIRExprID,
+        span: &TokenRange,
+    ) -> HMIRLocalID {
+        self.declare(name, ty, self.comptime, span)
+    }
+
+    pub(crate) fn declare_tag(
+        &mut self,
+        tag: HIRTagKind,
+        name: &CHLIdent,
+        span: &TokenRange,
+    ) -> CHLResult<(HMIRLocalID, bool)> {
+        let key = (Some(tag), name.clone());
+        if let Some(&ScopeEntry::Local(local)) = self.scopes.last().unwrap().symbols.get(&key) {
+            if self.body.local(local).span() == span {
+                return Ok((local, false));
+            }
+            return log_hir_error(
+                span,
+                &chl_log::catalogue::typecheck::DUPLICATE_ITEM,
+                (
+                    format!("{} '{name}'", tag.prefix()),
+                    "this type expression".into(),
+                ),
+            );
+        }
+        let ty = self.type_of_types(span);
+        let local = self.declare(None, ty, true, span);
+        self.scopes
+            .last_mut()
+            .unwrap()
+            .symbols
+            .insert(key, ScopeEntry::Local(local));
+        Ok((local, true))
+    }
+
+    pub(crate) fn lookup(&self, name: &QualifiedName, tag: Option<HIRTagKind>) -> Symbol {
+        let Some(root) = name.root_name_ref() else {
+            return Symbol::Name;
+        };
+        let key = (tag, root.clone());
+        match self.scopes.iter().rev().find_map(|scope| scope.symbols.get(&key)) {
+            Some(ScopeEntry::Local(local)) => Symbol::Local(*local),
+            Some(ScopeEntry::Static(def)) => Symbol::Def(*def),
+            None => Symbol::Name,
+        }
+    }
+
+    pub(crate) fn int_literal(
+        &mut self,
+        ty: HMIRIntType,
+        value: i128,
+        span: &TokenRange,
+    ) -> HMIRExprID {
+        self.push(HMIRExprKind::Literal(HMIRLiteral::Int { value, ty }), span)
+    }
+
+    pub(crate) fn control(&mut self, op: HMIRControlOp, span: &TokenRange) -> HMIRExprID {
+        self.op(op, span)
+    }
+
+    pub(crate) fn ownership(&mut self, op: HMIROwnershipOp, span: &TokenRange) -> HMIRExprID {
+        self.op(op, span)
+    }
+
+    pub(crate) fn aggregate_op(&mut self, op: HMIRAggregateOp, span: &TokenRange) -> HMIRExprID {
+        self.op(op, span)
+    }
+
+    pub(crate) fn builtin(&mut self, op: HMIRBuiltinOp, span: &TokenRange) -> HMIRExprID {
+        self.op(op, span)
+    }
+
+    pub(crate) fn stage(&mut self, op: HMIRStageOp, span: &TokenRange) -> HMIRExprID {
+        self.op(op, span)
+    }
+
+    pub(crate) fn type_of_types(&mut self, span: &TokenRange) -> HMIRExprID {
+        self.type_ref(HMIRExprTypeKind::Type(DeclaredContextuality::Implicit), span)
+    }
+
+    pub(crate) fn type_op(&mut self, op: HMIRTypeOp, span: &TokenRange) -> HMIRExprID {
+        self.op(op, span)
+    }
+
+    pub(crate) fn expr_type(
+        &mut self,
+        kind: HMIRExprTypeKind,
+        qualifiers: HMIRTypeQualifiers,
+        traits: HMIRDeclaredTraits,
+        name: Option<&CHLIdent>,
+        span: &TokenRange,
+    ) -> HMIRExprID {
+        let name = name.map(ToString::to_string);
+        let ty = HMIRExprType::new(kind, qualifiers, traits, span.clone(), name);
+        self.push(HMIRExprKind::Type(Box::new(ty)), span)
+    }
+
+    pub(crate) fn coerce(
+        &mut self,
+        mode: HMIRCoerceMode,
+        value: HMIRExprID,
+        target: HMIRExprID,
+        span: &TokenRange,
+    ) -> HMIRExprID {
+        self.builtin(
+            HMIRBuiltinOp::Coerce {
+                mode,
+                value,
+                target,
+            },
+            span,
+        )
+    }
+}
+
+// Lowers a function-level static into its own global def visible from this scope
+pub(crate) fn lower_static(
+    context: &mut BodyLowering<'_>,
+    name: &CHLIdent,
+    ty: &HIRType,
+    initializer: Option<&HIRExpression>,
+    linkage: LinkageMode,
+    section: Option<String>,
+    span: &TokenRange,
+) -> CHLResult<()> {
+    let mut global = BodyLowering::new(context.unit, context.point, false);
+    global.owner = context.owner;
+
+    let global_ty = lower_type(&mut global, ty)?;
+    let initializer = match initializer {
+        Some(initializer) => Some(lower_initial_value(&mut global, global_ty, initializer)?),
+        None => None,
+    };
+    let labels = mem::take(&mut global.address_labels);
+    let global = HMIRGlobal::new(
+        global.finish(),
+        global_ty,
+        initializer,
+        linkage,
+        false,
+        section,
+    );
+
+    let qualified = QualifiedName::new(context.unit.namespace().clone(), name.clone());
+    let kind = HMIRDefKind::Global(Box::new(global));
+    let id = if linkage == LinkageMode::Extern {
+        context.unit.push_extern(qualified, context.point, span, kind)
+    } else {
+        context.unit.push_static(qualified, context.point, span, kind)
+    };
+    for label in labels {
+        if !context.address_labels.contains(&label) {
+            context.address_labels.push(label);
+        }
+    }
+    context.bind_static(name, id);
+
+    Ok(())
+}

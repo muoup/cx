@@ -1,0 +1,9 @@
+struct nodrop_struct : @nodrop { int value; };
+struct Holder : @nodrop { nodrop_struct value; };
+
+int main() {
+    Holder holder = { { 1 } };
+    holder.value = (nodrop_struct) { 2 };
+    @ownership.leak(holder);
+    return 0;
+}

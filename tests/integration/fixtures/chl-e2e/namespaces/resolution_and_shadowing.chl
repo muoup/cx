@@ -1,0 +1,113 @@
+/* CHL-STDOUT: decl_scope 7 */
+/* CHL-STDOUT-NEXT: priv_alias 4 */
+/* CHL-STDOUT-NEXT: priv_friend 5 */
+/* CHL-STDOUT-NEXT: res_prio 15 */
+/* CHL-STDOUT-NEXT: tag_ctor_shadow 4 */
+
+#include <stdio.h>
+import _resolution_import as _;
+import _resolution_import as merged;
+import _resolution_import as merged;
+
+struct Item { int member; };
+
+int Item::read(Item& this) {
+    return this.member;
+}
+
+static void test_declaration_scope() {
+    Item item = { 7 };
+    int Item = 1;
+    printf("decl_scope %d\n", item |> Item::read());
+}
+
+public:
+struct private_alias_shadow {};
+
+int shadow_call(private_alias_shadow value) {
+    return 3;
+}
+
+private:
+int private_alias_shadow::shadow_call(private_alias_shadow& this) {
+    return 4;
+}
+
+public:
+static void test_private_alias_shadow() {
+    private_alias_shadow value = {};
+    printf("priv_alias %d\n", value |> private_alias_shadow::shadow_call());
+}
+
+public:
+int helper_namespace::call(int value) {
+    return helper_namespace::private_helper(value);
+}
+
+private:
+int helper_namespace::private_helper(int value) {
+    return value;
+}
+
+static void test_private_associated_friend() {
+    printf("priv_friend %d\n", helper_namespace::call(5));
+}
+
+struct Local { int member; };
+typedef int Remote;
+struct Both { int member; };
+typedef int Both;
+
+static int imported_tag(struct Shared value) {
+    return value.member;
+}
+
+static int inspect_resolution(
+    Local value,
+    Remote number,
+    Both ordinary,
+    struct Both tagged,
+    merged::Shared first,
+    merged::Shared second
+) {
+    first = second;
+    return value.member + number + ordinary + tagged.member + first.member;
+}
+
+static void test_resolution_priority() {
+    Local v = { 1 };
+    struct Both b = { 4 };
+    merged::Shared s1 = { 0 };
+    merged::Shared s2 = { 5 };
+    struct Shared s3 = { 3 };
+    printf("res_prio %d\n", inspect_resolution(v, 2, 3, b, s1, s2) - imported_tag(s3) + 3);
+}
+
+enum union Choice {
+    value :: int,
+    empty
+};
+
+typedef int Choice;
+
+static union Choice make_choice() {
+    Choice ordinary = 4;
+    return Choice::value(ordinary);
+}
+
+static void test_tagged_constructor_shadow() {
+    int out = match (make_choice()) {
+        value(auto v) => v,
+        empty() => -1,
+    };
+    printf("tag_ctor_shadow %d\n", out);
+}
+
+int main() {
+    test_declaration_scope();
+    test_private_alias_shadow();
+    test_private_associated_friend();
+    test_resolution_priority();
+    test_tagged_constructor_shadow();
+    return 0;
+}

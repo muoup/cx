@@ -1,0 +1,11 @@
+/* CHL-ERROR: error[T0011]: omitted element of type 'Owned' requires an explicit initializer */
+/* CHL-ERROR: note: type 'Owned' cannot be zero-initialized */
+
+struct Owned : @nocopy {
+    int value;
+};
+
+int main() {
+    Owned items[2] = { { .value = 1 } };
+    return items[0].value;
+}
