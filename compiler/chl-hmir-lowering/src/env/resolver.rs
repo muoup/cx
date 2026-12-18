@@ -6,8 +6,8 @@ use chl_hmir::{
     HMIRDefID, HMIRFunction, HMIRUnitID,
     expr::HMIRExprID,
     ty::{
-        HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, NominalID,
-        aggregate::{HMIRMoveSemantics, HMIRTypeSemantics},
+        HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+        aggregate::{HMIRMoveSemantics, HMIRTypeQualifiers, HMIRTypeTraits},
     },
 };
 use chl_mir::{MIRTypeID, MIRTypeLayout};
@@ -82,17 +82,16 @@ pub(crate) struct HMIRResolver {
     generated: FxHashMap<HMIRDefID, FxHashMap<Vec<HMIRValue>, HMIRValue>>,
     origins: FxHashMap<HMIRTypeID, (HMIRDefID, Vec<HMIRValue>)>,
     pub(crate) elaborated_functions: FxHashMap<HMIRDefID, Option<Rc<HMIRFunction>>>,
-    next_nominal: u64,
     nominal_sites: FxHashMap<NominalSite, HMIRTypeID>,
 }
 
 impl HMIRResolver {
-    // Void is always type 0, which unit values rely on
     pub fn new() -> Self {
         let mut resolver = Self::default();
         let void = HMIRType::new(
             HMIRTypeKind::Void,
-            HMIRTypeSemantics::default(),
+            HMIRTypeQualifiers::default(),
+            HMIRTypeTraits::default(),
             TokenRange::Internal,
             None,
         );
@@ -101,12 +100,27 @@ impl HMIRResolver {
     }
 
     pub fn realize_type(&mut self, ty: HMIRType) -> HMIRTypeID {
-        let semantics = *ty.semantics();
-        if let HMIRTypeKind::Nominal { inner, strong_identifier: None } = *ty.kind() {
-            let full = semantics.apply(self.semantics(inner));
-            return self.qualified(self.type_view(inner), full, ty.decl_span());
+        let qualifiers = ty.qualifiers();
+        let traits = *ty.traits();
+        if let HMIRTypeKind::Nominal(nominal) = *ty.kind()
+            && !nominal.is_strong()
+        {
+            let inner = *nominal.inner();
+            let own_alignment = match nominal {
+                HMIRNominal::Aligned { alignment, .. } => Some(alignment),
+                _ => None,
+            };
+            let qualifiers = qualifiers.apply(self.qualifiers(inner));
+            let alignment = merge_alignment(own_alignment, self.alignment(inner));
+            let traits = traits.apply(self.traits(inner));
+            return self.qualify(
+                self.type_view(inner),
+                qualifiers,
+                alignment,
+                traits,
+                ty.decl_span(),
+            );
         }
-        // REVIEW: Why is undefined tagged here? Do we need to intern incomplete types?
         let aggregate = matches!(
             ty.kind(),
             HMIRTypeKind::Struct { .. }
@@ -114,23 +128,24 @@ impl HMIRResolver {
                 | HMIRTypeKind::TaggedUnion { .. }
                 | HMIRTypeKind::Undefined(HMIRUndefined::Forward(_))
         );
-        let own = match aggregate {
-            true => HMIRTypeSemantics {
-                constant: false,
-                volatile: false,
-                ..semantics
-            },
-            false => HMIRTypeSemantics::default(),
+        let own_traits = match aggregate {
+            true => traits,
+            false => HMIRTypeTraits::default(),
         };
-        let base = self.intern(key::key(ty.kind(), own), || {
-            HMIRType::new(
-                ty.kind().clone(),
-                own,
-                ty.decl_span().clone(),
-                ty.debug_name().filter(|_| !aggregate).map(str::to_owned),
-            )
-        });
-        self.qualified(base, semantics, ty.decl_span())
+        let own_qualifiers = HMIRTypeQualifiers::default();
+        let base = self.intern(
+            key::key(ty.kind(), own_qualifiers, own_traits),
+            || {
+                HMIRType::new(
+                    ty.kind().clone(),
+                    own_qualifiers,
+                    own_traits,
+                    ty.decl_span().clone(),
+                    ty.debug_name().filter(|_| !aggregate).map(str::to_owned),
+                )
+            },
+        );
+        self.qualify(base, qualifiers, None, traits, ty.decl_span())
     }
 
     fn nominal(
@@ -140,10 +155,14 @@ impl HMIRResolver {
         name: Option<String>,
         specialization: Option<HMIRTypeID>,
     ) -> HMIRTypeID {
-        let strong_identifier = Some(NominalID(self.next_nominal));
-        self.next_nominal = self.next_nominal.checked_add(1).expect("nominal identifiers exhausted");
-        let kind = HMIRTypeKind::Nominal { inner, strong_identifier };
-        let ty = HMIRType::new(kind, HMIRTypeSemantics::default(), span.clone(), name);
+        let kind = HMIRTypeKind::Nominal(HMIRNominal::Strong(inner));
+        let ty = HMIRType::new(
+            kind,
+            HMIRTypeQualifiers::default(),
+            HMIRTypeTraits::default(),
+            span.clone(),
+            name,
+        );
         let id = self.reserve_type(ty);
         self.types[id].specialization = specialization;
         id
@@ -170,20 +189,21 @@ impl HMIRResolver {
     }
 
     pub fn set_nominal_placeholder(&mut self, id: HMIRTypeID, ty: HMIRType) {
-        let HMIRTypeKind::Nominal { inner, .. } = *self.realized_type(id).kind() else {
+        let HMIRTypeKind::Nominal(nominal) = *self.realized_type(id).kind() else {
             unreachable!("a reserved nominal type has a representation");
         };
-        self.complete_type(inner, ty);
+        self.complete_type(*nominal.inner(), ty);
     }
 
     pub fn complete_nominal(&mut self, id: HMIRTypeID, inner: HMIRTypeID) {
         let ty = self.realized_type(id);
-        let HMIRTypeKind::Nominal { strong_identifier: Some(strong), .. } = *ty.kind() else {
-            unreachable!("a reserved nominal type has a strong identifier");
+        let HMIRTypeKind::Nominal(HMIRNominal::Strong(_)) = *ty.kind() else {
+            unreachable!("a reserved nominal type is strong");
         };
         let ty = HMIRType::new(
-            HMIRTypeKind::Nominal { inner, strong_identifier: Some(strong) },
-            *ty.semantics(),
+            HMIRTypeKind::Nominal(HMIRNominal::Strong(inner)),
+            ty.qualifiers(),
+            *ty.traits(),
             ty.decl_span().clone(),
             ty.debug_name().map(str::to_owned),
         );
@@ -195,7 +215,7 @@ impl HMIRResolver {
         let ty = &mut self.types[id].ty;
         if id.index() > reserved.index()
             && ty.debug_name().is_none()
-            && matches!(ty.kind(), HMIRTypeKind::Nominal { strong_identifier: Some(_), .. })
+            && matches!(ty.kind(), HMIRTypeKind::Nominal(HMIRNominal::Strong(_)))
         {
             ty.set_debug_name(name);
         }
@@ -230,11 +250,11 @@ impl HMIRResolver {
     }
 
     pub fn type_view(&self, mut id: HMIRTypeID) -> HMIRTypeID {
-        while let HMIRTypeKind::Nominal { inner, strong_identifier: None } =
-            *self.realized_type(id).kind()
+        while let HMIRTypeKind::Nominal(nominal) = *self.realized_type(id).kind()
+            && !nominal.is_strong()
             && !self.origins.contains_key(&id)
         {
-            id = inner;
+            id = *nominal.inner();
         }
         id
     }
@@ -390,18 +410,21 @@ impl HMIRResolver {
         name: String,
         span: &TokenRange,
     ) -> HMIRTypeID {
-        let full = self.semantics(inner);
+        let qualifiers = self.qualifiers(inner);
+        let alignment = self.alignment(inner);
+        let traits = self.traits(inner);
         let inner = self.type_view(inner);
-        let kind = HMIRTypeKind::Nominal { inner, strong_identifier: None };
+        let kind = HMIRTypeKind::Nominal(HMIRNominal::Qualified(inner));
         let view = self.reserve_type(HMIRType::new(
             kind,
-            HMIRTypeSemantics::default(),
+            HMIRTypeQualifiers::default(),
+            HMIRTypeTraits::default(),
             span.clone(),
             Some(name),
         ));
         self.types[view].identity = Some(self.identity(inner));
         self.origins.insert(view, (def, args));
-        self.qualified(view, full, span)
+        self.qualify(view, qualifiers, alignment, traits, span)
     }
 
     fn intern(&mut self, key: TypeKey, make_type: impl FnOnce() -> HMIRType) -> HMIRTypeID {
@@ -417,14 +440,18 @@ impl HMIRResolver {
                 ty.map(
                     &mut (),
                     |_, ty| Ok::<_, Infallible>(self.identity(*ty)),
-                    |_, length| Ok(*length),
-                    |_, semantics| Ok(*semantics),
+                    |_, scalar| Ok(*scalar),
+                    |_, traits| Ok(*traits),
                 )
                 .unwrap()
             });
         let id = self.insert_interned(key, ty);
         if let Some(canonical) = canonical {
-            let key = key::key(canonical.kind(), *canonical.semantics());
+            let key = key::key(
+                canonical.kind(),
+                canonical.qualifiers(),
+                *canonical.traits(),
+            );
             let identity = match self.interned.get(&key) {
                 Some(&identity) => identity,
                 None => self.insert_interned(key, canonical),
@@ -440,49 +467,117 @@ impl HMIRResolver {
         id
     }
 
-    // 'base' with only the specifiers of 'full' it does not carry itself
-    fn qualified(&mut self, base: HMIRTypeID, full: HMIRTypeSemantics, span: &TokenRange) -> HMIRTypeID {
-        let own = self.semantics(base);
-        let added = HMIRTypeSemantics {
-            constant: full.constant && !own.constant,
-            volatile: full.volatile && !own.volatile,
-            unsafe_move: full.unsafe_move && !own.unsafe_move,
-            comptime: full.comptime && !own.comptime,
-            contextual: if full.contextual > own.contextual {
-                full.contextual
+    pub(crate) fn qualify(
+        &mut self,
+        base: HMIRTypeID,
+        qualifiers: HMIRTypeQualifiers,
+        alignment: Option<u64>,
+        traits: HMIRTypeTraits,
+        span: &TokenRange,
+    ) -> HMIRTypeID {
+        let own_qualifiers = self.qualifiers(base);
+        let own_alignment = self.alignment(base);
+        let own_traits = self.traits(base);
+        let added_qualifiers = HMIRTypeQualifiers {
+            constant: qualifiers.constant && !own_qualifiers.constant,
+            volatile: qualifiers.volatile && !own_qualifiers.volatile,
+            restrict: qualifiers.restrict && !own_qualifiers.restrict,
+        };
+        let added_alignment = match alignment > own_alignment {
+            true => alignment,
+            false => None,
+        };
+        let added_traits = HMIRTypeTraits {
+            unsafe_move: traits.unsafe_move && !own_traits.unsafe_move,
+            comptime: traits.comptime && !own_traits.comptime,
+            contextual: if traits.contextual > own_traits.contextual {
+                traits.contextual
             } else {
                 Default::default()
             },
-            move_semantics: match full.move_semantics > own.move_semantics {
-                true => full.move_semantics,
+            move_semantics: match traits.move_semantics > own_traits.move_semantics {
+                true => traits.move_semantics,
                 false => HMIRMoveSemantics::POD,
             },
-            alignment: match full.alignment > own.alignment {
-                true => full.alignment,
-                false => None,
-            },
         };
-        if added == HMIRTypeSemantics::default() {
+        let base = match added_alignment {
+            Some(alignment) => {
+                let kind = HMIRTypeKind::Nominal(HMIRNominal::Aligned {
+                    inner: base,
+                    alignment,
+                });
+                self.intern(
+                    key::key(&kind, HMIRTypeQualifiers::default(), HMIRTypeTraits::default()),
+                    || {
+                        HMIRType::new(
+                            kind,
+                            HMIRTypeQualifiers::default(),
+                            HMIRTypeTraits::default(),
+                            span.clone(),
+                            None,
+                        )
+                    },
+                )
+            }
+            None => base,
+        };
+        if added_qualifiers.is_empty() && added_traits.is_empty() {
             return base;
         }
-        let kind = HMIRTypeKind::Nominal { inner: base, strong_identifier: None };
-        self.intern(key::key(&kind, added), || {
-            HMIRType::new(kind, added, span.clone(), None)
-        })
+        let kind = HMIRTypeKind::Nominal(HMIRNominal::Qualified(base));
+        self.intern(
+            key::key(&kind, added_qualifiers, added_traits),
+            || {
+                HMIRType::new(
+                    kind,
+                    added_qualifiers,
+                    added_traits,
+                    span.clone(),
+                    None,
+                )
+            },
+        )
     }
 
     fn underlying(&self, id: HMIRTypeID) -> HMIRTypeID {
         match self.types[id].ty.kind() {
-            HMIRTypeKind::Nominal { inner, strong_identifier: None } => self.underlying(*inner),
+            HMIRTypeKind::Nominal(nominal) if !nominal.is_strong() => {
+                self.underlying(*nominal.inner())
+            }
             _ => id,
         }
     }
 
-    fn semantics(&self, id: HMIRTypeID) -> HMIRTypeSemantics {
+    fn qualifiers(&self, id: HMIRTypeID) -> HMIRTypeQualifiers {
         let ty = &self.types[id].ty;
         match ty.kind() {
-            HMIRTypeKind::Nominal { inner, .. } => ty.semantics().apply(self.semantics(*inner)),
-            _ => *ty.semantics(),
+            HMIRTypeKind::Nominal(nominal) => ty.qualifiers().apply(self.qualifiers(*nominal.inner())),
+            _ => ty.qualifiers(),
         }
+    }
+
+    fn alignment(&self, id: HMIRTypeID) -> Option<u64> {
+        match self.types[id].ty.kind() {
+            HMIRTypeKind::Nominal(HMIRNominal::Aligned { inner, alignment }) => {
+                merge_alignment(Some(*alignment), self.alignment(*inner))
+            }
+            HMIRTypeKind::Nominal(nominal) => self.alignment(*nominal.inner()),
+            _ => None,
+        }
+    }
+
+    fn traits(&self, id: HMIRTypeID) -> HMIRTypeTraits {
+        let ty = &self.types[id].ty;
+        match ty.kind() {
+            HMIRTypeKind::Nominal(nominal) => ty.traits().apply(self.traits(*nominal.inner())),
+            _ => *ty.traits(),
+        }
+    }
+}
+
+fn merge_alignment(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
     }
 }

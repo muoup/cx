@@ -1,4 +1,4 @@
-use chl_hir::ast::types::{HIRAlignment, Qualifier};
+use chl_hir::ast::types::{DeclaredContextuality, HIRAlignment};
 use chl_hir::ast::{
     expression::HIRExpression,
     function::{HIRFunctionKind, HIRFunctionPrototype},
@@ -36,7 +36,7 @@ pub(crate) struct DeclaratorBase {
 enum DeclaratorBaseKind {
     Type(HIRType),
     Fn {
-        stages: Vec<(usize, HIRTypeQualifiers, Qualifier)>,
+        stages: Vec<(usize, HIRTypeQualifiers, DeclaredContextuality)>,
     },
 }
 
@@ -57,9 +57,9 @@ pub(crate) fn parse_declaration_head(
     let qualifier = if super::qualified_type(data) {
         crate::parse::operators::qualifier(data)
     } else {
-        Qualifier::Implicit
+        DeclaredContextuality::Implicit
     };
-    let kind = if qualifier != Qualifier::Implicit && try_next!(data.tokens, keyword!(Type)) {
+    let kind = if qualifier != DeclaredContextuality::Implicit && try_next!(data.tokens, keyword!(Type)) {
         DeclaratorBaseKind::Type(HIRTypeKind::Universe(qualifier).to_type())
     } else if try_next!(data.tokens, keyword!(Fn)) {
         DeclaratorBaseKind::Fn { stages: Vec::new() }

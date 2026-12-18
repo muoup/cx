@@ -223,7 +223,7 @@ pub(crate) fn eval_let(
 }
 
 fn live_on_declaration(env: &crate::env::HMIREnvironment, ty: HMIRTypeID) -> bool {
-    !types::owned_semantics(env, ty).move_semantics.is_nocopy()
+    !types::owned_traits(env, ty).move_semantics.is_nocopy()
         && !types::contains_nonnull_pointer(env, ty)
 }
 
@@ -238,7 +238,9 @@ fn is_auto_reference(body: &HMIRBodyContext, declared: HMIRExprID) -> bool {
         match body.expr(inner).kind() {
             HMIRExprKind::Hole(_) => return true,
             HMIRExprKind::Type(ty) => match ty.kind() {
-                HMIRExprTypeKind::Nominal { inner: next, .. } => inner = *next,
+                HMIRExprTypeKind::Nominal(nominal) if !nominal.is_strong() => {
+                    inner = *nominal.inner()
+                }
                 _ => return false,
             },
             _ => return false,

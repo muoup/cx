@@ -1,22 +1,30 @@
 use std::mem::{Discriminant, discriminant};
 
-use chl_hmir::ty::{HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRTypeSemantics};
+use chl_hmir::ty::{
+    HMIRNominal, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+    aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
+};
 use smallvec::SmallVec;
 
-// The structure of a type, laid out by position so that each kind fills its lists in a fixed shape
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub(super) struct TypeKey {
     kind: Discriminant<HMIRTypeKind>,
-    semantics: HMIRTypeSemantics,
+    qualifiers: HMIRTypeQualifiers,
+    traits: HMIRTypeTraits,
     pub(super) types: SmallVec<[HMIRTypeID; 4]>,
     scalars: SmallVec<[u64; 4]>,
     names: Vec<Option<String>>,
 }
 
-pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey {
+pub(super) fn key(
+    kind: &HMIRTypeKind,
+    qualifiers: HMIRTypeQualifiers,
+    traits: HMIRTypeTraits,
+) -> TypeKey {
     let mut key = TypeKey {
         kind: discriminant(kind),
-        semantics,
+        qualifiers,
+        traits,
         types: SmallVec::new(),
         scalars: SmallVec::new(),
         names: Vec::new(),
@@ -37,15 +45,17 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
             key.types.push(*inner);
             key.scalars.push(*independent as u64);
         }
-        HMIRTypeKind::Nominal {
-            inner,
-            strong_identifier,
-        } => {
-            key.types.push(*inner);
-            key.scalars.extend(strong_identifier.map(|id| id.0));
+        HMIRTypeKind::Nominal(nominal) => {
+            key.types.push(*nominal.inner());
+            match nominal {
+                HMIRNominal::Qualified(_) => key.scalars.push(0),
+                HMIRNominal::Strong(_) => key.scalars.push(1),
+                HMIRNominal::Aligned { alignment, .. } => {
+                    key.scalars.push(2);
+                    key.scalars.push(*alignment);
+                }
+            }
         }
-        HMIRTypeKind::Strong { .. } => unreachable!("an unevaluated strong type has no key"),
-        HMIRTypeKind::Aligned { .. } => unreachable!("an unevaluated aligned type has no key"),
         HMIRTypeKind::ReferenceTo {
             inner,
             bitfield,

@@ -543,7 +543,7 @@ fn increment(
             "increment".into(),
         ));
     };
-    if context.env().semantics(ty).constant {
+    if context.env().qualifiers(ty).constant {
         let mutation = ("increment".into(), types::name(context.env(), ty));
         return Err(hmir_error(span, &typecheck::MUTATE_CONST, mutation));
     }

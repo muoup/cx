@@ -1,8 +1,8 @@
 use chl_target::ArchitectureConfig;
 
 use crate::ty::{
-    HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, NominalID, PointerKind,
-    aggregate::HMIRTypeSemantics,
+    HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
+    aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
 };
 
 pub trait HMIRTypeContext {
@@ -12,23 +12,27 @@ pub trait HMIRTypeContext {
 
     fn underlying(&self, id: HMIRTypeID) -> HMIRTypeID {
         match self.resolve_type_id(id).kind() {
-            HMIRTypeKind::Nominal { inner, strong_identifier: None } => self.underlying(*inner),
+            HMIRTypeKind::Nominal(nominal) if !nominal.is_strong() => {
+                self.underlying(*nominal.inner())
+            }
             _ => id,
         }
     }
 
     fn representation(&self, id: HMIRTypeID) -> HMIRTypeID {
         match self.resolve_type_id(id).kind() {
-            HMIRTypeKind::Nominal { inner, .. } => self.representation(*inner),
+            HMIRTypeKind::Nominal(nominal) => self.representation(*nominal.inner()),
             _ => id,
         }
     }
 
-    fn strong_identifier(&self, id: HMIRTypeID) -> Option<NominalID> {
-        match self.resolve_type_id(self.underlying(id)).kind() {
-            HMIRTypeKind::Nominal { strong_identifier, .. } => *strong_identifier,
-            _ => None,
-        }
+    fn strong_id(&self, id: HMIRTypeID) -> Option<HMIRTypeID> {
+        let base = self.underlying(id);
+        matches!(
+            self.resolve_type_id(base).kind(),
+            HMIRTypeKind::Nominal(HMIRNominal::Strong(_))
+        )
+        .then_some(base)
     }
 
     fn resolve_kind(&self, id: HMIRTypeID) -> &HMIRTypeKind {
@@ -105,20 +109,44 @@ pub trait HMIRTypeContext {
         matches!(self.resolve_kind(ty), HMIRTypeKind::Function { .. })
     }
 
-    // The qualifiers of 'ty' itself; those of a type it references or points to are not its own
-    fn semantics(&self, ty: HMIRTypeID) -> HMIRTypeSemantics {
+    fn qualifiers(&self, ty: HMIRTypeID) -> HMIRTypeQualifiers {
         let resolved = self.resolve_type_id(ty);
         match resolved.kind() {
-            HMIRTypeKind::Nominal { inner, .. } => resolved.semantics().apply(self.semantics(*inner)),
-            _ => *resolved.semantics(),
+            HMIRTypeKind::Nominal(nominal) => {
+                resolved.qualifiers().apply(self.qualifiers(*nominal.inner()))
+            }
+            _ => resolved.qualifiers(),
+        }
+    }
+
+    fn alignment(&self, ty: HMIRTypeID) -> Option<u64> {
+        match self.resolve_type_id(ty).kind() {
+            HMIRTypeKind::Nominal(HMIRNominal::Aligned { inner, alignment }) => {
+                Some(match self.alignment(*inner) {
+                    Some(inner_align) => (*alignment).max(inner_align),
+                    None => *alignment,
+                })
+            }
+            HMIRTypeKind::Nominal(nominal) => self.alignment(*nominal.inner()),
+            _ => None,
+        }
+    }
+
+    fn traits(&self, ty: HMIRTypeID) -> HMIRTypeTraits {
+        let resolved = self.resolve_type_id(ty);
+        match resolved.kind() {
+            HMIRTypeKind::Nominal(nominal) => {
+                resolved.traits().apply(self.traits(*nominal.inner()))
+            }
+            _ => *resolved.traits(),
         }
     }
 
     fn is_nodrop(&self, ty: HMIRTypeID) -> bool {
-        self.semantics(ty).move_semantics.is_nodrop()
+        self.traits(ty).move_semantics.is_nodrop()
     }
 
     fn is_nocopy(&self, ty: HMIRTypeID) -> bool {
-        self.semantics(ty).move_semantics.is_nocopy()
+        self.traits(ty).move_semantics.is_nocopy()
     }
 }

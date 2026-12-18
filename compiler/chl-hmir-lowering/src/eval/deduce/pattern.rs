@@ -1,10 +1,10 @@
-use chl_hir::ast::types::Qualifier;
+use chl_hir::ast::types::DeclaredContextuality;
 use rustc_hash::FxHashSet;
 
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRDefKind, HMIRFunction, HMIRUnitID,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRExprTypeKind, aggregate::HMIRDeclaredMove},
+    ty::HMIRExprTypeKind,
 };
 use chl_log::{
     CHLResult,
@@ -223,16 +223,14 @@ fn validate_expr(
             flow::top(eval_type(context, body, expr).and_then(|ty| ty.description())).map(drop)
         }
         HMIRExprKind::Def(_) | HMIRExprKind::Name { .. } => Ok(()),
+        HMIRExprKind::BindType { ty, .. } => {
+            validate_expr(validation, context, function, *ty, true)
+        }
         HMIRExprKind::Type(ty)
-            if !matches!(
-                ty.kind(),
-                HMIRExprTypeKind::Dependent
-            ) && !matches!(
-                ty.semantics().move_semantics,
-                HMIRDeclaredMove::CopyTraits(_)
-            ) =>
+            if !matches!(ty.kind(), HMIRExprTypeKind::Dependent)
+                && ty.traits().copy_from.is_empty() =>
         {
-            ty.kind().map::<_, _, _, Qualifier, _>(
+            ty.kind().map::<_, _, _, DeclaredContextuality, _>(
                 &mut (validation, context),
                 |(validation, context), expr| {
                     validate_expr(validation, context, function, *expr, true)

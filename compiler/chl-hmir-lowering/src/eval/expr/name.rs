@@ -7,7 +7,7 @@ use chl_hmir::{
     expr::HMIRExprID,
     ty::{
         HMIRType, HMIRTypeID, HMIRTypeKind,
-        aggregate::HMIRTypeSemantics,
+        aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
         context::HMIRTypeContext,
         intrinsic::{HMIRFloatType, HMIRFloatWidth, HMIRIntType, HMIRIntWidth},
     },
@@ -97,7 +97,8 @@ pub(crate) fn intrinsic_type(
     };
     Some(context.env_mut().resolver_mut().realize_type(HMIRType::new(
         kind,
-        HMIRTypeSemantics::default(),
+        HMIRTypeQualifiers::default(),
+        HMIRTypeTraits::default(),
         span.clone(),
         Some(name.to_string()),
     )))

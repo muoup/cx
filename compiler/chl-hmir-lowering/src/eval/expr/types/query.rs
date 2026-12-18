@@ -68,7 +68,7 @@ pub(crate) fn eval_type_op(
             let holds = match op {
                 HMIRTypeOp::IsNocopy(_) => context.env().is_nocopy(ty),
                 HMIRTypeOp::IsNodrop(_) => context.env().is_nodrop(ty),
-                HMIRTypeOp::IsUnsafeMove(_) => context.env().semantics(ty).unsafe_move,
+                HMIRTypeOp::IsUnsafeMove(_) => context.env().traits(ty).unsafe_move,
 
                 _ => unreachable!()
             };
@@ -82,12 +82,6 @@ pub(crate) fn eval_type_op(
         | HMIRTypeOp::IsReference(ty)
         | HMIRTypeOp::IsConst(ty) => {
             let ty = subject(context, body, *ty)?;
-            if matches!(
-                op,
-                HMIRTypeOp::IsNodrop(_) | HMIRTypeOp::IsNocopy(_) | HMIRTypeOp::IsUnsafeMove(_)
-            ) {
-                demand::force(context.env_mut(), ty)?;
-            }
             let env = context.env();
             let holds = match op {
                 HMIRTypeOp::IsInt(_) => env.is_int(ty),
@@ -95,7 +89,7 @@ pub(crate) fn eval_type_op(
                 HMIRTypeOp::IsPointer(_) => env.is_pointer(ty),
                 HMIRTypeOp::IsReference(_) => env.is_reference(ty),
                 HMIRTypeOp::IsSigned(_) => env.is_int(ty) && types::int_type(env, ty).signed(),
-                HMIRTypeOp::IsConst(_) => env.semantics(ty).constant,
+                HMIRTypeOp::IsConst(_) => env.qualifiers(ty).constant,
 
                 _ => unreachable!()
             };

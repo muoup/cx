@@ -2,7 +2,7 @@ use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRDefKind, HMIRFunction, HMIRMemberStep,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRFieldDef,
+        HMIRExprTypeKind, HMIRNominal, HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRFieldDef,
         context::HMIRTypeContext,
     },
 };
@@ -229,13 +229,20 @@ fn resolve_offset_form(
     };
 
     match form.body.expr(form.expr).kind() {
+        HMIRExprKind::BindType { ty, .. } => resolve_offset_form(
+            context,
+            caller_body,
+            form.at(*ty),
+            member,
+            size_type,
+            offset,
+            span,
+        ),
         HMIRExprKind::Type(ty) => match ty.kind() {
-            HMIRExprTypeKind::Nominal { inner, .. }
-            | HMIRExprTypeKind::Strong { inner, .. }
-            | HMIRExprTypeKind::Aligned { inner, .. } => resolve_offset_form(
+            HMIRExprTypeKind::Nominal(nominal) => resolve_offset_form(
                 context,
                 caller_body,
-                form.at(*inner),
+                form.at(*nominal.inner()),
                 member,
                 size_type,
                 offset,
@@ -449,11 +456,10 @@ fn form_has_member(
         None => return Ok(false),
     };
     match form.body.expr(form.expr).kind() {
+        HMIRExprKind::BindType { ty, .. } => form_has_member(context, form.at(*ty), name, span),
         HMIRExprKind::Type(ty) => match ty.kind() {
-            HMIRExprTypeKind::Nominal { inner, .. }
-            | HMIRExprTypeKind::Strong { inner, .. }
-            | HMIRExprTypeKind::Aligned { inner, .. } => {
-                form_has_member(context, form.at(*inner), name, span)
+            HMIRExprTypeKind::Nominal(nominal) => {
+                form_has_member(context, form.at(*nominal.inner()), name, span)
             }
             HMIRExprTypeKind::Struct { fields, .. } | HMIRExprTypeKind::Union { fields, .. } => {
                 for field in fields {
@@ -539,6 +545,7 @@ fn resolve_form(
     };
 
     match form.body.expr(form.expr).kind() {
+        HMIRExprKind::BindType { ty, .. } => resolve_form(context, form.at(*ty), demand, span),
         HMIRExprKind::Type(ty) => {
             let arch = context.env().architecture();
             match ty.kind() {
@@ -573,11 +580,10 @@ fn resolve_form(
                 HMIRExprTypeKind::Builtin {
                     size, alignment, ..
                 } => Ok(Some(MIRTypeLayout::new(*size, (*alignment).max(1)))),
-                HMIRExprTypeKind::Nominal { inner, .. }
-                | HMIRExprTypeKind::Strong { inner, .. } => {
-                    resolve_form(context, form.at(*inner), demand, span)
+                HMIRExprTypeKind::Nominal(HMIRNominal::Aligned { .. }) => Ok(None),
+                HMIRExprTypeKind::Nominal(nominal) => {
+                    resolve_form(context, form.at(*nominal.inner()), demand, span)
                 }
-                HMIRExprTypeKind::Aligned { .. } => Ok(None),
                 HMIRExprTypeKind::Array { element, length } => match demand {
                     LayoutDemand::AlignOnly => {
                         let Some(elem) = resolve_form(

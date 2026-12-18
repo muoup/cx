@@ -40,8 +40,8 @@ fn member(env: &HMIREnvironment, ty: &HMIRType, fields: &[HMIRFieldDef<HMIRTypeI
         "must be the last member of a struct"
     } else if !fields[..index].iter().any(named) {
         "requires another named member"
-    } else if ty.semantics().move_semantics.is_nodrop()
-        || types::owned_semantics(env, *field.ty()).move_semantics.is_nodrop()
+    } else if ty.traits().move_semantics.is_nodrop()
+        || types::owned_traits(env, *field.ty()).move_semantics.is_nodrop()
     {
         "cannot belong to a @nodrop type"
     } else {

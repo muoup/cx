@@ -1,7 +1,10 @@
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID,
     expr::HMIRExprID,
-    ty::{HMIRType, HMIRTypeID, HMIRTypeKind, PointerKind, aggregate::HMIRTypeSemantics},
+    ty::{
+        HMIRType, HMIRTypeID, HMIRTypeKind, PointerKind,
+        aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
+    },
 };
 use chl_log::{
     CHLResult,
@@ -109,13 +112,14 @@ fn void_ptr_type(
     constant: bool,
     span: &TokenRange,
 ) -> HMIRTypeID {
-    let semantics = HMIRTypeSemantics {
+    let qualifiers = HMIRTypeQualifiers {
         constant,
         ..Default::default()
     };
     let void = context.env_mut().resolver_mut().realize_type(HMIRType::new(
         HMIRTypeKind::Void,
-        semantics,
+        qualifiers,
+        HMIRTypeTraits::default(),
         span.clone(),
         None,
     ));

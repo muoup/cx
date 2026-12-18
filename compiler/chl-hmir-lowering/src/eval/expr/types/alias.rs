@@ -1,6 +1,7 @@
 use rustc_hash::FxHashSet;
 use chl_hmir::ty::{
-    HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRTypeSemantics,
+    HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+    aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
     context::HMIRTypeContext,
 };
 use chl_log::{CHLResult, catalogue::mir};
@@ -26,7 +27,8 @@ pub(crate) fn define(
     let forward = HMIRTypeKind::Undefined(HMIRUndefined::Forward(None));
     let placeholder = HMIRType::new(
         forward,
-        HMIRTypeSemantics::default(),
+        HMIRTypeQualifiers::default(),
+        HMIRTypeTraits::default(),
         span.clone(),
         Some(name.clone()),
     );
@@ -71,12 +73,12 @@ fn reaches(
     match env.resolve_type_id(ty).kind() {
         HMIRTypeKind::PointerTo { inner, .. }
         | HMIRTypeKind::ReferenceTo { inner, .. }
-        | HMIRTypeKind::Nominal { inner, .. }
         | HMIRTypeKind::Staged(inner, _)
         | HMIRTypeKind::Array { element: inner, .. }
         | HMIRTypeKind::Undefined(HMIRUndefined::Array { element: inner }) => {
             reaches(env, *inner, target, seen)
         }
+        HMIRTypeKind::Nominal(nominal) => reaches(env, *nominal.inner(), target, seen),
         HMIRTypeKind::Function { signature, .. } => signature
             .params()
             .iter()

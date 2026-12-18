@@ -1,4 +1,4 @@
-use crate::ast::types::Qualifier;
+use crate::ast::types::DeclaredContextuality;
 use chl_namespace::module::QualifiedName;
 use chl_tokens::TokenRange;
 use chl_tokens::token::{FloatSuffix, IntegerBase, IntegerSuffix};
@@ -196,7 +196,7 @@ pub enum HIRExprKind {
         value: Option<Box<HIRExpression>>,
     },
     Emit {
-        qualifier: Qualifier,
+        qualifier: DeclaredContextuality,
         expr: Box<HIRExpression>,
     },
     Comptime {
@@ -301,7 +301,7 @@ pub enum HIRBinOp {
     MethodCall,
     ArrayIndex,
     // The piped value becomes the argument at this index
-    Pipe { index: u32, emit: Option<Qualifier> },
+    Pipe { index: u32, emit: Option<DeclaredContextuality> },
     BackwardPipe,
     As,
 }

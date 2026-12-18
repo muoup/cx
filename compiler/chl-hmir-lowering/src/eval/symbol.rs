@@ -7,7 +7,8 @@ use chl_hmir::{
     expr::HMIRExprID,
     ty::{
         HMIRExprType, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
-        aggregate::HMIRTypeSemantics, context::HMIRTypeContext,
+        aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
+        context::HMIRTypeContext,
     },
 };
 use chl_log::{
@@ -209,7 +210,8 @@ fn tagged(
 ) -> CHLResult<HMIRValue> {
     let placeholder = HMIRType::new(
         HMIRTypeKind::Undefined(HMIRUndefined::Forward(Some(tag))),
-        HMIRTypeSemantics::default(),
+        HMIRTypeQualifiers::default(),
+        HMIRTypeTraits::default(),
         declaration.span().clone(),
         declared.debug_name().map(str::to_owned),
     );
@@ -420,7 +422,10 @@ fn composite(env: &HMIREnvironment, a: HMIRTypeID, b: HMIRTypeID) -> Option<HMIR
     if types::alike(env, a, b, true) {
         return Some(a);
     }
-    if env.semantics(a) != env.semantics(b) {
+    if env.qualifiers(a) != env.qualifiers(b)
+        || env.alignment(a) != env.alignment(b)
+        || env.traits(a) != env.traits(b)
+    {
         return None;
     }
     let array = |ty| match *env.resolve_kind(ty) {

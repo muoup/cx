@@ -83,7 +83,7 @@ pub(crate) fn step(
 ) -> CHLResult<Coercion> {
     let env = context.env();
     let subject = env.referent(value.ty());
-    let strong = env.strong_identifier(subject).is_some();
+    let strong = env.strong_id(subject).is_some();
     match env.resolve_kind(subject) {
         HMIRTypeKind::Staged(..) if !strong && context.is_runtime() && subject == value.ty() => {
             let value = match flow::top(flow::catch_diverged(staged::materialize(
@@ -108,11 +108,7 @@ pub(crate) fn step(
             }
             let element =
                 types::element(context, subject, span).expect("an array has an element type");
-            let strip_align = chl_hmir::ty::aggregate::HMIRTypeSemantics {
-                alignment: Some(1),
-                ..Default::default()
-            };
-            let element = types::qualify::remove(context, element, strip_align, span);
+            let element = types::qualify::unalign(context, element, span);
             let value = match context.env().is_reference(value.ty()) {
                 true => value,
                 false => super::temporary(context, &value, span)?,
@@ -176,12 +172,12 @@ pub fn reference_load(
         return Err(hmir_error(span, &typecheck::INVALID_CONVERSION, args));
     }
 
-    let semantics = env.semantics(inner);
+    let qualifiers = env.qualifiers(inner);
     let external_write = matches!(value.kind(), HMIRValueKind::Immediate(_));
 
-    if semantics.volatile {
+    if qualifiers.volatile {
         expr::require_impure(context, span, "reading a volatile value")?;
-    } else if external_write && (!semantics.constant && context.is_runtime()) {
+    } else if external_write && (!qualifiers.constant && context.is_runtime()) {
         expr::require_impure(context, span, "reading a mutable pointer")?;
     }
 
@@ -194,7 +190,7 @@ pub(crate) fn integer(
     span: &TokenRange,
 ) -> HMIRTypeID {
     match context.env().resolve_kind(ty) {
-        HMIRTypeKind::Int(int) if int.width() < HMIRIntWidth::I32 && context.env().strong_identifier(ty).is_none() => {
+        HMIRTypeKind::Int(int) if int.width() < HMIRIntWidth::I32 && context.env().strong_id(ty).is_none() => {
             types::int(context.env_mut(), HMIRIntWidth::I32, true, span)
         }
         _ => ty,
@@ -223,7 +219,7 @@ pub(crate) fn common(
     span: &TokenRange,
 ) -> Option<HMIRTypeID> {
     let env = context.env();
-    let identities = (env.strong_identifier(lhs), env.strong_identifier(rhs));
+    let identities = (env.strong_id(lhs), env.strong_id(rhs));
     if identities.0.is_some() || identities.1.is_some() {
         return (identities.0 == identities.1 && (env.is_int(lhs) || env.is_float(lhs))).then_some(lhs);
     }

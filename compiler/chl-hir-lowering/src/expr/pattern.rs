@@ -5,7 +5,10 @@ use chl_hir::ast::{
 use chl_hmir::{
     HMIRPattern,
     expr::HMIRExprID,
-    ty::{HMIRExprTypeKind, aggregate::HMIRTypeSemantics},
+    ty::{
+        HMIRExprTypeKind, HMIRNominal,
+        aggregate::{HMIRDeclaredTraits, HMIRTypeQualifiers},
+    },
 };
 use chl_log::CHLResult;
 use chl_tokens::TokenRange;
@@ -54,7 +57,6 @@ fn lower_binding_type(
     span: &TokenRange,
 ) -> HMIRExprID {
     let hole = context.hole(span);
-    let semantics = HMIRTypeSemantics::default();
     match mode {
         HIRBindingMode::Owned => hole,
         HIRBindingMode::Reference => {
@@ -63,20 +65,26 @@ fn lower_binding_type(
                 bitfield: None,
                 unaligned: false,
             };
-            context.expr_type(kind, semantics, None, span)
+            context.type_ref(kind, span)
         }
         HIRBindingMode::ConstReference => {
-            let constant = HMIRTypeSemantics {
+            let constant = HMIRTypeQualifiers {
                 constant: true,
-                ..semantics
+                ..Default::default()
             };
-            let inner = context.expr_type(HMIRExprTypeKind::Nominal { inner: hole, strong_identifier: None }, constant, None, span);
+            let inner = context.expr_type(
+                HMIRExprTypeKind::Nominal(HMIRNominal::Qualified(hole)),
+                constant,
+                HMIRDeclaredTraits::default(),
+                None,
+                span,
+            );
             let kind = HMIRExprTypeKind::ReferenceTo {
                 inner,
                 bitfield: None,
                 unaligned: false,
             };
-            context.expr_type(kind, semantics, None, span)
+            context.type_ref(kind, span)
         }
     }
 }

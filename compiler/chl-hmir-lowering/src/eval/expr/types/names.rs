@@ -1,6 +1,6 @@
 use chl_hmir::{
     HMIRDefID,
-    ty::{HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext},
+    ty::{HMIRNominal, HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext},
 };
 use rustc_hash::FxHashSet;
 
@@ -79,9 +79,10 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
 
     fn name(&mut self, id: HMIRTypeID) -> String {
         let env = self.env;
-        let constant = env.semantics(id).constant;
+        let constant = env.qualifiers(id).constant;
         let view = env.resolver().type_view(id);
-        let ty = env.resolve_type_id(env.underlying(view));
+        let underlying = env.underlying(view);
+        let ty = env.resolve_type_id(underlying);
         let base = match ty.kind() {
             _ if self.expanded
                 && let Some((def, args)) = env.resolver().origin(view)
@@ -93,13 +94,10 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
             }
             _ if let Some(name) = env.resolve_type_id(view).debug_name() => name.to_owned(),
             _ if let Some(name) = ty.debug_name() => name.to_owned(),
-            HMIRTypeKind::Nominal {
-                inner,
-                strong_identifier: Some(id),
-            } => {
-                format!("@strong#{} {}", id.0, self.name(*inner))
+            HMIRTypeKind::Nominal(HMIRNominal::Strong(inner)) => {
+                format!("@strong#{} {}", underlying.index(), self.name(*inner))
             }
-            HMIRTypeKind::Nominal { .. } | HMIRTypeKind::Strong { .. } => {
+            HMIRTypeKind::Nominal(HMIRNominal::Qualified(_) | HMIRNominal::Aligned { .. }) => {
                 unreachable!("not an underlying type")
             }
             HMIRTypeKind::Void => "void".into(),
@@ -179,7 +177,6 @@ impl<'a, 'global, 'hmir> Names<'a, 'global, 'hmir> {
                 s
             }
             HMIRTypeKind::Dependent => "_".into(),
-            HMIRTypeKind::Aligned { .. } => unreachable!("an unevaluated aligned type has no name"),
         };
         match constant {
             true => format!("const {base}"),

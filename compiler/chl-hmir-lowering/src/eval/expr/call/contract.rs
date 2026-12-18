@@ -2,7 +2,7 @@ use chl_hmir::{
     HMIRDefID, HMIRUnitID,
     body::HMIRLocalID,
     expr::HMIRExprID,
-    ty::{aggregate::HMIRTypeSemantics, context::HMIRTypeContext},
+    ty::{aggregate::HMIRTypeQualifiers, context::HMIRTypeContext},
     unit::function::HMIRContract,
 };
 use chl_log::{
@@ -243,7 +243,7 @@ fn observe(
         return Ok(value);
     }
     let storage = coerce::temporary(context, &value, span)?;
-    let constant = HMIRTypeSemantics {
+    let constant = HMIRTypeQualifiers {
         constant: true,
         ..Default::default()
     };

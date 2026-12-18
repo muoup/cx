@@ -3,7 +3,7 @@ use chl_hmir::{
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, aggregate::HMIRTypeSemantics,
+        HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, aggregate::HMIRTypeQualifiers,
         context::HMIRTypeContext, intrinsic::HMIRIntWidth,
     },
 };
@@ -76,11 +76,11 @@ pub(crate) fn payload(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let semantics = context.env().semantics(context.env().referent(source.ty()));
-    let qualifiers = HMIRTypeSemantics {
-        constant: semantics.constant,
-        volatile: semantics.volatile,
-        ..Default::default()
+    let source_qualifiers = context.env().qualifiers(context.env().referent(source.ty()));
+    let qualifiers = HMIRTypeQualifiers {
+        constant: source_qualifiers.constant,
+        volatile: source_qualifiers.volatile,
+        restrict: false,
     };
     let ty = types::qualify::specify(context, ty, qualifiers, span);
     super::field(context, source, index, ty, span)
@@ -99,7 +99,7 @@ pub(crate) fn bind(
     let reference = match body.expr(local_info.ty()).kind() {
         HMIRExprKind::Type(declared) => match declared.kind() {
             HMIRExprTypeKind::ReferenceTo { inner, .. } => Some(
-                matches!(body.expr(*inner).kind(), HMIRExprKind::Type(inner) if inner.semantics().constant),
+                matches!(body.expr(*inner).kind(), HMIRExprKind::Type(inner) if inner.qualifiers().constant),
             ),
             _ => None,
         },
@@ -113,7 +113,7 @@ pub(crate) fn bind(
     let (value, binding_ty) = match reference {
         Some(constant) => {
             let target = match constant {
-                true => types::qualify::specify(context, ty, HMIRTypeSemantics { constant: true, ..Default::default() }, span),
+                true => types::qualify::specify(context, ty, HMIRTypeQualifiers { constant: true, ..Default::default() }, span),
                 false => ty,
             };
             let target = types::reference(context.env_mut(), target, None, span);

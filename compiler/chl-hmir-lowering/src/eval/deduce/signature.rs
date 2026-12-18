@@ -1,4 +1,4 @@
-use chl_hir::ast::types::Qualifier;
+use chl_hir::ast::types::DeclaredContextuality;
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRDefKind, HMIRFunction,
     body::{HMIRHole, HMIRLocal},
@@ -191,8 +191,9 @@ fn collect_calls(
                 collect_calls(body, arg, false, calls);
             }
         }
+        HMIRExprKind::BindType { ty, .. } => collect_calls(body, *ty, true, calls),
         HMIRExprKind::Type(ty) => {
-            let _: Result<_, ()> = ty.kind().map::<_, _, _, Qualifier, _>(
+            let _: Result<_, ()> = ty.kind().map::<_, _, _, DeclaredContextuality, _>(
                 calls,
                 |calls, &inner| {
                     collect_calls(body, inner, true, calls);

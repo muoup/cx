@@ -1,4 +1,4 @@
-use chl_hir::ast::types::Qualifier;
+use chl_hir::ast::types::DeclaredContextuality;
 use rustc_hash::FxHashMap;
 use std::mem;
 
@@ -13,7 +13,7 @@ use chl_hmir::{
     expr::{HMIRExpr, HMIRExprID, HMIRExprKind, literal::HMIRLiteral},
     ty::{
         HMIRExprType, HMIRExprTypeKind,
-        aggregate::{HMIRDeclaredMove, HMIRTypeSemantics},
+        aggregate::{HMIRDeclaredTraits, HMIRTypeQualifiers},
         intrinsic::HMIRIntType,
     },
     unit::{
@@ -227,7 +227,13 @@ impl<'a> BodyLowering<'a> {
     }
 
     pub(crate) fn type_ref(&mut self, kind: HMIRExprTypeKind, span: &TokenRange) -> HMIRExprID {
-        self.expr_type(kind, HMIRTypeSemantics::default(), None, span)
+        self.expr_type(
+            kind,
+            HMIRTypeQualifiers::default(),
+            HMIRDeclaredTraits::default(),
+            None,
+            span,
+        )
     }
 
     pub(crate) fn comptime(&self) -> bool {
@@ -404,7 +410,7 @@ impl<'a> BodyLowering<'a> {
     }
 
     pub(crate) fn type_of_types(&mut self, span: &TokenRange) -> HMIRExprID {
-        self.type_ref(HMIRExprTypeKind::Type(Qualifier::Implicit), span)
+        self.type_ref(HMIRExprTypeKind::Type(DeclaredContextuality::Implicit), span)
     }
 
     pub(crate) fn type_op(&mut self, op: HMIRTypeOp, span: &TokenRange) -> HMIRExprID {
@@ -414,12 +420,13 @@ impl<'a> BodyLowering<'a> {
     pub(crate) fn expr_type(
         &mut self,
         kind: HMIRExprTypeKind,
-        semantics: HMIRTypeSemantics<HMIRDeclaredMove>,
+        qualifiers: HMIRTypeQualifiers,
+        traits: HMIRDeclaredTraits,
         name: Option<&CHLIdent>,
         span: &TokenRange,
     ) -> HMIRExprID {
         let name = name.map(ToString::to_string);
-        let ty = HMIRExprType::new(kind, semantics, span.clone(), name);
+        let ty = HMIRExprType::new(kind, qualifiers, traits, span.clone(), name);
         self.push(HMIRExprKind::Type(Box::new(ty)), span)
     }
 

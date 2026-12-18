@@ -1,7 +1,9 @@
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRFnSignature, HMIRFunctionStage, HMIROp, HMIRStageOp,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{Contextuality, HMIRTypeID, HMIRTypeKind, Qualifier, context::HMIRTypeContext},
+    ty::{
+        Contextuality, DeclaredContextuality, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext,
+    },
     unit::function::HMIRFnParam,
 };
 use chl_log::CHLResult;
@@ -26,7 +28,7 @@ pub fn quotation(body: &HMIRBodyContext, mut arg: HMIRExprID) -> Option<Contextu
     match body.expr(arg).kind() {
         HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Quote { qualifier, .. })) => {
             qualifier.map(|q| match q {
-                Qualifier::Contextual => Contextuality::Contextual,
+                DeclaredContextuality::Contextual => Contextuality::Contextual,
                 _ => Contextuality::Independent,
             })
         }

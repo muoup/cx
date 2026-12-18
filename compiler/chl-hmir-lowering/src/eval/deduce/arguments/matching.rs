@@ -2,8 +2,7 @@ use chl_hmir::{
     HMIRFunction, HMIRFunctionStage,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        HMIRExprType, HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
-        aggregate::{HMIRDeclaredMove, HMIRTypeSemantics},
+        HMIRExprType, HMIRExprTypeKind, HMIRNominal, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
         context::HMIRTypeContext,
         intrinsic::HMIRIntWidth,
     },
@@ -233,13 +232,15 @@ fn structure(
                 ) if packed == actual_packed => fields,
                 _ => return Ok(()),
             };
-            let HMIRDeclaredMove::Explicit(move_semantics) = ty.semantics().move_semantics else {
+            if !ty.traits().copy_from.is_empty() {
                 return Ok(());
-            };
-            let actual_semantics = env.semantics(actual);
-            if env.strong_identifier(actual).is_some()
-                || move_semantics != actual_semantics.move_semantics
-                || ty.semantics().unsafe_move != actual_semantics.unsafe_move
+            }
+            let declared_traits = ty.traits().explicit;
+            let actual_traits = env.traits(actual);
+            if env.strong_id(actual).is_some()
+                || declared_traits.move_semantics != actual_traits.move_semantics
+                || declared_traits.unsafe_move != actual_traits.unsafe_move
+                || declared_traits.comptime != actual_traits.comptime
                 || fields.len() != actual_fields.len()
                 || fields.iter().zip(actual_fields).any(|(pattern, actual)| {
                     pattern.name() != actual.name()
@@ -263,13 +264,15 @@ fn structure(
             else {
                 return Ok(());
             };
-            let HMIRDeclaredMove::Explicit(move_semantics) = ty.semantics().move_semantics else {
+            if !ty.traits().copy_from.is_empty() {
                 return Ok(());
-            };
-            let actual_semantics = env.semantics(actual);
-            if env.strong_identifier(actual).is_some()
-                || move_semantics != actual_semantics.move_semantics
-                || ty.semantics().unsafe_move != actual_semantics.unsafe_move
+            }
+            let declared_traits = ty.traits().explicit;
+            let actual_traits = env.traits(actual);
+            if env.strong_id(actual).is_some()
+                || declared_traits.move_semantics != actual_traits.move_semantics
+                || declared_traits.unsafe_move != actual_traits.unsafe_move
+                || declared_traits.comptime != actual_traits.comptime
                 || fields.len() != actual_fields.len()
                 || fields.iter().zip(actual_fields).any(|(pattern, actual)| {
                     pattern.name() != actual.name()
@@ -286,24 +289,17 @@ fn structure(
             }
             return Ok(());
         }
-        HMIRExprTypeKind::Aligned { inner, .. } => {
-            unify(deduction, context, frame, form.at(*inner), actual, span)?;
-            return Ok(());
-        }
-        HMIRExprTypeKind::Nominal { inner, .. } => {
-            let declared = ty.semantics();
-            if declared.unsafe_move || declared.move_semantics != HMIRDeclaredMove::default() {
+        HMIRExprTypeKind::Nominal(HMIRNominal::Qualified(inner)) => {
+            if !ty.traits().is_empty() {
                 return Ok(());
             }
-            let qualifiers = HMIRTypeSemantics {
-                constant: declared.constant,
-                volatile: declared.volatile,
-                ..Default::default()
-            };
             (
                 *inner,
-                Some(types::qualify::remove(context, actual, qualifiers, span)),
+                Some(types::qualify::remove(context, actual, ty.qualifiers(), span)),
             )
+        }
+        HMIRExprTypeKind::Nominal(HMIRNominal::Aligned { inner, .. }) => {
+            (*inner, Some(types::qualify::unalign(context, actual, span)))
         }
         HMIRExprTypeKind::Staged(inner, _) => {
             let shape = if form.argument {

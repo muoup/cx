@@ -36,7 +36,7 @@ pub(crate) fn layout(
                 .ok_or_else(|| hmir_error(span, &mir::SIZE_OVERFLOW, ()))?;
             let alignment = element
                 .alignment()
-                .max(env.semantics(ty).alignment.unwrap_or(1) as usize);
+                .max(env.alignment(ty).unwrap_or(1) as usize);
             Ok(MIRTypeLayout::new(size, alignment))
         }
         HMIRTypeKind::Undefined(_) => Err(hmir_error(
@@ -58,7 +58,7 @@ pub(crate) fn layout(
             };
             let alignment = payload
                 .alignment()
-                .max(env.semantics(ty).alignment.unwrap_or(1) as usize);
+                .max(env.alignment(ty).unwrap_or(1) as usize);
             let remainder = payload.size() % alignment;
             let size = if remainder == 0 {
                 payload.size()
@@ -95,7 +95,7 @@ fn record_layout(
             }
             _ => layout(env, ty, span)?,
         };
-        let explicit_align = env.semantics(ty).alignment.map(|a| a as usize);
+        let explicit_align = env.alignment(ty).map(|a| a as usize);
         input.push((
             ty,
             storage,

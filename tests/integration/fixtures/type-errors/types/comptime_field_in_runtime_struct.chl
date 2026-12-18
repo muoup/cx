@@ -1,0 +1,13 @@
+/* CHL-ERROR: @comptime */
+
+struct ComptimeInner : @comptime {
+    int value;
+};
+
+struct RuntimeOuter {
+    ComptimeInner inner;
+};
+
+int main() {
+    return 0;
+}

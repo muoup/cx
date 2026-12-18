@@ -177,13 +177,20 @@ pub(crate) fn convert_type(ty: MIRTypeID, types: &MIRTypeRegistry) -> LMIRType {
     let kind = match &definition.kind() {
         MIRTypeKind::Integer { ty, .. } => LMIRTypeKind::Integer(convert_integer_type(*ty)),
         MIRTypeKind::Float { ty } => LMIRTypeKind::Float(convert_float_type(*ty)),
-        MIRTypeKind::Function { .. }
-        | MIRTypeKind::PointerTo { .. }
-        | MIRTypeKind::MemoryReference { .. } => LMIRTypeKind::Pointer {
+        MIRTypeKind::Function { .. } => LMIRTypeKind::Pointer {
             nullable: true,
+            noalias: false,
             dereferenceable: 0,
             bytes: types.architecture().pointer_size() as u8,
         },
+        MIRTypeKind::PointerTo { .. } | MIRTypeKind::MemoryReference { .. } => {
+            LMIRTypeKind::Pointer {
+                nullable: true,
+                noalias: definition.metadata().contains(MIRTypeMetadata::RESTRICT),
+                dereferenceable: 0,
+                bytes: types.architecture().pointer_size() as u8,
+            }
+        }
         MIRTypeKind::TaggedUnion { variants } => {
             let data = lower_union(variants, types);
             let data_size = usize::from(data.size());

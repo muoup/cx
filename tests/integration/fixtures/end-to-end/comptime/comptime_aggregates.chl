@@ -1,6 +1,6 @@
 #include <stdio.h>
 
-struct Policy {
+struct Policy : @comptime {
     fn apply(-^int) -> -^int;
     fn alternate(-^int) -> -^int;
     -type item;
@@ -8,11 +8,11 @@ struct Policy {
     int amount;
 };
 
-struct Wrapper {
+struct Wrapper : @comptime {
     Policy policies[2];
 };
 
-enum union Choice {
+enum union Choice : @comptime {
     none,
     some :: Policy
 };

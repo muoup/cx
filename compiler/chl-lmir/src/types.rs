@@ -47,6 +47,7 @@ impl LMIRType {
         LMIRType {
             kind: LMIRTypeKind::Pointer {
                 nullable: false,
+                noalias: false,
                 dereferenceable: 0,
                 bytes: target.pointer_size() as u8,
             },
@@ -82,6 +83,7 @@ pub enum LMIRTypeKind {
 
     Pointer {
         nullable: bool,
+        noalias: bool,
         dereferenceable: u32,
         bytes: u8,
     },

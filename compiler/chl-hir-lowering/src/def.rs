@@ -11,7 +11,7 @@ use chl_hmir::{
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
         HMIRExprTypeKind, HMIRUndefined,
-        aggregate::HMIRTypeSemantics,
+        aggregate::{HMIRDeclaredTraits, HMIRTypeQualifiers},
         intrinsic::{HMIRIntType, HMIRIntWidth},
     },
     unit::function::{HMIRFnParamDecl, HMIRFnPrototype},
@@ -45,7 +45,8 @@ pub(crate) fn lower_symbol(
                 let ty = context.type_of_types(declaration.span());
                 let initializer = context.expr_type(
                     HMIRExprTypeKind::Undefined(HMIRUndefined::Forward(Some(tag))),
-                    HMIRTypeSemantics::default(),
+                    HMIRTypeQualifiers::default(),
+                    HMIRDeclaredTraits::default(),
                     Some(&name.name),
                     declaration.span(),
                 );
@@ -156,6 +157,7 @@ fn lower_function<'a>(
                 params.push(this.declare(param.name.as_ref(), ty, param.comptime, &param.range));
             }
             let holes = this.parameter_holes.take().unwrap();
+            // REVIEW: We shouldn't be lowering a return type here, lowering in this means is HMIR-context dependent
             let return_type = lower_return_type(this, prototype)?;
             let contract = lower_contract(this, prototype, &holes)?;
             let root = body

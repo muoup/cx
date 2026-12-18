@@ -5,7 +5,6 @@ use chl_hmir::{
     HMIROp, HMIROwnershipOp, HMIRPattern, HMIRStageOp, HMIRTempOp, HMIRTypeOp, HMIRVAOp,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::aggregate::HMIRDeclaredMove,
 };
 use chl_log::CHLResult;
 
@@ -122,12 +121,14 @@ impl Locals<'_> {
                         Ok(*id)
                     },
                     |children, declared| {
-                        if let HMIRDeclaredMove::CopyTraits(id) = declared {
-                            children.push(*id);
-                        }
-                        Ok(*declared)
+                        children.extend(declared.copy_from.iter().copied());
+                        Ok(declared.clone())
                     },
                 );
+            }
+            HMIRExprKind::BindType { local, ty } => {
+                self.bind(*local);
+                children.push(*ty);
             }
             HMIRExprKind::ScopeAccess { base, .. }
             | HMIRExprKind::Comptime(base)

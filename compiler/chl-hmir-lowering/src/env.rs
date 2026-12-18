@@ -56,7 +56,7 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
     // Equivalent types are interchangeable views of one value, so they may differ in constness but never in the
     // ownership obligations of their move semantics, at any depth
     pub fn same_type(&self, a: HMIRTypeID, b: HMIRTypeID) -> bool {
-        if self.semantics(a).move_semantics != self.semantics(b).move_semantics {
+        if self.traits(a).move_semantics != self.traits(b).move_semantics {
             return false;
         }
 
@@ -65,9 +65,8 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
             return true;
         }
 
-        let strong = (self.strong_identifier(a), self.strong_identifier(b));
-        if strong.0.is_some() || strong.1.is_some() {
-            return strong.0 == strong.1;
+        if self.strong_id(a).is_some() || self.strong_id(b).is_some() {
+            return false;
         }
 
         match (self.resolve_kind(a), self.resolve_kind(b)) {

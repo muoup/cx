@@ -5,8 +5,7 @@ use chl_hmir::{
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        Contextuality, HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, Qualifier,
-        aggregate::{HMIRDeclaredMove, HMIRTypeSemantics},
+        Contextuality, DeclaredContextuality, HMIRExprTypeKind, HMIRNominal, HMIRTypeID, HMIRTypeKind,
         context::HMIRTypeContext,
     },
 };
@@ -39,7 +38,7 @@ pub(crate) fn eval_quote(
     body: &HMIRBodyContext,
     params: &[HMIRLocalID],
     root: HMIRExprID,
-    qualifier: Option<Qualifier>,
+    qualifier: Option<DeclaredContextuality>,
     span: &TokenRange,
     expected: Option<HMIRTypeID>,
 ) -> EvalResult<Evaluation<HMIRValue>> {
@@ -52,7 +51,7 @@ pub(crate) fn eval_quote(
     if qualifier.is_some() && !context.runtime().in_quote() {
         return Err(super::direct_emit(span).into());
     }
-    if qualifier == Some(Qualifier::Independent) {
+    if qualifier == Some(DeclaredContextuality::Independent) {
         let code = closure(context, body, params, root)?;
         quote_mode(context, &code, qualifier, span)?;
     }
@@ -65,11 +64,11 @@ pub(super) fn capture(
     body: &HMIRBodyContext,
     params: &[HMIRLocalID],
     root: HMIRExprID,
-    qualifier: Option<Qualifier>,
+    qualifier: Option<DeclaredContextuality>,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let code = closure(context, body, params, root)?;
-    if qualifier == Some(Qualifier::Independent) {
+    if qualifier == Some(DeclaredContextuality::Independent) {
         quote_mode(context, &code, qualifier, span)?;
     }
     let span = span.clone();
@@ -105,7 +104,7 @@ pub(crate) fn closure(
 fn synthesized(
     context: &mut LocalLoweringContext,
     code: Quote,
-    qualifier: Option<Qualifier>,
+    qualifier: Option<DeclaredContextuality>,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let Some(types) = declared(context, &code, None)?
@@ -180,7 +179,7 @@ pub(crate) fn synthesize(
 pub(crate) fn quote_mode(
     context: &LocalLoweringContext,
     code: &Quote,
-    qualifier: Option<Qualifier>,
+    qualifier: Option<DeclaredContextuality>,
     span: &TokenRange,
 ) -> CHLResult<Contextuality> {
     let mut mode = Contextuality::Independent;
@@ -204,12 +203,12 @@ pub(crate) fn quote_mode(
         mode = mode.max(dependency);
     }
     match qualifier {
-        Some(Qualifier::Independent) if mode != Contextuality::Independent => {
+        Some(DeclaredContextuality::Independent) if mode != Contextuality::Independent => {
             let invalid = ("a contextual capture".into(), "an independent quote".into());
             Err(hmir_error(span, &typecheck::INVALID_CONTEXT, invalid)
                 .with_note("use 'emit' to infer the surrounding context", None))
         }
-        Some(Qualifier::Contextual) => Ok(Contextuality::Contextual),
+        Some(DeclaredContextuality::Contextual) => Ok(Contextuality::Contextual),
         _ => Ok(mode),
     }
 }
@@ -217,7 +216,7 @@ pub(crate) fn quote_mode(
 fn expression(
     context: &mut LocalLoweringContext,
     code: Quote,
-    qualifier: Option<Qualifier>,
+    qualifier: Option<DeclaredContextuality>,
     result: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
@@ -230,7 +229,7 @@ fn expression(
 fn resolve(
     context: &mut LocalLoweringContext,
     code: Quote,
-    qualifier: Option<Qualifier>,
+    qualifier: Option<DeclaredContextuality>,
     expected: HMIRTypeID,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
@@ -407,17 +406,10 @@ fn parameter_type(
                 return Ok(parameter_type(context, body, *inner, expected, true)?
                     .map(|inner| types::reference(context.env_mut(), inner, None, span)));
             }
-            HMIRExprTypeKind::Nominal { inner, .. }
-                if !ty.semantics().unsafe_move
-                    && ty.semantics().move_semantics == HMIRDeclaredMove::default() =>
-            {
-                let qualifiers = HMIRTypeSemantics {
-                    constant: ty.semantics().constant,
-                    volatile: ty.semantics().volatile,
-                    ..Default::default()
-                };
-                let expected =
-                    expected.map(|ty| types::qualify::remove(context, ty, qualifiers, span));
+            HMIRExprTypeKind::Nominal(HMIRNominal::Qualified(inner)) if ty.traits().is_empty() => {
+                let qualifiers = ty.qualifiers();
+                let expected = expected
+                    .map(|ty| types::qualify::remove(context, ty, qualifiers, span));
                 return Ok(
                     parameter_type(context, body, *inner, expected, preserve_qualifiers)?
                         .map(|inner| types::qualify::specify(context, inner, qualifiers, span)),

@@ -1,4 +1,4 @@
-use chl_hmir::ty::{HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext};
+use chl_hmir::ty::{HMIRNominal, HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext};
 use chl_log::CHLResult;
 use chl_tokens::TokenRange;
 
@@ -49,7 +49,7 @@ fn nominal_reference(env: &HMIREnvironment, source: HMIRTypeID, target: HMIRType
     };
     preserves_semantics(env, source, target)
         && (unwraps_nominal(env, source, target)
-            || (env.strong_identifier(source) == env.strong_identifier(target)
+            || (env.strong_id(source) == env.strong_id(target)
                 && unwraps_nominal(env, *from, *to)
                 && preserves_semantics(env, *from, *to)))
 }
@@ -57,14 +57,23 @@ fn nominal_reference(env: &HMIREnvironment, source: HMIRTypeID, target: HMIRType
 fn unwraps_nominal(env: &HMIREnvironment, source: HMIRTypeID, target: HMIRTypeID) -> bool {
     matches!(
         env.resolve_type_id(env.underlying(source)).kind(),
-        HMIRTypeKind::Nominal { inner, strong_identifier: Some(_) }
+        HMIRTypeKind::Nominal(HMIRNominal::Strong(inner))
             if env.resolver().base_identity(*inner) == env.resolver().base_identity(target)
     )
 }
 
 fn preserves_semantics(env: &HMIREnvironment, source: HMIRTypeID, target: HMIRTypeID) -> bool {
-    let (from, to) = (env.semantics(source), env.semantics(target));
-    from.move_semantics == to.move_semantics && from.apply(to) == to
+    let (from_q, to_q) = (env.qualifiers(source), env.qualifiers(target));
+    let (from_t, to_t) = (env.traits(source), env.traits(target));
+    let align_ok = match (env.alignment(source), env.alignment(target)) {
+        (Some(from), Some(to)) => from <= to,
+        (None, _) => true,
+        (Some(_), None) => false,
+    };
+    from_q.apply(to_q) == to_q
+        && from_t.move_semantics == to_t.move_semantics
+        && from_t.apply(to_t) == to_t
+        && align_ok
 }
 
 fn extension(
@@ -81,7 +90,7 @@ fn extension(
     };
     let env = context.env();
     let source = value.ty();
-    if env.semantics(source).move_semantics != env.semantics(target).move_semantics {
+    if env.traits(source).move_semantics != env.traits(target).move_semantics {
         return Ok(Coercion::Unapplied(value));
     }
     Ok(match (env.resolve_kind(source), env.resolve_kind(target)) {

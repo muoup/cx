@@ -7,7 +7,7 @@ use chl_hmir::{
     expr::HMIRExprID,
     ty::{
         Contextuality, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
-        aggregate::HMIRTypeSemantics, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
+        aggregate::HMIRTypeQualifiers, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
     },
 };
 use chl_log::{CHLResult, catalogue::typecheck};
@@ -333,19 +333,19 @@ pub(crate) fn pointer(
         true => (right, left),
         false => (left, right),
     };
-    let other = env.semantics(other);
-    let qualifiers = HMIRTypeSemantics {
+    let other = env.qualifiers(other);
+    let qualifiers = HMIRTypeQualifiers {
         constant: other.constant,
         volatile: other.volatile,
-        ..Default::default()
+        restrict: false,
     };
     let pointee = types::qualify::specify(context, pointee, qualifiers, span);
     types::pointer(context.env_mut(), pointee, PointerKind::Standard, span)
 }
 
 fn compatible(env: &HMIREnvironment, lhs: HMIRTypeID, rhs: HMIRTypeID) -> bool {
-    if env.strong_identifier(lhs) != env.strong_identifier(rhs)
-        || env.semantics(lhs).move_semantics != env.semantics(rhs).move_semantics
+    if env.strong_id(lhs) != env.strong_id(rhs)
+        || env.traits(lhs).move_semantics != env.traits(rhs).move_semantics
     {
         return false;
     }
@@ -420,14 +420,14 @@ fn compatible_pointees(env: &HMIREnvironment, from: HMIRTypeID, to: HMIRTypeID) 
         || matches!(
             (env.resolve_kind(from), env.resolve_kind(to)),
             (HMIRTypeKind::Str(Some(_)), HMIRTypeKind::Str(None))
-        ) && env.semantics(from).move_semantics == env.semantics(to).move_semantics
+        ) && env.traits(from).move_semantics == env.traits(to).move_semantics
 }
 
 fn qualified(env: &HMIREnvironment, from: HMIRTypeID, to: HMIRTypeID) -> bool {
     let pointee = |ty| env.pointer_inner(ty).or_else(|| env.reference_inner(ty));
     match (pointee(from), pointee(to)) {
         (Some(from), Some(to)) => {
-            let (from, to) = (env.semantics(from), env.semantics(to));
+            let (from, to) = (env.qualifiers(from), env.qualifiers(to));
             (!from.constant || to.constant) && (!from.volatile || to.volatile)
         }
         _ => true,

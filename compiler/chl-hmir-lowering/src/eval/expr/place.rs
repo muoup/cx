@@ -44,7 +44,7 @@ pub(crate) fn eval_assign(
     let Some(inner) = context.env().reference_inner(target.ty()) else {
         return Err(hmir_error(span, &typecheck::NOT_ADDRESSABLE, "assign to".into()).into());
     };
-    if context.env().semantics(inner).constant {
+    if context.env().qualifiers(inner).constant {
         let mutated = ("assign to".into(), types::name(context.env(), inner));
         return Err(hmir_error(span, &typecheck::MUTATE_CONST, mutated).into());
     }
@@ -133,11 +133,11 @@ fn eval_move(
         let invalid = ("non-local variable".into(), "move expression".into());
         return Err(hmir_error(span, &typecheck::INVALID_FORM, invalid).into());
     };
-    if context.env().semantics(inner).constant {
+    if context.env().qualifiers(inner).constant {
         let mutated = ("move out of".into(), types::name(context.env(), inner));
         return Err(hmir_error(span, &typecheck::MUTATE_CONST, mutated).into());
     }
-    if context.env().semantics(inner).unsafe_move {
+    if context.env().traits(inner).unsafe_move {
         require_nonsafe(context, span, "move of a type declared as @unsafe_move")?;
     }
     let moved = emit::storage::lift(context, &binding, span)?;
@@ -219,8 +219,8 @@ pub(crate) fn adopt(
         let ty = declared.complete(context, body, Some(adopted))?;
         types::require_nonreference(context.env(), ty, "a local variable declaration", span)?;
         let (from, to) = (
-            context.env().semantics(adopted),
-            context.env().semantics(ty),
+            context.env().qualifiers(adopted),
+            context.env().qualifiers(ty),
         );
         let qualified = (!from.constant || to.constant) && (!from.volatile || to.volatile);
         let (bare, adopted_bare) = (
@@ -306,11 +306,7 @@ pub(crate) fn eval_address_of(
                 } else {
                     kind
                 };
-                let strip_align = chl_hmir::ty::aggregate::HMIRTypeSemantics {
-                    alignment: Some(1),
-                    ..Default::default()
-                };
-                let pointee = types::qualify::remove(context, inner, strip_align, span);
+                let pointee = types::qualify::unalign(context, inner, span);
                 let ty = types::pointer(context.env_mut(), pointee, kind, span);
                 value.with_ty(ty)
             }

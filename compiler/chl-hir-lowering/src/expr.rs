@@ -1,4 +1,4 @@
-use chl_hir::ast::types::Qualifier;
+use chl_hir::ast::types::DeclaredContextuality;
 pub(crate) mod call;
 pub(crate) mod control;
 pub(crate) mod intrinsic;
@@ -409,7 +409,7 @@ fn lower_unpack<'a>(
 pub(crate) fn lower_quote<'a>(
     context: &mut BodyLowering<'a>,
     params: &'a [HIRClosureParam],
-    qualifier: Option<Qualifier>,
+    qualifier: Option<DeclaredContextuality>,
     span: &TokenRange,
     lower_body: impl FnOnce(&mut BodyLowering<'a>) -> CHLResult<HMIRExprID>,
 ) -> CHLResult<HMIRExprID> {

@@ -4,7 +4,7 @@ use crate::parse::{
 };
 use crate::{assert_token_matches, log::parse_point_error, peek_kind, try_next};
 use chl_hir::ast::expression::HIRExpression;
-use chl_hir::ast::types::{HIRAlignment, Qualifier};
+use chl_hir::ast::types::{DeclaredContextuality, HIRAlignment};
 use chl_hir::ast::{
     modifiers::{HIR_CONST, HIR_RESTRICT, HIR_VOLATILE, HIRTypeQualifiers, LinkageMode},
     types::{HIRType, HIRTypeKind, HIRTypeLookup},
@@ -376,7 +376,7 @@ fn parse_type_base(data: &mut ParserData, scope: TagScope) -> CHLResult<HIRType>
 
         keyword!(Type) => {
             data.tokens.next();
-            Ok(HIRTypeKind::Universe(Qualifier::Implicit).to_type())
+            Ok(HIRTypeKind::Universe(DeclaredContextuality::Implicit).to_type())
         }
 
         TokenKind::CompilerIdentifier(name)

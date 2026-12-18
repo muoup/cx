@@ -57,7 +57,7 @@ pub enum HIRTypeLookup {
 #[derive(Debug, Default, Clone, Hash, PartialEq, Eq)]
 pub struct HIRAggregateAttributes {
     pub semantics: HIRMoveSemantics,
-    pub copy_traits: Option<String>,
+    pub copy_traits: Vec<String>,
     pub unsafe_move: bool,
     pub comptime: bool,
     pub packed: bool,
@@ -69,7 +69,7 @@ pub enum HIRAlignment {
     Type(Box<HIRType>),
 }
 
-#[derive(Debug, Default, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HIRMoveSemantics {
     #[default]
     POD,
@@ -98,13 +98,13 @@ pub struct HIRTaggedVariant {
 }
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, speedy::Readable, speedy::Writable)]
-pub enum Qualifier {
+pub enum DeclaredContextuality {
     Independent,
     Implicit,
     Contextual,
 }
 
-impl std::fmt::Display for Qualifier {
+impl std::fmt::Display for DeclaredContextuality {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Independent => "-",
@@ -125,11 +125,11 @@ pub enum HIRTypeKind {
         args: Option<Vec<HIRExpression>>,
     },
     // 'type', the type of types
-    Universe(Qualifier),
+    Universe(DeclaredContextuality),
     Auto,
     Computed(Box<HIRExpression>),
     // '^T', code producing a 'T'
-    Staged(Box<HIRType>, Qualifier),
+    Staged(Box<HIRType>, DeclaredContextuality),
     Strong(Box<HIRType>),
     Aligned {
         inner: Box<HIRType>,

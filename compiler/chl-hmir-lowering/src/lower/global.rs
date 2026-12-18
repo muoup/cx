@@ -33,7 +33,7 @@ pub(crate) fn declare(
     let linkage = declaration::linkage(source);
     let section = declaration::section(source);
     let mir_ty = lower_type(env, ty, span)?;
-    let mutable = !env.semantics(ty).constant;
+    let mutable = !env.qualifiers(ty).constant;
     let name = symbol_name.as_str();
     if let Some(id) = env.module().declared_global(name) {
         let existing = env.module().global(id);

@@ -1,4 +1,4 @@
-use chl_hir::ast::types::Qualifier;
+use chl_hir::ast::types::DeclaredContextuality;
 use chl_util::identifier::CHLIdent;
 
 use crate::{
@@ -51,7 +51,7 @@ pub enum HMIRStageOp {
     Quote {
         params: Vec<HMIRLocalID>,
         body: HMIRExprID,
-        qualifier: Option<Qualifier>,
+        qualifier: Option<DeclaredContextuality>,
     },
     Reify {
         signature: HMIRExprID,

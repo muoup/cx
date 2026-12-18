@@ -10,7 +10,7 @@ use chl_hmir::{
     expr::HMIRExprID,
     ty::{
         HMIRTypeID, HMIRTypeKind, PointerKind,
-        aggregate::{HMIRFieldDef, HMIRTypeSemantics},
+        aggregate::{HMIRFieldDef, HMIRTypeQualifiers},
         context::HMIRTypeContext,
     },
 };
@@ -175,11 +175,11 @@ pub(crate) fn field(
             "accessing a union field containing a non-null pointer",
         )?;
     }
-    let semantics = context.env().semantics(owner);
-    let qualifiers = HMIRTypeSemantics {
-        constant: semantics.constant,
-        volatile: semantics.volatile,
-        ..Default::default()
+    let owner_qualifiers = context.env().qualifiers(owner);
+    let qualifiers = HMIRTypeQualifiers {
+        constant: owner_qualifiers.constant,
+        volatile: owner_qualifiers.volatile,
+        restrict: false,
     };
     let ty = types::qualify::specify(context, ty, qualifiers, span);
     let bitfield = match member_fields(context.env(), owner)
@@ -195,7 +195,7 @@ pub(crate) fn field(
     );
     let base_unaligned = types::is_unaligned(context.env(), base.ty());
     let maybe_unaligned = base_unaligned
-        || (owner_packed && context.env().semantics(ty).alignment.is_none());
+        || (owner_packed && context.env().alignment(ty).is_none());
     let unaligned = maybe_unaligned
         && types::is_complete(context.env(), ty)
         && crate::env::function::memory::layout(context.env_mut(), ty, span)?.alignment() > 1;

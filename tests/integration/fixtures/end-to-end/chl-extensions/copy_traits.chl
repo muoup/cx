@@ -1,4 +1,4 @@
-/* CHL-STDOUT: 2 4 6 8 10 12 7 */
+/* CHL-STDOUT: 2 4 6 8 5 12 7 1 1 1 1 9 */
 
 #include <stdio.h>
 
@@ -31,8 +31,28 @@ struct FromOwnedReference : @copy_traits(OwnedReference) {
     int value;
 };
 
-struct OverridesNocopy : @nocopy, @copy_traits(Plain) {
+struct UnsafeOnly : @unsafe_move {
     int value;
+};
+
+struct ComptimeOnly : @comptime {
+    int value;
+};
+
+struct MonotonicNocopy : @nocopy, @copy_traits(Plain) {
+    int value;
+};
+
+struct MonotonicNodrop : @nocopy, @nodrop {
+    int value;
+};
+
+struct MultiCopied : @copy_traits(Owned, UnsafeOnly) {
+    int value;
+};
+
+struct MultiComptime : @copy_traits(Plain, ComptimeOnly) {
+    ComptimeOnly inner;
 };
 
 struct UnsafeFromPlain : @copy_traits(Plain), @unsafe_move {
@@ -43,6 +63,11 @@ struct FromConstOwned : @copy_traits(ConstOwned) {
     int value;
 };
 
+comptime int read_multi_comptime() {
+    MultiComptime m = { .inner = { .value = 9 } };
+    return m.inner.value;
+}
+
 int main() {
     FromPlain a = (FromPlain) { .value = 1 };
     FromPlain a2 = a;
@@ -52,15 +77,20 @@ int main() {
     FromOwnedPointer c2 = c;
     FromOwnedReference d = (FromOwnedReference) { .value = 4 };
     FromOwnedReference d2 = d;
-    OverridesNocopy e = (OverridesNocopy) { .value = 5 };
-    OverridesNocopy e2 = e;
+    MonotonicNocopy e = (MonotonicNocopy) { .value = 5 };
+    MonotonicNocopy e2 = move e;
     UnsafeFromPlain f = (UnsafeFromPlain) { .value = 6 };
     UnsafeFromPlain f2 = f;
     FromConstOwned g = (FromConstOwned) { .value = 6 };
     g.value = 7;
     FromConstOwned g2 = move g;
 
-    printf("%d %d %d %d %d %d %d\n", a.value + a2.value, b.value + b2.value, c.value + c2.value,
-        d.value + d2.value, e.value + e2.value, f.value + f2.value, g2.value);
+    printf("%d %d %d %d %d %d %d %d %d %d %d %d\n", a.value + a2.value, b.value + b2.value, c.value + c2.value,
+        d.value + d2.value, e2.value, f.value + f2.value, g2.value,
+        @type.is_nocopy(MonotonicNocopy),
+        @type.is_nodrop(MonotonicNodrop),
+        @type.is_nocopy(MultiCopied),
+        @type.is_unsafe_move(MultiCopied),
+        comptime read_multi_comptime());
     return 0;
 }

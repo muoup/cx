@@ -43,7 +43,7 @@ pub(super) fn convert(
 ) -> CHLResult<Coercion> {
     let env = context.env();
     let source = value.ty();
-    let same_identity = env.strong_identifier(source) == env.strong_identifier(target);
+    let same_identity = env.strong_id(source) == env.strong_id(target);
     if let (
         HMIRTypeKind::Array {
             element: from,
@@ -53,7 +53,7 @@ pub(super) fn convert(
     ) = (env.resolve_kind(source), env.resolve_kind(target))
         && same_identity
         && env.same_type(*from, *to)
-        && env.semantics(source).move_semantics == env.semantics(target).move_semantics
+        && env.traits(source).move_semantics == env.traits(target).move_semantics
     {
         let length = *length;
         let ty = types::array(context.env_mut(), target, length, span);
@@ -114,9 +114,9 @@ fn step(
 ) -> CHLResult<Coercion> {
     let env = context.env();
     let source = value.ty();
-    let source_id = env.strong_identifier(source);
-    let target_id = env.strong_identifier(target);
-    let same_move = env.semantics(source).move_semantics == env.semantics(target).move_semantics;
+    let source_id = env.strong_id(source);
+    let target_id = env.strong_id(target);
+    let same_move = env.traits(source).move_semantics == env.traits(target).move_semantics;
     if explicit
         && source_id != target_id
         && env.resolver().base_identity(env.representation(source))
@@ -131,7 +131,7 @@ fn step(
         env.resolve_kind(target).clone(),
     );
     let is_wrapper = |ty, kind: &HMIRTypeKind| {
-        env.strong_identifier(ty).is_none()
+        env.strong_id(ty).is_none()
             && matches!(kind, HMIRTypeKind::ReferenceTo { .. } | HMIRTypeKind::Staged(..))
     };
     if !explicit
@@ -179,7 +179,7 @@ fn step(
             to @ (HMIRTypeKind::Array { .. }
             | HMIRTypeKind::Undefined(HMIRUndefined::Array { .. })),
         ) => match *env.resolve_kind(inner) {
-            HMIRTypeKind::Str(Some(length)) if env.strong_identifier(inner).is_none() => {
+            HMIRTypeKind::Str(Some(length)) if env.strong_id(inner).is_none() => {
                 string(context, value, target, length, &to, span)
             }
             _ => Ok(Coercion::Unapplied(value)),
@@ -214,8 +214,8 @@ fn step(
                 && env.is_str(from)
                 && is_char(env, to)
                 && qualified(env, source, target)
-                && env.strong_identifier(from).is_none()
-                && env.strong_identifier(to).is_none()
+                && env.strong_id(from).is_none()
+                && env.strong_id(to).is_none()
             {
                 return Ok(Coercion::Applied(value.with_ty(target)));
             }
@@ -284,7 +284,7 @@ fn to_staged(
         return promotion::reference_load(context, value, inner, span).map(Coercion::Applied);
     }
     let referent = env.referent(source);
-    if env.strong_identifier(referent).is_none()
+    if env.strong_id(referent).is_none()
         && let HMIRTypeKind::Function { signature: from, .. } = env.resolve_kind(referent)
         && from.stage() == HMIRFunctionStage::Runtime
         && from.params().is_empty()
@@ -339,7 +339,7 @@ fn from_reference(
         }
         return Ok(Coercion::Unapplied(value));
     }
-    let anonymous = env.strong_identifier(inner).is_none();
+    let anonymous = env.strong_id(inner).is_none();
     match (env.resolve_kind(inner), &to) {
         (
             HMIRTypeKind::Str(Some(length)),
@@ -542,7 +542,7 @@ fn string(
         HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => (*element, None),
         _ => unreachable!("string coercion requires an array target"),
     };
-    if !is_char(context.env(), element) || context.env().strong_identifier(element).is_some() {
+    if !is_char(context.env(), element) || context.env().strong_id(element).is_some() {
         return Ok(Coercion::Unapplied(value));
     }
     let bound = length.unwrap_or(extent);

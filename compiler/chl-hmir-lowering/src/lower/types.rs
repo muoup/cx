@@ -106,7 +106,7 @@ pub(super) fn lower_representation(
 ) -> CHLResult<MIRTypeID> {
     let underlying = env.resolver().base_identity(ty);
     let metadata = lower_metadata(env, ty);
-    let alignment = env.semantics(ty).alignment;
+    let alignment = env.alignment(ty).map(|a| a as u32);
     let base = match env.resolver().lowered_type(underlying) {
         Some(id) => id,
         None => lower_underlying(env, underlying, span)?,
@@ -223,14 +223,17 @@ fn lower_metadata(
     env: &mut HMIREnvironment,
     ty: HMIRTypeID,
 ) -> MIRTypeMetadata {
-    let semantics = env.semantics(ty);
+    let qualifiers = env.qualifiers(ty);
     let mut metadata = MIRTypeMetadata::NONE;
 
-    if semantics.constant {
+    if qualifiers.constant {
         metadata = metadata.with(MIRTypeMetadata::CONST);
     }
-    if semantics.volatile {
+    if qualifiers.volatile {
         metadata = metadata.with(MIRTypeMetadata::VOLATILE);
+    }
+    if qualifiers.restrict {
+        metadata = metadata.with(MIRTypeMetadata::RESTRICT);
     }
 
     metadata
@@ -264,9 +267,7 @@ fn lower_underlying(
             let debug_name = env.resolve_type_id(ty).debug_name().map(str::to_string);
             return Ok(lower_named(env, ty, undefined, debug_name));
         }
-        HMIRTypeKind::Nominal { .. }
-        | HMIRTypeKind::Strong { .. }
-        | HMIRTypeKind::Aligned { .. } => {
+        HMIRTypeKind::Nominal(_) => {
             unreachable!("not a representation type")
         }
 

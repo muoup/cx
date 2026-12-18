@@ -52,6 +52,10 @@ pub enum HMIRExprKind {
         local: HMIRLocalID,
         initializer: Option<HMIRExprID>,
     },
+    BindType {
+        local: HMIRLocalID,
+        ty: HMIRExprID,
+    },
     Assign {
         target: HMIRExprID,
         op: Option<HMIRBinaryOp>,

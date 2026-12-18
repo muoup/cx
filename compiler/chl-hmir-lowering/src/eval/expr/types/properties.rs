@@ -38,21 +38,16 @@ pub(crate) fn contextuality(env: &HMIREnvironment, ty: HMIRTypeID) -> Contextual
             .fold(Contextuality::Independent, Contextuality::max),
         _ => Contextuality::Independent,
     };
-    mode.max(env.semantics(ty).contextual)
+    mode.max(env.traits(ty).contextual)
 }
 
 pub(crate) fn comptime_only(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
-    env.semantics(ty).comptime
+    env.traits(ty).comptime
         || opaque_slot(env, ty)
         || match env.resolve_kind(ty) {
             HMIRTypeKind::Array { element, .. }
             | HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => {
                 comptime_only(env, *element)
-            }
-            HMIRTypeKind::Struct { fields, .. }
-            | HMIRTypeKind::Union { fields, .. }
-            | HMIRTypeKind::TaggedUnion { fields } => {
-                fields.iter().any(|field| comptime_only(env, *field.ty()))
             }
             _ => false,
         }

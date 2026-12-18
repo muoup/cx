@@ -166,12 +166,16 @@ impl HMIRFunction {
     pub fn structural_body(&self) -> Option<HMIRExprID> {
         let root = self.transparent_body()?;
         let mut operand = root;
-        while let crate::expr::HMIRExprKind::Type(ty) = self.body().expr(operand).kind() {
-            match ty.kind() {
-                crate::ty::HMIRExprTypeKind::Nominal { inner, strong_identifier: None } => {
-                    operand = *inner;
-                }
-                crate::ty::HMIRExprTypeKind::Strong { .. } => return None,
+        loop {
+            match self.body().expr(operand).kind() {
+                crate::expr::HMIRExprKind::BindType { .. } => return None,
+                crate::expr::HMIRExprKind::Type(ty) => match ty.kind() {
+                    crate::ty::HMIRExprTypeKind::Nominal(nominal) if !nominal.is_strong() => {
+                        operand = *nominal.inner();
+                    }
+                    crate::ty::HMIRExprTypeKind::Nominal(_) => return None,
+                    _ => break,
+                },
                 _ => break,
             }
         }

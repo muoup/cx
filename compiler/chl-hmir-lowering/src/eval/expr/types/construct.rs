@@ -4,8 +4,9 @@ use chl_hmir::{
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        HMIRExprType, HMIRExprTypeKind, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
-        aggregate::{HMIRDeclaredMove, HMIRMoveSemantics},
+        HMIRExprType, HMIRExprTypeKind, HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind,
+        HMIRUndefined,
+        aggregate::{HMIRDeclaredTraits, HMIRTypeQualifiers, HMIRTypeTraits},
         context::HMIRTypeContext,
     },
 };
@@ -33,13 +34,6 @@ pub(crate) fn construct_type(
     ty: &HMIRExprType,
     reserved: Option<HMIRTypeID>,
 ) -> CHLResult<HMIRTypeID> {
-    let semantics = ty.semantics().map(|declared| {
-        CHLResult::Ok(match declared {
-            HMIRDeclaredMove::Explicit(semantics) => *semantics,
-            HMIRDeclaredMove::CopyTraits(_) => HMIRMoveSemantics::default(),
-        })
-    })?;
-    // A tagged union shares the union tag namespace
     let aggregate = match ty.kind() {
         HMIRExprTypeKind::Struct { .. } => Some(HIRTagKind::Struct),
         HMIRExprTypeKind::Union { .. } | HMIRExprTypeKind::TaggedUnion { .. } => {
@@ -49,58 +43,68 @@ pub(crate) fn construct_type(
     };
     let nominal = aggregate.zip(reserved).map(|(tag, id)| {
         let kind = HMIRTypeKind::Undefined(HMIRUndefined::Forward(Some(tag)));
-        let placeholder = HMIRType::new(kind, semantics, ty.decl_span().clone(), None);
+        let placeholder = HMIRType::new(
+            kind,
+            ty.qualifiers(),
+            ty.traits().explicit,
+            ty.decl_span().clone(),
+            None,
+        );
         context.env_mut().resolver_mut().set_nominal_placeholder(id, placeholder);
         id
     });
-    let move_semantics = declared_move(context, body, &ty.semantics().move_semantics)?;
+    let traits = declared_traits(context, body, ty.traits())?;
     let complete = match ty.kind() {
         HMIRExprTypeKind::Function { signature: source, decays } => {
-            let complete = evaluate(context, body, ty, move_semantics)?;
+            let complete = evaluate(context, body, ty, traits)?;
             let HMIRTypeKind::Function { signature, .. } = complete.kind() else {
                 unreachable!("a function type evaluates to one")
             };
             let signature = types::adjust_signature(context, body, source, signature)?;
             HMIRType::new(
                 HMIRTypeKind::Function { signature, decays: *decays },
-                *complete.semantics(),
+                complete.qualifiers(),
+                *complete.traits(),
                 complete.decl_span().clone(),
                 complete.debug_name().map(str::to_owned),
             )
         }
-        HMIRExprTypeKind::Nominal { inner, .. } => {
+        HMIRExprTypeKind::Nominal(HMIRNominal::Qualified(inner)) => {
             let inner =
                 flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
+            if ty.qualifiers().is_empty() && traits.is_empty() {
+                return Ok(inner);
+            }
             HMIRType::new(
-                HMIRTypeKind::Nominal { inner, strong_identifier: None },
-                semantics,
+                HMIRTypeKind::Nominal(HMIRNominal::Qualified(inner)),
+                ty.qualifiers(),
+                traits,
                 ty.decl_span().clone(),
                 None,
             )
+        }
+        HMIRExprTypeKind::Nominal(HMIRNominal::Aligned { inner, alignment }) => {
+            let inner =
+                flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
+            let Some(alignment) = eval_alignment(context, body, *alignment)? else {
+                return Ok(inner);
+            };
+            validate_aligned_target(context, inner, alignment, ty.decl_span())?;
+            HMIRType::new(
+                HMIRTypeKind::Nominal(HMIRNominal::Aligned { inner, alignment }),
+                ty.qualifiers(),
+                traits,
+                ty.decl_span().clone(),
+                None,
+            )
+        }
+        HMIRExprTypeKind::Nominal(HMIRNominal::Strong(_)) => {
+            unreachable!("strong nominal types are evaluated at their expression site")
         }
         HMIRExprTypeKind::Staged(inner, mode) => {
             let inner =
                 flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
             return staged::code_type(context.env_mut(), inner, (*mode).into(), ty.decl_span());
-        }
-        HMIRExprTypeKind::Aligned { inner, alignment } => {
-            let inner =
-                flow::top(eval_type(context, body, *inner).and_then(|ty| ty.description()))?;
-            let requested = eval_alignment(context, body, *alignment)?;
-            let Some(requested) = requested else {
-                return Ok(inner);
-            };
-            validate_aligned_target(context, inner, requested, ty.decl_span())?;
-            let specifiers = chl_hmir::ty::aggregate::HMIRTypeSemantics {
-                alignment: Some(requested),
-                ..semantics
-            };
-            return Ok(types::qualify::specify(
-                context,
-                inner,
-                specifiers,
-                ty.decl_span(),
-            ));
         }
         HMIRExprTypeKind::Array { element, length } => {
             let element = member(context, body, *element, ty.kind())?;
@@ -109,9 +113,9 @@ pub(crate) fn construct_type(
                 Some(length) => HMIRTypeKind::Array { element, length },
                 None => HMIRTypeKind::Undefined(HMIRUndefined::Array { element }),
             };
-            array_type(ty, kind, move_semantics)?
+            array_type(ty, kind, traits)
         }
-        _ => evaluate(context, body, ty, move_semantics)?,
+        _ => evaluate(context, body, ty, traits)?,
     };
     types::validate(context.env(), &complete)?;
     let resolver = context.env_mut().resolver_mut();
@@ -131,17 +135,21 @@ pub(crate) struct Aggregate<'a> {
 }
 
 pub(crate) fn aggregate(body: &HMIRBodyContext, expr: HMIRExprID) -> Option<Aggregate<'_>> {
+    let (expr, binding) = match body.expr(expr).kind() {
+        HMIRExprKind::BindType { local, ty } => (*ty, Some(*local)),
+        _ => (expr, None),
+    };
     let HMIRExprKind::Type(ty) = body.expr(expr).kind() else {
         return None;
     };
-    let (ty, binding) = match ty.kind() {
-        HMIRExprTypeKind::Strong { inner, binding } => {
+    let ty = match ty.kind() {
+        HMIRExprTypeKind::Nominal(HMIRNominal::Strong(inner)) => {
             let HMIRExprKind::Type(inner) = body.expr(*inner).kind() else {
                 return None;
             };
-            (inner, *binding)
+            inner
         }
-        _ => (ty, None),
+        _ => ty,
     };
     matches!(
         ty.kind(),
@@ -169,7 +177,8 @@ pub(crate) fn define_aggregate(
             let forward = HMIRTypeKind::Undefined(HMIRUndefined::Forward(None));
             let placeholder = HMIRType::new(
                 forward,
-                Default::default(),
+                HMIRTypeQualifiers::default(),
+                HMIRTypeTraits::default(),
                 span.clone(),
                 ty.debug_name().map(str::to_owned),
             );
@@ -185,7 +194,6 @@ pub(crate) fn define_aggregate(
     construct_type(context, body, aggregate.ty, reserved)
 }
 
-// An array bounded by '_' has no type of its own, only one an expected array type completes
 pub(crate) fn hole_bounded(body: &HMIRBodyContext, ty: &HMIRExprType) -> Option<HMIRExprID> {
     match ty.kind() {
         HMIRExprTypeKind::Array { element, length }
@@ -197,63 +205,61 @@ pub(crate) fn hole_bounded(body: &HMIRBodyContext, ty: &HMIRExprType) -> Option<
     }
 }
 
-// The undefined array a hole-bounded array is completed from, apart from the type its expression names
 pub(crate) fn undefined_array(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     ty: &HMIRExprType,
     element: HMIRExprID,
 ) -> CHLResult<HMIRTypeID> {
-    let move_semantics = declared_move(context, body, &ty.semantics().move_semantics)?;
+    let traits = declared_traits(context, body, ty.traits())?;
     let element = member(context, body, element, ty.kind())?;
     validate_array_element_alignment(context, element, ty.decl_span())?;
     let kind = HMIRTypeKind::Undefined(HMIRUndefined::Array { element });
-    let undefined = array_type(ty, kind, move_semantics)?;
+    let undefined = array_type(ty, kind, traits);
     types::validate(context.env(), &undefined)?;
     Ok(context.env_mut().resolver_mut().realize_type(undefined))
 }
 
-fn array_type(
-    ty: &HMIRExprType,
-    kind: HMIRTypeKind,
-    move_semantics: HMIRMoveSemantics,
-) -> CHLResult<HMIRType> {
-    Ok(HMIRType::new(
+fn array_type(ty: &HMIRExprType, kind: HMIRTypeKind, traits: HMIRTypeTraits) -> HMIRType {
+    HMIRType::new(
         kind,
-        ty.semantics().map(|_| CHLResult::Ok(move_semantics))?,
+        ty.qualifiers(),
+        traits,
         ty.decl_span().clone(),
         ty.debug_name().map(str::to_owned),
-    ))
+    )
 }
 
 fn evaluate(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     ty: &HMIRExprType,
-    move_semantics: HMIRMoveSemantics,
+    traits: HMIRTypeTraits,
 ) -> CHLResult<HMIRType> {
     ty.map(
         context,
         |context, inner| member(context, body, *inner, ty.kind()),
-        |_, _| unreachable!("an array is constructed from its bound"),
-        |_, _| Ok(move_semantics),
+        |_, _| unreachable!("an array or aligned type evaluates its scalar explicitly"),
+        |_, _| Ok(traits),
     )
 }
 
-fn declared_move(
+fn declared_traits(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
-    declared: &HMIRDeclaredMove,
-) -> CHLResult<HMIRMoveSemantics> {
-    match declared {
-        HMIRDeclaredMove::Explicit(semantics) => Ok(*semantics),
-        HMIRDeclaredMove::CopyTraits(source) => {
-            let source =
-                flow::top(eval_type(context, body, *source).and_then(|ty| ty.description()))?;
-            demand::force(context.env_mut(), source)?;
-            Ok(types::owned_semantics(context.env(), source).move_semantics)
-        }
+    declared: &HMIRDeclaredTraits,
+) -> CHLResult<HMIRTypeTraits> {
+    let mut traits = declared.explicit;
+    for &source in &declared.copy_from {
+        let source = flow::top(eval_type(context, body, source).and_then(|ty| ty.description()))?;
+        demand::force(context.env_mut(), source)?;
+        let copied = HMIRTypeTraits {
+            contextual: Default::default(),
+            ..types::owned_traits(context.env(), source)
+        };
+        traits = traits.apply(copied);
     }
+    Ok(traits)
 }
 
 fn member(
@@ -334,7 +340,7 @@ fn eval_alignment(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     alignment: HMIRExprID,
-) -> CHLResult<Option<u32>> {
+) -> CHLResult<Option<u64>> {
     let span = body.expr(alignment).span();
     let value = eval_comptime(context, body, alignment, None)?;
     if let Some(ty) = value::as_type(&value) {
@@ -343,7 +349,7 @@ fn eval_alignment(
             return Err(hmir_error(span, &typecheck::INCOMPLETE_TYPE, subject));
         }
         let align = layout(context.env_mut(), ty, span)?.alignment();
-        return Ok(Some(align as u32));
+        return Ok(Some(align as u64));
     }
     let (HMIRTypeKind::Int(int_ty), Some(raw)) =
         (context.env().resolve_kind(value.ty()), value::as_int(&value))
@@ -380,13 +386,13 @@ fn eval_alignment(
             format!("{unsigned} exceeds maximum supported alignment"),
         ));
     }
-    Ok(Some(unsigned as u32))
+    Ok(Some(unsigned as u64))
 }
 
 fn validate_aligned_target(
     context: &mut LocalLoweringContext,
     inner: HMIRTypeID,
-    requested: u32,
+    requested: u64,
     span: &chl_tokens::TokenRange,
 ) -> CHLResult<()> {
     if matches!(
@@ -422,7 +428,7 @@ fn validate_array_element_alignment(
     element: HMIRTypeID,
     span: &chl_tokens::TokenRange,
 ) -> CHLResult<()> {
-    if context.env().semantics(element).alignment.is_none() {
+    if context.env().alignment(element).is_none() {
         return Ok(());
     }
     if !demand::complete(context.env_mut(), element)? {

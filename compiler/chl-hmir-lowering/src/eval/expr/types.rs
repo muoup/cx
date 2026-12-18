@@ -27,7 +27,7 @@ use chl_hmir::{
     expr::HMIRExprID,
     ty::{
         Contextuality, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
-        aggregate::{HMIRBitfield, HMIRTypeSemantics},
+        aggregate::{HMIRBitfield, HMIRTypeQualifiers, HMIRTypeTraits},
         context::HMIRTypeContext,
         intrinsic::{HMIRFloatType, HMIRIntType, HMIRIntWidth},
     },
@@ -258,11 +258,11 @@ pub(crate) fn element(
         HMIRTypeKind::Str(_) => int(context.env_mut(), HMIRIntWidth::I8, false, span),
         _ => context.env().array_inner(array)?,
     };
-    let semantics = context.env().semantics(array);
-    let qualifiers = HMIRTypeSemantics {
-        constant: semantics.constant,
-        volatile: semantics.volatile,
-        ..Default::default()
+    let qualifiers = context.env().qualifiers(array);
+    let qualifiers = HMIRTypeQualifiers {
+        constant: qualifiers.constant,
+        volatile: qualifiers.volatile,
+        restrict: false,
     };
     Some(qualify::specify(context, element, qualifiers, span))
 }
@@ -274,7 +274,8 @@ pub(crate) fn realize(
 ) -> HMIRTypeID {
     env.resolver_mut().realize_type(HMIRType::new(
         kind,
-        HMIRTypeSemantics::default(),
+        HMIRTypeQualifiers::default(),
+        HMIRTypeTraits::default(),
         span.clone(),
         None,
     ))
@@ -382,9 +383,18 @@ pub(crate) fn array(
         unreachable!("only an undefined array has its length completed")
     };
     let kind = HMIRTypeKind::Array { element, length };
-    let semantics = env.semantics(ty);
+    let qualifiers = env.qualifiers(ty);
+    let alignment = env.alignment(ty);
+    let traits = env.traits(ty);
+    let base = env.resolver_mut().realize_type(HMIRType::new(
+        kind,
+        HMIRTypeQualifiers::default(),
+        HMIRTypeTraits::default(),
+        span.clone(),
+        None,
+    ));
     env.resolver_mut()
-        .realize_type(HMIRType::new(kind, semantics, span.clone(), None))
+        .qualify(base, qualifiers, alignment, traits, span)
 }
 
 pub(crate) fn storage(env: &mut HMIREnvironment, ty: HMIRTypeID, span: &TokenRange) -> HMIRTypeID {
@@ -397,16 +407,17 @@ pub(crate) fn storage(env: &mut HMIREnvironment, ty: HMIRTypeID, span: &TokenRan
     }
 }
 
-pub(crate) fn owned_semantics(env: &HMIREnvironment, ty: HMIRTypeID) -> HMIRTypeSemantics {
+pub(crate) fn owned_traits(env: &HMIREnvironment, ty: HMIRTypeID) -> HMIRTypeTraits {
     match env.resolve_kind(ty) {
         HMIRTypeKind::Array { element, .. }
-        | HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => {
-            owned_semantics(env, *element)
-        }
+        | HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => owned_traits(env, *element),
         HMIRTypeKind::Struct { .. }
         | HMIRTypeKind::Union { .. }
-        | HMIRTypeKind::TaggedUnion { .. } => env.semantics(ty),
-        _ => HMIRTypeSemantics::default(),
+        | HMIRTypeKind::TaggedUnion { .. } => env.traits(ty),
+        _ => HMIRTypeTraits {
+            comptime: comptime_only(env, ty),
+            ..Default::default()
+        },
     }
 }
 
@@ -507,14 +518,20 @@ pub(crate) fn is_complete(env: &HMIREnvironment, ty: HMIRTypeID) -> bool {
 // Types are interned, so two are one type when they qualify one underlying type alike; constness is only
 // compared when 'qualified'
 pub(crate) fn alike(env: &HMIREnvironment, a: HMIRTypeID, b: HMIRTypeID, qualified: bool) -> bool {
-    let (mut left, mut right) = (env.semantics(a), env.semantics(b));
+    let (mut left_q, mut right_q) = (env.qualifiers(a), env.qualifiers(b));
+    let (mut left_a, mut right_a) = (env.alignment(a), env.alignment(b));
     if !qualified {
-        left.constant = false;
-        right.constant = false;
-        left.alignment = None;
-        right.alignment = None;
+        left_q.constant = false;
+        right_q.constant = false;
+        left_q.restrict = false;
+        right_q.restrict = false;
+        left_a = None;
+        right_a = None;
     }
-    left == right && env.resolver().base_identity(a) == env.resolver().base_identity(b)
+    left_q == right_q
+        && left_a == right_a
+        && env.traits(a) == env.traits(b)
+        && env.resolver().base_identity(a) == env.resolver().base_identity(b)
 }
 
 // Declarations of one function agree apart from the qualifiers of their parameters and result
@@ -580,23 +597,24 @@ pub(crate) fn validate(env: &HMIREnvironment, ty: &HMIRType) -> CHLResult<()> {
         }
         _ => return Ok(()),
     };
-    let semantics = ty.semantics();
+    let traits = ty.traits();
     for field in fields {
-        if field.bit_width().is_some() && env.semantics(*field.ty()).alignment.is_some() {
+        if field.bit_width().is_some() && env.alignment(*field.ty()).is_some() {
             return Err(hmir_error(
                 ty.decl_span(),
                 &typecheck::BITFIELD_ALIGNMENT,
                 (),
             ));
         }
-        let owned = owned_semantics(env, *field.ty());
-        let required = if owned.move_semantics.is_nodrop() && !semantics.move_semantics.is_nodrop()
-        {
+        let owned = owned_traits(env, *field.ty());
+        let required = if owned.move_semantics.is_nodrop() && !traits.move_semantics.is_nodrop() {
             "@nodrop"
-        } else if owned.move_semantics.is_nocopy() && !semantics.move_semantics.is_nocopy() {
+        } else if owned.move_semantics.is_nocopy() && !traits.move_semantics.is_nocopy() {
             "@nocopy"
-        } else if owned.unsafe_move && !semantics.unsafe_move {
+        } else if owned.unsafe_move && !traits.unsafe_move {
             "@unsafe_move"
+        } else if owned.comptime && !traits.comptime {
+            "@comptime"
         } else {
             continue;
         };

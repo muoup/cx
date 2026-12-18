@@ -42,21 +42,32 @@ fn parse_type_attributes(
             );
             
             match attr.as_str() {
-                "nocopy" => attributes.semantics = HIRMoveSemantics::Nocopy,
-                "nodrop" => attributes.semantics = HIRMoveSemantics::Nodrop,
+                "nocopy" => attributes.semantics = attributes.semantics.max(HIRMoveSemantics::Nocopy),
+                "nodrop" => attributes.semantics = attributes.semantics.max(HIRMoveSemantics::Nodrop),
                 "unsafe_move" => attributes.unsafe_move = true,
                 "comptime" => attributes.comptime = true,
                 "packed" => attributes.packed = true,
                 "copy_traits" => {
+                    if !attributes.copy_traits.is_empty() {
+                        return parse_point_error(
+                            &data.tokens,
+                            &DUPLICATE_ITEM,
+                            ("'@copy_traits' attribute".into(), format!("{kind_name} declaration")),
+                        );
+                    }
                     assert_token_matches!(data.tokens, punctuator!(OpenParen), "'('");
-                    assert_token_matches!(
-                        data.tokens,
-                        identifier!(type_param),
-                        "a type parameter name"
-                    );
-                    let type_param = type_param.clone();
+                    loop {
+                        assert_token_matches!(
+                            data.tokens,
+                            identifier!(type_param),
+                            "a type parameter name"
+                        );
+                        attributes.copy_traits.push(type_param.clone());
+                        if !try_next!(data.tokens, operator!(Comma)) {
+                            break;
+                        }
+                    }
                     assert_token_matches!(data.tokens, punctuator!(CloseParen), "')'");
-                    attributes.copy_traits = Some(type_param);
                 }
                 _ => {
                     return parse_point_error(

@@ -22,6 +22,7 @@ impl Emitter<'_> {
             | HMIRExprKind::Name { .. }
             | HMIRExprKind::Hole(_)
             | HMIRExprKind::Type(_)
+            | HMIRExprKind::BindType { .. }
             | HMIRExprKind::ScopeAccess { .. } => printer.inline(id),
 
             HMIRExprKind::Comptime(inner) => {

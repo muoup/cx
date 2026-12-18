@@ -83,7 +83,9 @@ pub(crate) fn deduction_names(
     loop {
         if let Some(view) = view
             && env.resolver().identity(view) == expected
-            && env.semantics(view) == env.semantics(expected)
+            && env.qualifiers(view) == env.qualifiers(expected)
+            && env.alignment(view) == env.alignment(expected)
+            && env.traits(view) == env.traits(expected)
         {
             expected = view;
         }
@@ -143,12 +145,8 @@ fn operator_base(body: &HMIRBodyContext, mut expr: HMIRExprID) -> &HMIRExprKind 
             HMIRExprTypeKind::Staged(inner, _)
             | HMIRExprTypeKind::PointerTo { inner, .. }
             | HMIRExprTypeKind::ReferenceTo { inner, .. }
-            | HMIRExprTypeKind::Nominal {
-                inner,
-                strong_identifier: None,
-            }
-            | HMIRExprTypeKind::Aligned { inner, .. }
             | HMIRExprTypeKind::Array { element: inner, .. } => *inner,
+            HMIRExprTypeKind::Nominal(nominal) if !nominal.is_strong() => *nominal.inner(),
             _ => return kind,
         };
     }
@@ -161,8 +159,10 @@ fn shared_operator(
 ) -> Option<(HMIRTypeID, HMIRTypeID)> {
     let resolver = env.resolver();
     if [left, right].iter().any(|&ty| {
-        env.strong_identifier(ty).is_some() || resolver.origin(resolver.type_view(ty)).is_some()
-    }) || env.semantics(left) != env.semantics(right)
+        env.strong_id(ty).is_some() || resolver.origin(resolver.type_view(ty)).is_some()
+    }) || env.qualifiers(left) != env.qualifiers(right)
+        || env.alignment(left) != env.alignment(right)
+        || env.traits(left) != env.traits(right)
     {
         return None;
     }

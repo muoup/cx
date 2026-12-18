@@ -42,6 +42,9 @@ impl BodyPrinter<'_> {
                 )
             })
             .to_string(),
+            HMIRExprKind::BindType { local, ty } => {
+                format!("bind {} = {}", self.local(*local), self.inline(*ty))
+            }
             HMIRExprKind::ScopeAccess { base, member } => {
                 format!("{}::{member}", self.inline(*base))
             }

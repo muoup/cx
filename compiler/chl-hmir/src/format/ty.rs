@@ -3,7 +3,7 @@ use std::fmt::{self, Formatter};
 use crate::{
     expr::literal::HMIRLiteral,
     ty::{
-        HMIRGenericType, HMIRGenericTypeKind, HMIRUndefined,
+        HMIRGenericType, HMIRGenericTypeKind, HMIRNominal, HMIRUndefined,
         aggregate::HMIRFieldDef,
         intrinsic::{HMIRFloatType, HMIRIntType},
     },
@@ -123,26 +123,27 @@ pub(super) fn write_generic_type<T, L, M, Q: fmt::Display>(
             write_inner(f, inner)
         }
         HMIRGenericTypeKind::Builtin { name, .. } => f.write_str(name),
-        HMIRGenericTypeKind::Strong { inner, binding } => {
-            if binding.is_none() {
-                f.write_str("@strong ")?;
-            }
-            write_inner(f, inner)
-        }
-        HMIRGenericTypeKind::Aligned { inner, alignment } => {
-            f.write_str("alignas(")?;
-            write_length(f, alignment)?;
-            f.write_str(") ")?;
-            write_inner(f, inner)
-        }
-        HMIRGenericTypeKind::Nominal { inner, .. } => {
-            if let Some(alignment) = ty.semantics().alignment {
-                write!(f, "alignas({alignment}) ")?;
-            }
-            if ty.semantics().constant {
+        HMIRGenericTypeKind::Nominal(nominal) => {
+            let qualifiers = ty.qualifiers();
+            if qualifiers.constant {
                 f.write_str("const ")?;
             }
-            write_inner(f, inner)
+            if qualifiers.volatile {
+                f.write_str("volatile ")?;
+            }
+            if qualifiers.restrict {
+                f.write_str("restrict ")?;
+            }
+            match nominal {
+                HMIRNominal::Strong(_) => f.write_str("@strong ")?,
+                HMIRNominal::Aligned { alignment, .. } => {
+                    f.write_str("alignas(")?;
+                    write_length(f, alignment)?;
+                    f.write_str(") ")?;
+                }
+                HMIRNominal::Qualified(_) => {}
+            }
+            write_inner(f, nominal.inner())
         }
     }
 }

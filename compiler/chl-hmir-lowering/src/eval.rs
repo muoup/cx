@@ -14,7 +14,7 @@ pub(crate) use flow::EvalResult;
 use chl_hmir::{
     HMIRBodyContext, HMIRBuiltinOp, HMIROp, HMIRStageOp, HMIRTempOp,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{Contextuality, HMIRExprTypeKind, HMIRTypeID},
+    ty::{Contextuality, HMIRExprTypeKind, HMIRNominal, HMIRTypeID},
 };
 use chl_log::{CHLResult, catalogue::mir};
 
@@ -57,13 +57,14 @@ pub(crate) fn eval_expected(
         HMIRExprKind::Type(ty) if let Some(element) = types::hole_bounded(body, ty) => {
             deduce::hole_bound(context, body, ty, element, span)
         }
-        HMIRExprKind::Type(ty) if let HMIRExprTypeKind::Strong { inner, binding } = ty.kind() => {
-            if binding.is_some() {
-                let aggregate =
-                    types::aggregate(body, id).expect("a scoped tag defines an aggregate");
-                let ty = types::define_aggregate(context, body, aggregate, None)?;
-                return deduce::type_result(context, ty, span);
-            }
+        HMIRExprKind::BindType { .. } => {
+            let aggregate = types::aggregate(body, id).expect("a bound type defines an aggregate");
+            let ty = types::define_aggregate(context, body, aggregate, None)?;
+            deduce::type_result(context, ty, span)
+        }
+        HMIRExprKind::Type(ty)
+            if let HMIRExprTypeKind::Nominal(HMIRNominal::Strong(inner)) = ty.kind() =>
+        {
             let inner = eval_type(context, body, *inner)?.description()?;
             let span = span.clone();
             inner.and_then(context, body, move |context, _, inner| {

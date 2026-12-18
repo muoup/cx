@@ -534,11 +534,15 @@ impl Display for LMIRTypeKind {
 
             LMIRTypeKind::Pointer {
                 nullable,
+                noalias,
                 dereferenceable,
                 ..
             } => {
                 if !*nullable {
                     write!(f, "nonnull ")?;
+                }
+                if *noalias {
+                    write!(f, "noalias ")?;
                 }
 
                 write!(f, "ptr")?;

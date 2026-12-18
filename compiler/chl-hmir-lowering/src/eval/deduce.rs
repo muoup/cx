@@ -13,8 +13,10 @@ use chl_hmir::{
     HMIRBodyContext,
     expr::HMIRExprID,
     ty::{
-        Contextuality, HMIRExprType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
-        aggregate::HMIRTypeSemantics, context::HMIRTypeContext,
+        Contextuality, HMIRExprType, HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind,
+        HMIRUndefined,
+        aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
+        context::HMIRTypeContext,
     },
 };
 use chl_log::catalogue::typecheck;
@@ -193,15 +195,16 @@ pub(crate) fn described_type(
                 && mode == Contextuality::Contextual
                 && !types::contextual(context.env(), ty)
             {
-                types::qualify::specify(
-                    context,
-                    ty,
-                    HMIRTypeSemantics {
+                context.env_mut().resolver_mut().realize_type(HMIRType::new(
+                    HMIRTypeKind::Nominal(HMIRNominal::Qualified(ty)),
+                    HMIRTypeQualifiers::default(),
+                    HMIRTypeTraits {
                         contextual: mode,
                         ..Default::default()
                     },
-                    &span,
-                )
+                    span.clone(),
+                    None,
+                ))
             } else {
                 ty
             };

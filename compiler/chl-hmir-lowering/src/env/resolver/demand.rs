@@ -14,7 +14,7 @@ pub(crate) fn force(env: &mut HMIREnvironment, ty: HMIRTypeID) -> CHLResult<()> 
         symbol::complete(env, def, ty)?;
     }
     match *env.resolve_type_id(ty).kind() {
-        HMIRTypeKind::Nominal { inner, .. } => force(env, inner),
+        HMIRTypeKind::Nominal(nominal) => force(env, *nominal.inner()),
         HMIRTypeKind::Array { element, .. }
         | HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => force(env, element),
         _ => Ok(()),

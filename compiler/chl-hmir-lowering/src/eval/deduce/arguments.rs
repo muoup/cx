@@ -331,12 +331,13 @@ fn instance(
         {
             return Some(args.to_vec());
         }
-        let HMIRTypeKind::Nominal { inner, strong_identifier: None } =
-            *env.resolve_type_id(ty).kind()
-        else {
+        let HMIRTypeKind::Nominal(nominal) = *env.resolve_type_id(ty).kind() else {
             return None;
         };
-        ty = inner;
+        if nominal.is_strong() {
+            return None;
+        }
+        ty = *nominal.inner();
     }
 }
 

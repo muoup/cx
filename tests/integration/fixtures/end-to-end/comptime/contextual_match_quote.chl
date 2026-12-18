@@ -3,7 +3,7 @@
 #include <stdio.h>
 
 comptime type Callback = fn(^int, ^int) -> ^int;
-enum union Choice { none, some :: Callback };
+enum union Choice : @comptime { none, some :: Callback };
 struct Result { int value; };
 
 int sum(int lhs, int rhs) => lhs + rhs;

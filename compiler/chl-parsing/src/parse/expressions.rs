@@ -11,7 +11,7 @@ use chl_hir::ast::expression::{
     HIRUnpackBinding,
 };
 use chl_hir::ast::pattern::{HIRBindingMode, HIRPattern};
-use chl_hir::ast::types::{HIRTypeKind, HIRTypeLookup, Qualifier};
+use chl_hir::ast::types::{DeclaredContextuality, HIRTypeKind, HIRTypeLookup};
 use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
 use chl_namespace::module::QualifiedName;
@@ -581,7 +581,7 @@ fn parse_expr_val(
     let start_index = data.tokens.index;
 
     let as_target = matches!(position, TypePosition::AsTarget);
-    let mut qualifier_block = Qualifier::Implicit;
+    let mut qualifier_block = DeclaredContextuality::Implicit;
     loop {
         let start = data.tokens.index;
         if let Some(qualifier) = take_emit(data) {
@@ -1096,7 +1096,7 @@ pub(crate) fn parse_keyword_expr(
             let expr = Box::new(expr?);
             Ok(match keyword_type {
                 KeywordType::Comptime => HIRExprKind::Comptime { expr },
-                _ => HIRExprKind::Emit { expr, qualifier: Qualifier::Implicit },
+                _ => HIRExprKind::Emit { expr, qualifier: DeclaredContextuality::Implicit },
             })
         }
         _ => {
