@@ -149,7 +149,7 @@ const standing: {title: string; items: ReactNode[]}[] = [
     },
 ];
 
-const installCommands = ["git clone https://github.com/muoup/cx.git", "cd cx && cargo build --release"];
+const installCommands = ["git clone https://github.com/muoup/chloro.git", "cd chloro && cargo build --release"];
 
 function Install() {
     return (
@@ -188,7 +188,7 @@ function Hero() {
                             Getting started
                         </Link>
                         <Link to="/docs/spec/overview">Language spec</Link>
-                        <Link to="https://github.com/muoup/cx">GitHub</Link>
+                        <Link to="https://github.com/muoup/chloro">GitHub</Link>
                     </div>
                 </div>
                 <div className={styles.heroDemo}>

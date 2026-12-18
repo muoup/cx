@@ -21,7 +21,7 @@ executables with GCC. LLVM is optional; the default backend is Cranelift.
 Clone the repository and build the compiler:
 
 ```bash
-git clone https://github.com/muoup/cx.git
+git clone https://github.com/muoup/chloro.git
 cd cx
 cargo build --release
 ```

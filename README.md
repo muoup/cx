@@ -36,7 +36,7 @@ See the [official LLVM build documentation](https://llvm.org/docs/GettingStarted
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/muoup/cx.git
+   git clone https://github.com/muoup/chloro.git
    ```
 2. Build the compiler:
    ```bash
@@ -58,7 +58,7 @@ uses the Tree-sitter CLI's WASI SDK support.
 ## Usage
 
 For an overview and documentation on language features, see the
-[public project site](https://muoup.github.io/cx/).
+[public project site](https://muoup.github.io/chloro/).
 
 Basic usage:
 
@@ -113,7 +113,7 @@ chloro build
 chloro run
 ```
 
-See the [build system specification](https://muoup.github.io/cx/docs/spec/build-system) for
+See the [build system specification](https://muoup.github.io/chloro/docs/spec/build-system) for
 `chl.lua` configuration, profiles, targets, core adapters, and C interop.
 
 ## Testing
