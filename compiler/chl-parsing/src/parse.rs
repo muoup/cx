@@ -24,9 +24,9 @@ use crate::{
         parser::{LocalName, ParserData},
         statement::parse_block_item,
         types::{
-            apply_alignments, parse_abstract_type, parse_declaration_head, parse_declarator,
-            parse_trailing_decl_attrs, parse_typedef_declarator, parse_variable_initializer,
-            DeclaratorKind, TagScope,
+            apply_alignments, apply_packed, parse_abstract_type, parse_declaration_head,
+            parse_declarator, parse_trailing_decl_attrs, parse_typedef_declarator,
+            parse_variable_initializer, DeclaratorKind, TagScope,
         },
     },
     peek_next_kind, try_next,
@@ -182,7 +182,12 @@ pub(crate) fn parse_typedef(data: &mut ParserData) -> CHLResult<()> {
     assert_token_matches!(data.tokens, keyword!(Typedef), "'typedef'");
     let start_index = data.tokens.index;
 
-    let (name, ty) = parse_typedef_declarator(data)?;
+    let (name, mut ty) = parse_typedef_declarator(data)?;
+    let trailing = parse_trailing_decl_attrs(data)?;
+    if trailing.packed {
+        apply_packed(&mut ty);
+    }
+    ty = apply_alignments(ty, &trailing.alignments);
     let range = data.token_range(start_index - 1, data.tokens.index);
 
     let Some(name) = name else {
@@ -373,11 +378,9 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
                 &range,
             );
         }
-        let mut noreturn = specifiers.noreturn;
-        let mut section = specifiers.section.clone();
-        let mut trailing_alignments = Vec::new();
-        parse_trailing_decl_attrs(data, &mut noreturn, &mut section, &mut trailing_alignments)?;
-        ty = apply_alignments(ty, &trailing_alignments);
+        let trailing = parse_trailing_decl_attrs(data)?;
+        let section = trailing.section.or_else(|| specifiers.section.clone());
+        ty = apply_alignments(ty, &trailing.alignments);
         let initializer = parse_variable_initializer(data)?;
         let explicit_extern = linkage == LinkageMode::Extern && !specifiers.thread_local;
         if overwrite && !explicit_extern {

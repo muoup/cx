@@ -1,6 +1,6 @@
 use super::{
     apply_alignments, parse_abstract_type, parse_alignas, parse_declaration_head, parse_declarator,
-    parse_typed_declarator, starts_type, DeclaratorKind, TypePosition,
+    parse_trailing_decl_attrs, parse_typed_declarator, starts_type, DeclaratorKind, TypePosition,
 };
 use crate::{
     assert_token_matches,
@@ -90,8 +90,11 @@ fn parse_type_attributes(
 fn aggregate_field_from_decl(
     data: &mut ParserData,
     name: Option<CHLIdent>,
-    ty: HIRType,
+    mut ty: HIRType,
 ) -> CHLResult<HIRField> {
+    let trailing = parse_trailing_decl_attrs(data)?;
+    ty = apply_alignments(ty, &trailing.alignments);
+
     if try_next!(data.tokens, punctuator!(Colon)) {
         let TokenKind::IntLiteral(width) = next_kind!(data.tokens)? else {
             return parse_point_error(
@@ -103,6 +106,8 @@ fn aggregate_field_from_decl(
                 ),
             );
         };
+        let after_width = parse_trailing_decl_attrs(data)?;
+        ty = apply_alignments(ty, &after_width.alignments);
 
         return Ok(HIRField::Bitfield {
             name: name.map(|name| name.to_string()),

@@ -190,9 +190,12 @@ fn parse_c_decl_modifiers(
     noreturn: &mut bool,
     section: &mut Option<String>,
 ) -> CHLResult<()> {
-    let mut ignored_alignments = Vec::new();
     loop {
-        parse_trailing_decl_attrs(data, noreturn, section, &mut ignored_alignments)?;
+        let trailing = parse_trailing_decl_attrs(data)?;
+        *noreturn |= trailing.noreturn;
+        if trailing.section.is_some() {
+            *section = trailing.section;
+        }
 
         let Some(token) = data.tokens.peek() else {
             return Ok(());

@@ -262,28 +262,46 @@ pub(crate) fn parse_section_attr(data: &mut ParserData) -> CHLResult<Option<Stri
     }
 }
 
-pub(crate) fn parse_trailing_decl_attrs(
-    data: &mut ParserData,
-    noreturn: &mut bool,
-    section: &mut Option<String>,
-    alignments: &mut Vec<HIRAlignment>,
-) -> CHLResult<()> {
+#[derive(Default)]
+pub(crate) struct TrailingDeclAttrs {
+    pub(crate) noreturn: bool,
+    pub(crate) packed: bool,
+    pub(crate) section: Option<String>,
+    pub(crate) alignments: Vec<HIRAlignment>,
+}
+
+pub(crate) fn parse_trailing_decl_attrs(data: &mut ParserData) -> CHLResult<TrailingDeclAttrs> {
+    let mut attrs = TrailingDeclAttrs::default();
     loop {
         if try_next!(data.tokens, TokenKind::Attribute(AttributeType::Noreturn)) {
-            *noreturn = true;
+            attrs.noreturn = true;
+            continue;
+        }
+        if try_next!(data.tokens, TokenKind::Attribute(AttributeType::Packed)) {
+            attrs.packed = true;
             continue;
         }
         if let Some(name) = parse_section_attr(data)? {
-            *section = Some(name);
+            attrs.section = Some(name);
             continue;
         }
         if peek_kind!(data.tokens, keyword!(Alignas)) {
-            alignments.push(parse_alignas(data)?);
+            attrs.alignments.push(parse_alignas(data)?);
             continue;
         }
         break;
     }
-    Ok(())
+    Ok(attrs)
+}
+
+pub(crate) fn apply_packed(ty: &mut HIRType) {
+    match &mut ty.kind {
+        HIRTypeKind::Structured { attributes, .. }
+        | HIRTypeKind::Union { attributes, .. }
+        | HIRTypeKind::TaggedUnion { attributes, .. } => attributes.packed = true,
+        HIRTypeKind::Aligned { inner, .. } => apply_packed(inner),
+        _ => {}
+    }
 }
 
 pub(crate) fn apply_alignments(mut ty: HIRType, alignments: &[HIRAlignment]) -> HIRType {
