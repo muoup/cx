@@ -19,6 +19,7 @@ use crate::{
     value::{self, HMIRValue, immediate::HMIRImmValue},
 };
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate(
     context: &mut LocalLoweringContext,
     def: HMIRDefID,

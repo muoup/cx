@@ -327,7 +327,7 @@ pub(crate) fn yielded(
     if !context.is_runtime() {
         return flow::catch(result, |stop| match stop {
             StopReason::Comptime(ComptimeStop::Yield(value)) => Ok(Evaluation::Ready(value)),
-            stop => Err(EvalExit::Stop(stop)),
+            stop => Err(EvalExit::stop(stop)),
         });
     }
     let span = span.clone();
@@ -376,7 +376,7 @@ fn eval_statements(
         );
         if matches!(
             &result,
-            Err(EvalExit::Stop(StopReason::Runtime(RuntimeStop::Diverged)))
+            Err(EvalExit::Stop(stop)) if matches!(stop.as_ref(), StopReason::Runtime(RuntimeStop::Diverged))
         ) {
             if final_statement {
                 // A yield can leave its block open until the enclosing expression merges its result.

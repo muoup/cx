@@ -229,7 +229,7 @@ pub(crate) fn plan_symbols<'h>(
                 },
                 Some(DefSource::Function {
                     prototype,
-                    body: body.as_ref(),
+                    body: body.as_deref(),
                 }),
             ),
 
@@ -256,7 +256,7 @@ pub(crate) fn plan_symbols<'h>(
                     Some(DefSource::Global {
                         comptime: *comptime,
                         ty,
-                        initializer: initializer.as_ref(),
+                        initializer: initializer.as_deref(),
                         linkage: *linkage,
                         explicit_extern: *explicit_extern,
                         section: section.as_deref(),

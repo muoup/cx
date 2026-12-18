@@ -83,12 +83,14 @@ pub(crate) fn frozen<T: 'static>(
         Ok(Evaluation::Incomplete(incomplete)) => Ok(Evaluation::Incomplete(
             incomplete.in_context(child.into_context()),
         )),
-        Err(EvalExit::Stop(StopReason::Comptime(_))) => {
-            Err(hmir_error(span, &mir::COMPTIME_CONTROL_ESCAPE, ()).into())
-        }
-        Err(EvalExit::Stop(StopReason::Runtime(stop))) => {
-            unreachable!("runtime stop {stop:?} in a comptime evaluation")
-        }
+        Err(EvalExit::Stop(stop)) => match *stop {
+            StopReason::Comptime(_) => {
+                Err(hmir_error(span, &mir::COMPTIME_CONTROL_ESCAPE, ()).into())
+            }
+            StopReason::Runtime(stop) => {
+                unreachable!("runtime stop {stop:?} in a comptime evaluation")
+            }
+        },
         Ok(result) => Ok(result),
         Err(EvalExit::Diagnostic(error)) => Err(EvalExit::Diagnostic(error)),
     }

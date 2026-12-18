@@ -45,8 +45,8 @@ pub enum HIRStmt {
     },
 
     FunctionDefinition {
-        prototype: HIRFunctionPrototype,
-        body: Option<HIRFunctionBody>,
+        prototype: Box<HIRFunctionPrototype>,
+        body: Option<Box<HIRFunctionBody>>,
     },
 
     GlobalVariableDefinition {

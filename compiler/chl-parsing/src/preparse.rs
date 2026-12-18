@@ -78,7 +78,7 @@ fn consume_token(data: &mut PreparseData, depth: &mut usize) -> CHLResult<()> {
                             Some(punctuator!(OpenParen))
                         ) {
                             let mut paren_depth = 0usize;
-                            while let Some(token) = data.tokens.next() {
+                            for token in data.tokens.by_ref() {
                                 match &token.kind {
                                     punctuator!(OpenParen) => paren_depth += 1,
                                     punctuator!(CloseParen) => {
@@ -139,7 +139,7 @@ fn consume_token(data: &mut PreparseData, depth: &mut usize) -> CHLResult<()> {
             let mut pointer_declarator = false;
             let mut after_open_paren = false;
 
-            while let Some(token) = data.tokens.next() {
+            for token in data.tokens.by_ref() {
                 let starts_group = std::mem::replace(
                     &mut after_open_paren,
                     matches!(token.kind, punctuator!(OpenParen)),
@@ -280,7 +280,7 @@ fn scan_boundary<'a>(
     mut depth: usize,
     stop: impl Fn(&TokenKind) -> bool,
 ) -> Option<&'a TokenKind> {
-    while let Some(token) = tokens.next() {
+    for token in tokens.by_ref() {
         if depth == 0 && stop(&token.kind) {
             return Some(&token.kind);
         }

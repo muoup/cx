@@ -188,7 +188,7 @@ pub(crate) fn resolve_next_path(
     current_file: &std::path::Path,
     includes: &[IncludeRoot],
     file_name: &str,
-    nostdinc: bool,
+    #[cfg_attr(feature = "ignore-system-headers", allow(unused_variables))] nostdinc: bool,
 ) -> Option<PathBuf> {
     let is_angled = file_name.starts_with('<') && file_name.ends_with('>');
     if !is_angled {

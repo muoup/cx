@@ -135,10 +135,9 @@ fn comptime_while(
         checks = true;
 
         match eval_scoped(context, body, loop_body, false, None) {
-            Ok(Evaluation::Ready(_)) |
-            Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Continue))) => {}
-
-            Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Break))) => break,
+            Ok(Evaluation::Ready(_)) => {}
+            Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Comptime(ComptimeStop::Continue)) => {}
+            Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Comptime(ComptimeStop::Break)) => break,
             Ok(Evaluation::Incomplete(incomplete)) => return Err(incomplete.error().into()),
 
             // Miscellaneous propogated 'errors' like yield

@@ -535,6 +535,7 @@ fn is_hash_hash(tokens: &[Token], index: usize) -> bool {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn replacement_tokens_for_macro_body_token(
     body_token: &Token,
     params: &[String],
@@ -606,7 +607,7 @@ fn paste_tokens(left: Token, right: Token, expansion_site: &Token) -> Token {
         token_paste_text(&right.kind)
     );
     let mode = LanguageMode::for_root_path(expansion_site.file_origin.as_ref());
-    let kind = TokenKind::from_str(pasted_text);
+    let kind = TokenKind::from(pasted_text);
     let mut token = Token::new_unknown(match mode {
         LanguageMode::C => kind.into_c_mode(),
         LanguageMode::Chl => kind,

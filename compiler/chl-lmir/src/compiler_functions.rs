@@ -18,14 +18,14 @@ pub struct LMIRCompilerFunction {
 impl LMIRCompilerFunction {
     pub fn qualified_name(self) -> QualifiedName {
         QualifiedName::new(
-            NamespacePath::from_str(self.module_path),
+            NamespacePath::from(self.module_path),
             CHLIdent::new(self.name),
         )
     }
 
     pub fn symbol_name(self) -> String {
         mangle_namespace_symbol(&QualifiedName {
-            namespace: NamespacePath::from_str(self.module_path),
+            namespace: NamespacePath::from(self.module_path),
             name: CHLIdent::new(self.name),
         })
     }

@@ -622,8 +622,10 @@ impl TokenKind {
             other => other,
         }
     }
+}
 
-    pub fn from_str(str: String) -> TokenKind {
+impl From<String> for TokenKind {
+    fn from(str: String) -> TokenKind {
         match str.trim() {
             "if" => TokenKind::Keyword(KeywordType::If),
             "else" => TokenKind::Keyword(KeywordType::Else),

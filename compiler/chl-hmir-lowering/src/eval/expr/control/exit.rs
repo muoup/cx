@@ -49,7 +49,7 @@ pub(super) fn eval_return(
         };
         return match depth {
             Some(depth) => yield_value(context, depth, value, span),
-            None => Err(EvalExit::Stop(ComptimeStop::Return { value, span: span.clone() }.into())),
+            None => Err(EvalExit::stop(ComptimeStop::Return { value, span: span.clone() })),
         };
     }
     check_jump(context, 0, span, "return")?;
@@ -109,7 +109,7 @@ pub(super) fn eval_yield(
     value.and_then(context, body, move |context, _, value| {
         let value = coerce::promotion::std_rvalue(context, value, &span)?;
         if !context.is_runtime() {
-            return Err(EvalExit::Stop(ComptimeStop::Yield(value).into()));
+            return Err(EvalExit::stop(ComptimeStop::Yield(value)));
         }
         let depth = context
             .runtime()
@@ -139,7 +139,7 @@ pub(super) fn eval_loop_exit(
     stop: ComptimeStop,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     if !context.is_runtime() {
-        return Err(EvalExit::Stop(stop.into()));
+        return Err(EvalExit::stop(stop));
     }
     let breaks = matches!(stop, ComptimeStop::Break);
     let exit = context.runtime().target(|scope| match breaks {
@@ -247,7 +247,7 @@ pub(crate) fn return_value(
 
     if !context.is_runtime() {
         let value = value.unwrap_or_else(|| value::unit(context.env()).with_ty(ty));
-        return Err(EvalExit::Stop(ComptimeStop::Return { value, span: span.clone() }.into()));
+        return Err(EvalExit::stop(ComptimeStop::Return { value, span: span.clone() }));
     }
     contract::exit(context, value.as_ref(), span)?;
     defer::leave(context, 0, span)?;

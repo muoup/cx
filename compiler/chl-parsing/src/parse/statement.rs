@@ -269,7 +269,7 @@ fn parse_declaration(data: &mut ParserData) -> CHLResult<HIRExpression> {
                     let naming = super::functions::linkage::resolve(data, &mut prototype, false);
                     data.add_declaration(
                         HIRStmt::FunctionDefinition {
-                            prototype,
+                            prototype: Box::new(prototype),
                             body: None,
                         },
                         naming,

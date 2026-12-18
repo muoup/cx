@@ -24,7 +24,7 @@ pub(crate) fn lower(
     let span = TokenRange::internal();
     let prototype = env.module().function(function).prototype().clone();
     let brand = HMIRPlaceBrand::runtime(function);
-    let runtime = FnContext::Runtime(RuntimeContext::new(prototype, brand));
+    let runtime = FnContext::Runtime(Box::new(RuntimeContext::new(prototype, brand)));
     let mut context = LocalLoweringContext::new(env, None, runtime);
 
     emit::open_scope(&mut context);

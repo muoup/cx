@@ -415,7 +415,7 @@ fn find_field_offset(
     if target.is_none() {
         for (index, field) in fields.iter().enumerate() {
             if field.name().is_none()
-                && form_has_member(context, form.at(*field.ty()), name, span)?
+                && form_has_member(context, form.at(*field.ty()), name)
             {
                 target = Some((index, true));
                 break;
@@ -460,40 +460,39 @@ fn form_has_member(
     context: &mut LocalLoweringContext,
     form: Form<'_>,
     name: &CHLIdent,
-    span: &TokenRange,
-) -> CHLResult<bool> {
+) -> bool {
     let form = match form.resolve() {
         Some(Substituted::Form(form)) => form,
         Some(Substituted::Value(value)) => {
             let Some(ty) = value::as_type(value) else {
-                return Ok(false);
+                return false;
             };
-            return Ok(crate::eval::aggregate::member_path(context.env(), ty, name).is_some());
+            return crate::eval::aggregate::member_path(context.env(), ty, name).is_some();
         }
-        None => return Ok(false),
+        None => return false,
     };
     match form.body.expr(form.expr).kind() {
-        HMIRExprKind::BindType { ty, .. } => form_has_member(context, form.at(*ty), name, span),
+        HMIRExprKind::BindType { ty, .. } => form_has_member(context, form.at(*ty), name),
         HMIRExprKind::Type(ty) => match ty.kind() {
             HMIRExprTypeKind::Nominal(nominal) => {
-                form_has_member(context, form.at(*nominal.inner()), name, span)
+                form_has_member(context, form.at(*nominal.inner()), name)
             }
             HMIRExprTypeKind::Struct { fields, .. } | HMIRExprTypeKind::Union { fields, .. } => {
                 for field in fields {
                     if field.name() == Some(name) {
-                        return Ok(true);
+                        return true;
                     }
                     if field.name().is_none()
-                        && form_has_member(context, form.at(*field.ty()), name, span)?
+                        && form_has_member(context, form.at(*field.ty()), name)
                     {
-                        return Ok(true);
+                        return true;
                     }
                 }
-                Ok(false)
+                false
             }
-            _ => Ok(false),
+            _ => false,
         },
-        _ => Ok(false),
+        _ => false,
     }
 }
 
@@ -712,6 +711,7 @@ fn resolve_form(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_aggregate(
     context: &mut LocalLoweringContext,
     form: Form<'_>,

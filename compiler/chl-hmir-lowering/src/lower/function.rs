@@ -46,7 +46,7 @@ pub(crate) fn lower<'hmir>(
         None => env.module_mut().declare_function(prototype.clone()),
     };
     let brand = HMIRPlaceBrand::runtime(generated);
-    let runtime = FnContext::Runtime(RuntimeContext::new(prototype, brand));
+    let runtime = FnContext::Runtime(Box::new(RuntimeContext::new(prototype, brand)));
     let mut context = LocalLoweringContext::new(env, Some(function.signature()), runtime)
         .sourced(id.brand())
         .with_return_type(*signature.return_type());

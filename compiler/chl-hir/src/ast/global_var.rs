@@ -17,7 +17,7 @@ pub enum HIRGlobalVariable {
         ty: HIRType,
         is_mutable: bool,
         explicit_extern: bool,
-        initializer: Option<HIRExpression>,
+        initializer: Option<Box<HIRExpression>>,
 
         linkage: LinkageMode,
         section: Option<String>,

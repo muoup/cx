@@ -261,7 +261,7 @@ fn comptime_switch(
     });
     let result = flow::catch(result, move |stop| match stop {
         StopReason::Comptime(ComptimeStop::Break) => Ok(Evaluation::Ready(unit)),
-        stop => Err(EvalExit::Stop(stop)),
+        stop => Err(EvalExit::stop(stop)),
     });
     closing(context, body, result, span)
 }
@@ -336,11 +336,11 @@ fn seek_loop(
             return Ok(Evaluation::Ready(value::unit(context.env())));
         }
         Ok(Evaluation::Incomplete(incomplete)) => return Ok(Evaluation::Incomplete(incomplete)),
-        Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Break))) => {
+        Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Comptime(ComptimeStop::Break)) => {
             return Ok(Evaluation::Ready(value::unit(context.env())));
         }
-        Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Continue)))
-        | Ok(Evaluation::Ready(_)) => {}
+        Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Comptime(ComptimeStop::Continue)) => {}
+        Ok(Evaluation::Ready(_)) => {}
         Err(exit) => return Err(exit),
     }
     if let Some(increment) = increment {

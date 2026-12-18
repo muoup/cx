@@ -269,14 +269,11 @@ impl<'a> BodyLowering<'a> {
     // that block, which leaves the block's own call with nothing further to lower.
     pub(crate) fn lower_block_statements(&mut self) -> CHLResult<Vec<HMIRExprID>> {
         let mut lowered = Vec::new();
-        loop {
-            let Some(Scope {
-                kind: ScopeKind::Block { statements, next },
-                ..
-            }) = self.block_scope()
-            else {
-                break;
-            };
+        while let Some(Scope {
+            kind: ScopeKind::Block { statements, next },
+            ..
+        }) = self.block_scope()
+        {
             if *next == statements.len() {
                 break;
             }

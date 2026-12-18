@@ -219,7 +219,7 @@ fn parse_fn_merge(
 
         data.add_declaration(
             HIRStmt::FunctionDefinition {
-                prototype,
+                prototype: Box::new(prototype),
                 body: None,
             },
             naming,
@@ -235,8 +235,8 @@ fn parse_fn_merge(
 
         data.add_declaration(
             HIRStmt::FunctionDefinition {
-                prototype,
-                body: Some(body),
+                prototype: Box::new(prototype),
+                body: Some(Box::new(body)),
             },
             naming,
             overwrite,
@@ -404,7 +404,7 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
                         linkage
                     },
                     section,
-                    initializer,
+                    initializer: initializer.map(Box::new),
                     range,
                 },
             },

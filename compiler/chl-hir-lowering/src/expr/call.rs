@@ -14,6 +14,8 @@ use crate::{
 };
 
 type Named<'h> = Vec<(&'h CHLIdent, &'h HIRExpression)>;
+type LoweredNamed = Vec<(CHLIdent, HMIRExprID)>;
+type LoweredArguments = (Vec<HMIRExprID>, LoweredNamed);
 
 // The positional arguments in order, apart from those that name the parameter they bind
 fn split_arguments<'h>(args: impl IntoIterator<Item = &'h HIRExpression>) -> (Vec<&'h HIRExpression>, Named<'h>) {
@@ -28,7 +30,7 @@ fn split_arguments<'h>(args: impl IntoIterator<Item = &'h HIRExpression>) -> (Ve
     (positional, named)
 }
 
-fn lower_named<'a>(context: &mut BodyLowering<'a>, named: Named<'a>) -> CHLResult<Vec<(CHLIdent, HMIRExprID)>> {
+fn lower_named<'a>(context: &mut BodyLowering<'a>, named: Named<'a>) -> CHLResult<LoweredNamed> {
     named
         .into_iter()
         .map(|(name, value)| Ok((name.clone(), lower_expr(context, value)?)))
@@ -38,7 +40,7 @@ fn lower_named<'a>(context: &mut BodyLowering<'a>, named: Named<'a>) -> CHLResul
 pub(crate) fn lower_arguments<'a>(
     context: &mut BodyLowering<'a>,
     args: impl IntoIterator<Item = &'a HIRExpression>,
-) -> CHLResult<(Vec<HMIRExprID>, Vec<(CHLIdent, HMIRExprID)>)> {
+) -> CHLResult<LoweredArguments> {
     let (positional, named) = split_arguments(args);
     let positional = lower_args(context, &positional)?;
     Ok((positional, lower_named(context, named)?))

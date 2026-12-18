@@ -47,10 +47,10 @@ pub(crate) fn lower(
         .unwrap_or_else(|| env.resolve_type_id(ty).decl_span().clone());
 
     let prototype = env.module().function(function).prototype().clone();
-    let runtime = FnContext::Runtime(RuntimeContext::new(
+    let runtime = FnContext::Runtime(Box::new(RuntimeContext::new(
         prototype,
         HMIRPlaceBrand::runtime(function),
-    ));
+    )));
     let mut context = LocalLoweringContext::new(env, None, runtime).with_return_type(return_type);
 
     emit::open_scope(&mut context);

@@ -45,7 +45,7 @@ pub(crate) fn typed(
 ) -> EvalResult<Evaluation<HMIRTypeID>> {
     let mut child = detached(context, true, false, span)?;
     let result = match evaluate(&mut child) {
-        Err(EvalExit::Stop(StopReason::Runtime(RuntimeStop::Diverged))) => {
+        Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Runtime(RuntimeStop::Diverged)) => {
             return Ok(Evaluation::Ready(types::realize(
                 child.env_mut(),
                 HMIRTypeKind::Unreachable,
@@ -123,7 +123,7 @@ pub(crate) fn detached<'parent, 'global, 'hmir>(
         true => context.expectations().unevaluated(),
         false => context.expectations(),
     };
-    let mut child = context.child(None, FnContext::Runtime(runtime), Some(evaluation));
+    let mut child = context.child(None, FnContext::Runtime(Box::new(runtime)), Some(evaluation));
     child.set_expectations(expectations);
     for (local, value) in runtime_captures {
         let value = shadow(&mut child, value, span)?;

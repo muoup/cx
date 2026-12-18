@@ -141,7 +141,7 @@ impl RuntimeContext {
         }
     }
 
-    pub fn from_comptime(&self) -> bool {
+    pub fn is_from_comptime(&self) -> bool {
         self.from_comptime
     }
 

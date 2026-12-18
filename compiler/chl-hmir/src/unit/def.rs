@@ -94,6 +94,7 @@ impl HMIRDef {
 }
 
 impl HMIRDeclaration {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         point: HMIRDeclarationPoint,
         span: TokenRange,

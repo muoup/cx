@@ -68,7 +68,7 @@ pub struct LocalLoweringContext<'env, 'global, 'hmir> {
 
 #[derive(Debug)]
 pub enum FnContext {
-    Runtime(RuntimeContext),
+    Runtime(Box<RuntimeContext>),
     Comptime(ComptimeContext),
 }
 
@@ -259,7 +259,7 @@ impl<'env, 'global, 'hmir> LocalLoweringContext<'env, 'global, 'hmir> {
     }
 
     pub fn detached_from_comptime(&self) -> bool {
-        matches!(&self.context, FnContext::Runtime(runtime) if runtime.from_comptime())
+        matches!(&self.context, FnContext::Runtime(runtime) if runtime.is_from_comptime())
     }
 
     pub fn nominal_scope(&self) -> Option<HMIRTypeID> {
@@ -299,7 +299,7 @@ impl<'env, 'global, 'hmir> LocalLoweringContext<'env, 'global, 'hmir> {
 
     pub fn into_runtime(self) -> RuntimeContext {
         match self.context {
-            FnContext::Runtime(context) => context,
+            FnContext::Runtime(context) => *context,
             FnContext::Comptime(_) => {
                 unreachable!("runtime context requested in a comptime context")
             }

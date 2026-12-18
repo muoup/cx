@@ -52,6 +52,7 @@ pub(crate) fn infer_from_types(
     Ok(deduction.first_open().is_none().then_some(values))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn infer(
     deduction: &mut Deduction,
     context: &mut LocalLoweringContext,
@@ -147,6 +148,7 @@ fn infer_template(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn infer_closure(
     deduction: &mut Deduction,
     context: &mut LocalLoweringContext,

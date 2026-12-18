@@ -309,6 +309,7 @@ fn to_staged(
     Ok(Coercion::Unapplied(value))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn from_reference(
     context: &mut LocalLoweringContext,
     value: HMIRValue,

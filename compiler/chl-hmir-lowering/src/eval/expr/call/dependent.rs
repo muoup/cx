@@ -367,6 +367,7 @@ pub(crate) fn specialize_callback(
 // Calls the function 'def' with 'args', each evaluated as the type of its parameter has it, which the arguments
 // of the comptime parameters before it decide. 'applied' are the values that a curried call has bound. A
 // parameter with neither takes its default, unless the call is partial, which leaves it open
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn call(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
@@ -802,15 +803,15 @@ fn execute(
     }
     contract::check(context, signature.contract(), args, None, def, span)?;
     let (value, return_span) = match body(context, def, function) {
-        Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Return { value, span }))) => {
-            (value, span)
-        }
-        Err(EvalExit::Stop(StopReason::Comptime(_))) => {
-            return Err(hmir_error(span, &mir::COMPTIME_CONTROL_ESCAPE, ()));
-        }
-        Err(EvalExit::Stop(StopReason::Runtime(stop))) => {
-            unreachable!("runtime stop {stop:?} in a comptime function")
-        }
+        Err(EvalExit::Stop(stop)) => match *stop {
+            StopReason::Comptime(ComptimeStop::Return { value, span }) => (value, span),
+            StopReason::Comptime(_) => {
+                return Err(hmir_error(span, &mir::COMPTIME_CONTROL_ESCAPE, ()));
+            }
+            StopReason::Runtime(stop) => {
+                unreachable!("runtime stop {stop:?} in a comptime function")
+            }
+        },
         Err(EvalExit::Diagnostic(error)) => return Err(error),
         Ok(Evaluation::Incomplete(incomplete)) => return Err(incomplete.error()),
         Ok(Evaluation::Ready(_)) => {
