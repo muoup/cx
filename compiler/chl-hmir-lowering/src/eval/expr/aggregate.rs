@@ -27,7 +27,7 @@ use crate::{
     },
     eval::{
         EvalResult,
-        arithmetic::{binary_operands, eval_operand},
+        arithmetic::{binary_operands, eval_input},
         coerce, comptime, deduce, eval, expr,
         flow::Evaluation,
         place, storage, types,
@@ -68,24 +68,22 @@ pub(crate) fn eval_index(
     base: HMIRExprID,
     subscript: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let base = (eval_operand(context, body, span, base))?.ready()?;
-    let subscript = (eval_operand(context, body, span, subscript))?.ready()?;
-    Ok(Evaluation::Ready(index(context, base, subscript, span)?))
-}
-
-// The element 'base[subscript]' references, where either operand may be the pointer
-pub(crate) fn index(
-    context: &mut LocalLoweringContext,
-    base: HMIRValue,
-    subscript: HMIRValue,
-    span: &TokenRange,
-) -> CHLResult<HMIRValue> {
-    let pointer = match context.env().pointer_inner(base.ty()) {
-        Some(_) => base.clone(),
-        None => subscript.clone(),
+    let mut operand = |expr| -> EvalResult<_> {
+        let value = eval_input(context, body, expr)?;
+        let env = context.env();
+        let unaligned =
+            types::is_unaligned(env, value.ty()) && env.is_array(env.referent(value.ty()));
+        Ok((coerce::promotion::operand(context, value, span)?, unaligned))
+    };
+    let (base, base_unaligned) = operand(base)?;
+    let (subscript, subscript_unaligned) = operand(subscript)?;
+    let (pointer, unaligned) = match context.env().pointer_inner(base.ty()) {
+        Some(_) => (base.clone(), base_unaligned),
+        None => (subscript.clone(), subscript_unaligned),
     };
     let element = binary_operands(context, span, HMIRBinaryOp::Add, base, subscript)?;
-    place::dereference(context, element, Some(&pointer), span)
+    let value = place::dereference(context, element, Some((&pointer, unaligned)), span)?;
+    Ok(Evaluation::Ready(value))
 }
 
 pub(crate) fn eval_member(
@@ -198,9 +196,7 @@ pub(crate) fn field(
     let base_unaligned = types::is_unaligned(context.env(), base.ty());
     let maybe_unaligned = base_unaligned
         || (owner_packed && context.env().alignment(ty).is_none());
-    let unaligned = maybe_unaligned
-        && types::is_complete(context.env(), ty)
-        && crate::env::function::memory::layout(context.env_mut(), ty, span)?.alignment() > 1;
+    let unaligned = maybe_unaligned && types::access_alignment(context.env_mut(), ty, span)? > 1;
     let reference = types::realize(
         context.env_mut(),
         HMIRTypeKind::ReferenceTo {

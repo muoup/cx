@@ -4,10 +4,7 @@ use crate::position::SourceCache;
 use crate::project::ProjectSettings;
 use chl_pipeline::pipeline::{FailurePolicy, Pipeline};
 use chl_pipeline_data::jobs::CompilationStep;
-use chl_pipeline_data::{
-    ArchitectureConfig, CompilationMode, CompilerBackend, CompilerConfig,
-    GlobalCompilationContext, OptimizationLevel, UnsafeFlags,
-};
+use chl_pipeline_data::{BuildConfig, CompilationMode, GlobalCompilationContext};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::Path;
 use tower_lsp::lsp_types::{Diagnostic, Url};
@@ -20,16 +17,12 @@ pub struct CheckReport {
 
 pub fn check(file_path: &Path, project: &ProjectSettings) -> CheckReport {
     let (packages, unit) = project.unit(file_path);
-    let context = GlobalCompilationContext::new(CompilerConfig {
-        architecture: ArchitectureConfig::native(),
-        backend: CompilerBackend::Cranelift,
-        optimization_level: OptimizationLevel::O0,
-        require_explicit_return: None,
+    let context = GlobalCompilationContext::new(BuildConfig {
+        compiler: project.compiler.clone(),
         output: project.root.join("chl-lsp-output"),
 
         module_mode: true,
         record_lsp_data: true,
-        unsafe_flags: UnsafeFlags::default(),
         verbose: false,
         dump: false,
 
@@ -41,7 +34,6 @@ pub fn check(file_path: &Path, project: &ProjectSettings) -> CheckReport {
         native_objects: vec![],
         header_modules: Default::default(),
         core_adapter: None,
-        flags: Default::default(),
     });
 
     let mut checked_files = FxHashSet::default();

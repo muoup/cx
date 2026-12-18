@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 
+use chl_compile_config::{
+    CompilationFlags, CompilerBackend, CompilerConfig, OptimizationLevel, StrictFlags, UnsafeFlags,
+};
 use chl_namespace::chl_library_directory;
-
-use super::CompilationFlags;
-use crate::{CompilerBackend, OptimizationLevel};
 
 pub const DEBUG_PROFILE: &str = "debug";
 
@@ -73,7 +73,7 @@ pub struct ProfileSettings {
     pub backend: Option<CompilerBackend>,
     pub no_analysis: Option<bool>,
     pub no_assert: Option<bool>,
-    pub require_explicit_return: Option<bool>,
+    pub strict_flags: StrictFlags<Option<bool>>,
     pub defines: Vec<(String, String)>,
 }
 
@@ -142,12 +142,24 @@ pub enum LinkKind {
 }
 
 impl ProfileSettings {
+    pub fn compiler(&self, backend: CompilerBackend) -> CompilerConfig {
+        CompilerConfig {
+            optimization_level: self.optimization.unwrap_or_default(),
+            strict_flags: self.strict_flags.resolve(),
+            unsafe_flags: UnsafeFlags {
+                no_assert: self.no_assert.unwrap_or_default(),
+                no_analysis: self.no_analysis.unwrap_or_default(),
+            },
+            ..CompilerConfig::new(backend)
+        }
+    }
+
     pub fn inherit(mut self, base: &ProfileSettings) -> Self {
         self.optimization = self.optimization.or(base.optimization);
         self.backend = self.backend.or(base.backend);
         self.no_analysis = self.no_analysis.or(base.no_analysis);
         self.no_assert = self.no_assert.or(base.no_assert);
-        self.require_explicit_return = self.require_explicit_return.or(base.require_explicit_return);
+        self.strict_flags = self.strict_flags.inherit(base.strict_flags);
         self.defines = base.defines.iter().cloned().chain(self.defines).collect();
         self
     }

@@ -2,7 +2,6 @@ pub(crate) mod function;
 pub(crate) mod generation;
 pub(crate) mod module;
 pub(crate) mod resolver;
-pub mod settings;
 pub mod symbols;
 
 use chl_hmir::{
@@ -11,17 +10,18 @@ use chl_hmir::{
 };
 use chl_lsp_data::{LspDatabase, LspRecorder};
 use chl_mir::MIRUnit;
-use chl_pipeline_data::db::ModuleData;
-use chl_target::ArchitectureConfig;
+use chl_pipeline_data::{CompilationUnit, GlobalCompilationContext};
+use chl_compile_config::{ArchitectureConfig, CompilerConfig};
 
 use crate::env::{
     generation::GenerationQueue, module::MIRModuleBuilder, resolver::HMIRResolver,
-    settings::HMIRSettings, symbols::HMIRSymbolEnv,
+    symbols::HMIRSymbolEnv,
 };
 
 #[derive(Debug)]
 pub struct HMIREnvironment<'global, 'hmir> {
-    settings: HMIRSettings<'global>,
+    pub(crate) config: &'global CompilerConfig,
+    pub(crate) c_interface: bool,
     recorder: Option<LspRecorder<'global>>,
     
     module: MIRModuleBuilder,
@@ -32,25 +32,20 @@ pub struct HMIREnvironment<'global, 'hmir> {
 
 impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
     pub fn new(
-        global: &'global ModuleData,
+        global: &'global GlobalCompilationContext,
+        source: &CompilationUnit,
         unit: &'hmir HMIRUnit,
-        settings: HMIRSettings<'global>,
     ) -> Self {
-        let architecture = settings.architecture().clone();
-        let recorder = settings.lsp_data().map(LspDatabase::recorder);
+        let config = &global.config.compiler;
         Self {
-            settings,
-
-            module: MIRModuleBuilder::new(architecture),
-            symbols: HMIRSymbolEnv::new(&global.hmir, unit),
+            config,
+            c_interface: global.config.header_modules.contains(source.module().as_path()),
+            module: MIRModuleBuilder::new(config.architecture.clone()),
+            symbols: HMIRSymbolEnv::new(&global.module_db.hmir, unit),
             resolver: HMIRResolver::new(),
             generation: GenerationQueue::new(),
-            recorder,
+            recorder: global.lsp_data.as_ref().map(LspDatabase::recorder),
         }
-    }
-
-    pub fn settings(&self) -> &HMIRSettings<'global> {
-        &self.settings
     }
 
     // Equivalent types are interchangeable views of one value, so they may differ in constness but never in the
@@ -168,7 +163,7 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
 
 impl HMIRTypeContext for HMIREnvironment<'_, '_> {
     fn architecture(&self) -> &ArchitectureConfig {
-        self.settings.architecture()
+        &self.config.architecture
     }
 
     fn resolve_type_id(&self, id: HMIRTypeID) -> &HMIRType {

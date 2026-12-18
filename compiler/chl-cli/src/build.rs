@@ -8,12 +8,10 @@ use chl_pipeline_data::config::{
     find_project_root, load_project, ProjectConfig, TargetKind, CONFIG_FILE, DEBUG_PROFILE,
 };
 use chl_pipeline_data::package::Packages;
-use chl_pipeline_data::{
-    ArchitectureConfig, CompilationMode, CompilerBackend, CompilerConfig, UnsafeFlags,
-};
+use chl_pipeline_data::{BuildConfig, CompilationMode, CompilerBackend};
 
 use crate::{
-    args::{self, BuildArgs, RunArgs},
+    args::{BuildArgs, RunArgs},
     setup_internal_directory,
 };
 
@@ -105,25 +103,14 @@ fn build(project: &ProjectConfig, args: BuildArgs, selected: &[usize]) -> CHLRes
     let profile = project
         .profile(name)
         .ok_or_else(|| error(format!("unknown profile '{name}'"), None))?;
-    let settings = &profile.settings;
-    let backend = args
-        .backend
-        .or(settings.backend)
-        .unwrap_or_else(args::default_backend);
-    check_backend(backend)?;
+    let mut common = args.common;
+    common.settings = common.settings.inherit(&profile.settings);
+    let compiler = common.compiler();
+    check_backend(compiler.backend)?;
 
-    let base = CompilerConfig {
-        architecture: ArchitectureConfig::native().with_codegen(args.flags.codegen_options()),
-        backend,
+    let base = BuildConfig {
+        compiler,
         compilation_mode: CompilationMode::Executable,
-        optimization_level: args
-            .optimization_level
-            .or(settings.optimization)
-            .unwrap_or_default(),
-        require_explicit_return: args
-            .require_explicit_return
-            .or(settings.require_explicit_return),
-
         output: project.root.clone(),
         internal_directory: setup_internal_directory(&project.root)?,
         packages: Packages::new(Vec::new(), None),
@@ -131,15 +118,9 @@ fn build(project: &ProjectConfig, args: BuildArgs, selected: &[usize]) -> CHLRes
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core_adapter: args.core_adapter,
-        flags: args.flags,
-
-        unsafe_flags: UnsafeFlags {
-            no_assert: args.unsafe_flags.no_assert || settings.no_assert.unwrap_or(false),
-            no_analysis: args.unsafe_flags.no_analysis || settings.no_analysis.unwrap_or(false),
-        },
-        verbose: args.verbose,
-        dump: args.dump,
+        core_adapter: common.core_adapter,
+        verbose: common.verbose,
+        dump: common.dump,
         module_mode: true,
         record_lsp_data: false,
     };

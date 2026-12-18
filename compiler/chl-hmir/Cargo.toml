@@ -9,7 +9,7 @@ speedy = "0.8.7"
 
 chl-hir = { path = "../chl-hir" }
 
-chl-target = { path = "../chl-target" }
+chl-compile-config = { path = "../chl-compile-config" }
 chl-namespace = { path = "../chl-namespace" }
 
 chl-tokens = { path = "../chl-tokens" }

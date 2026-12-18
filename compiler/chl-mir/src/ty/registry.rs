@@ -1,6 +1,6 @@
 use rustc_hash::FxHashMap;
 
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use index_vec::IndexVec;
 use chl_util::identifier::CHLIdent;
 

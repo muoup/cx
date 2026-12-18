@@ -11,8 +11,9 @@ use chl_lmir::{
 };
 use chl_log::CHLResult;
 use chl_log::catalogue::backend as catalogue;
-use chl_target::{
-    ArchitectureConfig, CodeModel as TargetCodeModel, RelocModel as TargetRelocModel,
+use chl_compile_config::{
+    ArchitectureConfig, CodeModel as TargetCodeModel, CompilationFlags, CompilerConfig,
+    OptimizationLevel, RelocModel as TargetRelocModel,
 };
 use chl_util::identifier::CHLIdent;
 use inkwell::AddressSpace;
@@ -31,7 +32,6 @@ use inkwell::values::{
 
 use crate::globals::{declare_global_variable, define_global_variable, has_block_address};
 use crate::instruction::reset_num;
-use chl_pipeline_data::OptimizationLevel;
 use chl_util::format::{dump_data, dumps_enabled};
 use inkwell::basic_block::BasicBlock;
 use std::cell::Cell;
@@ -47,6 +47,7 @@ pub(crate) mod typing;
 
 pub(crate) struct GlobalState<'a> {
     architecture: &'a ArchitectureConfig,
+    flags: &'a CompilationFlags,
     module: Module<'a>,
     context: &'a Context,
     pointer_int_type: IntType<'a>,
@@ -228,14 +229,14 @@ impl<'a> CodegenValue<'a> {
 pub fn lmir_aot_codegen(
     bytecode: &LMIRUnit,
     output_path: &str,
-    optimization_level: OptimizationLevel,
+    config: &CompilerConfig,
 ) -> CHLResult<Vec<u8>> {
     let context = Context::create();
     Target::initialize_native(&InitializationConfig::default()).map_err(LLVMError::from_error)?;
 
     let triple = TargetMachine::get_default_triple();
     let target = Target::from_triple(&triple).map_err(LLVMError::from_error)?;
-    let (pass_manager_str, inkwell_optimization_level) = match optimization_level {
+    let (pass_manager_str, inkwell_optimization_level) = match config.optimization_level {
         OptimizationLevel::O0 => ("default<O0>", inkwell::OptimizationLevel::None),
         OptimizationLevel::O1 => ("default<O1>", inkwell::OptimizationLevel::Less),
         OptimizationLevel::O2 => ("default<O2>", inkwell::OptimizationLevel::Default),
@@ -243,12 +244,12 @@ pub fn lmir_aot_codegen(
         OptimizationLevel::Osize => ("default<Os>", inkwell::OptimizationLevel::Default),
         OptimizationLevel::Ofast => ("default<O3>", inkwell::OptimizationLevel::Aggressive),
     };
-    let reloc_mode = match bytecode.architecture.codegen.reloc_model {
+    let reloc_mode = match config.flags.reloc_model.unwrap_or_default() {
         TargetRelocModel::Default | TargetRelocModel::Pic => RelocMode::PIC,
         TargetRelocModel::Static => RelocMode::Static,
         TargetRelocModel::DynamicNoPic => RelocMode::DynamicNoPic,
     };
-    let code_model = match bytecode.architecture.codegen.code_model {
+    let code_model = match config.flags.code_model.unwrap_or_default() {
         TargetCodeModel::Default => CodeModel::Default,
         TargetCodeModel::Small => CodeModel::Small,
         TargetCodeModel::Kernel => CodeModel::Kernel,
@@ -259,7 +260,7 @@ pub fn lmir_aot_codegen(
         .create_target_machine(
             &triple,
             "generic",
-            bytecode.architecture.codegen.target_features.as_str(),
+            &config.flags.target_features.join(","),
             inkwell_optimization_level,
             reloc_mode,
             code_model,
@@ -299,6 +300,7 @@ pub fn lmir_aot_codegen(
 
     let mut global_state = GlobalState {
         architecture: &bytecode.architecture,
+        flags: &config.flags,
         module,
         context: &context,
         pointer_int_type: context.ptr_sized_int_type(&target_data, None),
@@ -521,13 +523,13 @@ fn cache_prototype<'a>(
         func.set_section(Some(&format!(".text.{}", prototype.name)));
     }
 
-    if global_state.architecture.codegen.no_red_zone {
+    if global_state.flags.no_red_zone {
         func.add_attribute(
             AttributeLoc::Function,
             global_state.context.create_string_attribute("no-red-zone", ""),
         );
     }
-    if global_state.architecture.codegen.freestanding {
+    if global_state.flags.freestanding {
         func.add_attribute(
             AttributeLoc::Function,
             global_state.context.create_string_attribute("no-builtins", ""),

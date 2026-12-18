@@ -111,9 +111,9 @@ checksum = "9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801"
 name = "chl-backend-cranelift"
 version = "0.0.0"
 dependencies = [
+ "chl-compile-config",
  "chl-lmir",
  "chl-log",
- "chl-target",
  "chl-util",
  "cranelift",
  "cranelift-module",
@@ -126,10 +126,9 @@ dependencies = [
 name = "chl-backend-llvm"
 version = "0.0.0"
 dependencies = [
+ "chl-compile-config",
  "chl-lmir",
  "chl-log",
- "chl-pipeline-data",
- "chl-target",
  "chl-util",
  "inkwell",
  "rustc-hash",
@@ -155,6 +154,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "chl-compile-config"
+version = "0.0.0"
+
+[[package]]
 name = "chl-doc"
 version = "0.0.0"
 dependencies = [
@@ -178,9 +181,9 @@ dependencies = [
 name = "chl-hir"
 version = "0.0.0"
 dependencies = [
+ "chl-compile-config",
  "chl-namespace",
  "chl-preparse-data",
- "chl-target",
  "chl-tokens",
  "chl-util",
  "speedy",
@@ -194,7 +197,6 @@ dependencies = [
  "chl-hmir",
  "chl-log",
  "chl-namespace",
- "chl-target",
  "chl-tokens",
  "chl-util",
  "rustc-hash",
@@ -204,9 +206,9 @@ dependencies = [
 name = "chl-hmir"
 version = "0.1.0"
 dependencies = [
+ "chl-compile-config",
  "chl-hir",
  "chl-namespace",
- "chl-target",
  "chl-tokens",
  "chl-util",
  "rustc-hash",
@@ -217,6 +219,7 @@ dependencies = [
 name = "chl-hmir-lowering"
 version = "0.0.0"
 dependencies = [
+ "chl-compile-config",
  "chl-hir",
  "chl-hmir",
  "chl-log",
@@ -224,7 +227,6 @@ dependencies = [
  "chl-mir",
  "chl-namespace",
  "chl-pipeline-data",
- "chl-target",
  "chl-tokens",
  "chl-util",
  "index_vec",
@@ -248,8 +250,8 @@ dependencies = [
 name = "chl-lmir"
 version = "0.0.0"
 dependencies = [
+ "chl-compile-config",
  "chl-namespace",
- "chl-target",
  "chl-util",
 ]
 
@@ -294,7 +296,7 @@ dependencies = [
 name = "chl-mir"
 version = "0.1.0"
 dependencies = [
- "chl-target",
+ "chl-compile-config",
  "chl-tokens",
  "chl-util",
  "index_vec",
@@ -318,10 +320,10 @@ dependencies = [
 name = "chl-mir-lowering"
 version = "0.0.0"
 dependencies = [
+ "chl-compile-config",
  "chl-lmir",
  "chl-log",
  "chl-mir",
- "chl-target",
  "chl-tokens",
  "chl-util",
  "rustc-hash",
@@ -381,6 +383,7 @@ dependencies = [
 name = "chl-pipeline-data"
 version = "0.0.0"
 dependencies = [
+ "chl-compile-config",
  "chl-hir",
  "chl-hmir",
  "chl-lexer",
@@ -390,7 +393,6 @@ dependencies = [
  "chl-mir",
  "chl-namespace",
  "chl-preparse-data",
- "chl-target",
  "chl-tokens",
  "chl-util",
  "mlua",
@@ -408,10 +410,6 @@ dependencies = [
  "rustc-hash",
  "speedy",
 ]
-
-[[package]]
-name = "chl-target"
-version = "0.0.0"
 
 [[package]]
 name = "chl-test-support"

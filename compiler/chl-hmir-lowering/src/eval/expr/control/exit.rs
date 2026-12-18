@@ -269,7 +269,7 @@ pub(crate) fn fallthrough(
             return_value(context, body, Some(Evaluation::Ready(zero)), false, span)
         }
         kind if !matches!(kind, HMIRTypeKind::Unreachable)
-            && context.env().settings().require_explicit_return()
+            && context.env().config.strict_flags.explicit_return
             && emit::runtime::flow::is_reachable(context) =>
         {
             let name = context

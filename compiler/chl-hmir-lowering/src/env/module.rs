@@ -13,7 +13,7 @@ use chl_mir::{
     },
 };
 use chl_mir::{MIRValue, expr::visit::successors, immediate::MIRImmediate};
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 use index_vec::IndexVec;

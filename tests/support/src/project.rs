@@ -8,8 +8,7 @@ use chl_pipeline_data::config::{
 };
 use chl_pipeline_data::package::PackageId;
 use chl_pipeline_data::{
-    ArchitectureConfig, CompilationMode, CompilerBackend, CompilerConfig, OptimizationLevel,
-    UnsafeFlags,
+    BuildConfig, CompilationMode, CompilerBackend, CompilerConfig, OptimizationLevel,
 };
 use rustc_hash::FxHashSet;
 use std::path::{Path, PathBuf};
@@ -84,13 +83,12 @@ impl ProjectBinary {
         compilation_mode: CompilationMode,
         temp_dir: &TestTempDir,
     ) -> Result<CompilationResult, CompilationFailure> {
-        let config = CompilerConfig {
-            architecture: ArchitectureConfig::native(),
-            backend,
-            optimization_level: self.optimization_level,
-            require_explicit_return: self.profile.settings.require_explicit_return,
+        let config = BuildConfig {
+            compiler: CompilerConfig {
+                optimization_level: self.optimization_level,
+                ..self.profile.settings.compiler(backend)
+            },
             output: temp_dir.path().join("case.out"),
-            unsafe_flags: UnsafeFlags::default(),
             compilation_mode,
             verbose: false,
             dump: false,
@@ -102,7 +100,6 @@ impl ProjectBinary {
             native_objects: self.native_objects.clone(),
             header_modules: FxHashSet::default(),
             core_adapter: None,
-            flags: Default::default(),
         };
         let sources = self
             .sources

@@ -131,13 +131,13 @@ fn print_common_options() {
     println!("  -O2                  More optimization.");
     println!("  -O3                  Aggressive optimization.");
     println!("  -Osize               Optimize for code size.");
-    println!("  -Ofast               Allow fast, but imprecise floating-point optimizations.");
+    println!("  -Ofast               Optimize for speed (same as -O3 on Cranelift).");
     println!("  --unsafe             Skip all safety checks for faster builds (use with caution).");
     println!("  --unsafe-no-assert   Skip runtime assertions (null checks, contract checks).");
     println!("  --unsafe-no-analysis Skip compile-time MIR analysis (liveness, values).");
     println!("  --dump               Write intermediate compiler representations to .internal.");
-    println!("  --allow-implicit-return  Permit missing returns in non-void functions.");
-    println!("  --require-explicit-return  Require explicit returns in non-void functions.");
+    println!("  -Wexplicit-return    Reject reachable fallthrough in non-void functions.");
+    println!("  -Wno-explicit-return Allow fallthrough (default). Overrides profile strictness.");
     println!("  --core-adapter=<name> Select the core adapter (hosted or bare).");
     println!("  --freestanding       Compile in freestanding mode (__STDC_HOSTED__=0, no-builtins).");
     println!("  --nostdlib           Do not link standard system libraries or startup files.");

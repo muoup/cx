@@ -72,10 +72,25 @@ Profile methods:
 - `:optimize("O0" | "O1" | "O2" | "O3" | "Osize" | "Ofast")` — sets the optimization level.
 - `:no_assert([bool])` — disables runtime assertions (default `true` when argument is omitted).
 - `:no_analysis([bool])` — disables compile-time MIR analysis.
-- `:explicit_return([bool])` — requires explicit `return` statements in non-void functions.
+- `:strict(name[, enabled])` enables a strict rule. Pass `false` to disable an inherited rule.
 - `:define(name[, value])` — adds a profile-specific preprocessor macro.
 
-CLI flags (`--backend-*`, `-O*`, `--unsafe`, `--unsafe-no-assert`, `--unsafe-no-analysis`, `--allow-implicit-return`, `--require-explicit-return`) override profile settings for that invocation.
+CLI flags (`--backend-*`, `-O*`, `--unsafe`, `--unsafe-no-assert`, `--unsafe-no-analysis`, `-W*`) override profile settings for that invocation.
+
+Cranelift uses `none` for `-O0`, `speed_and_size` for `-Osize`, and `speed` for all other optimization levels. Its `-Ofast` setting keeps ordinary floating-point semantics.
+
+### Strict flags
+
+Strict rules default to off for both C and Chloro. Violations are errors. The command line accepts `-W<name>` and `-Wno-<name>`.
+
+```lua
+local checked = profile("checked")
+checked:strict("explicit-return")
+local relaxed = profile("relaxed", checked)
+relaxed:strict("explicit-return", false)
+```
+
+`-Wexplicit-return` rejects reachable fallthrough in a non-void runtime function. Integer `main` still returns zero on fallthrough. Disabling the check with `-Wno-explicit-return` leaves fallthrough unreachable and supplies no return value. Comptime evaluation still requires a result.
 
 ## Targets
 

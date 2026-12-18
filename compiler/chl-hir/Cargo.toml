@@ -8,7 +8,7 @@ autotests = false
 chl-namespace = { path = "../chl-namespace" }
 chl-util = { path = "../chl-util" }
 chl-tokens = { path = "../chl-tokens" }
-chl-target = { path = "../chl-target" }
+chl-compile-config = { path = "../chl-compile-config" }
 chl-preparse-data = { path = "../chl-preparse-data" }
 
 speedy = { version = "0.8.7" }

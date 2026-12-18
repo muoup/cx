@@ -9,8 +9,7 @@ use chl_pipeline::pipeline::{FailurePolicy, Pipeline};
 use chl_pipeline_data::{
     jobs::CompilationStep,
     package::{PackageId, Packages},
-    ArchitectureConfig, CompilationMode, CompilationUnit, CompilerConfig, GlobalCompilationContext,
-    OptimizationLevel, UnsafeFlags,
+    BuildConfig, CompilationMode, CompilationUnit, CompilerConfig, GlobalCompilationContext,
 };
 
 use crate::{
@@ -38,16 +37,12 @@ pub(crate) fn document(args: DocArgs) -> CHLResult<()> {
         .filter_map(|file| packages.unit(package, file))
         .collect::<Vec<_>>();
 
-    let context = GlobalCompilationContext::new(CompilerConfig {
-        architecture: ArchitectureConfig::native(),
-        backend: default_backend(),
-        optimization_level: OptimizationLevel::O0,
-        require_explicit_return: None,
+    let context = GlobalCompilationContext::new(BuildConfig {
+        compiler: CompilerConfig::new(default_backend()),
         output: invocation_directory.join("chl-doc-output"),
 
         module_mode: true,
         record_lsp_data: false,
-        unsafe_flags: UnsafeFlags::default(),
         verbose: false,
         dump: false,
 
@@ -59,7 +54,6 @@ pub(crate) fn document(args: DocArgs) -> CHLResult<()> {
         native_objects: vec![],
         header_modules: Default::default(),
         core_adapter: None,
-        flags: Default::default(),
     });
 
     let failures = Pipeline::new(&context, CompilationStep::HMIR)

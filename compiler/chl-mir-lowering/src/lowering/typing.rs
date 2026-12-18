@@ -1,3 +1,4 @@
+use crate::context::GlobalContext;
 use rustc_hash::FxHashMap;
 
 use chl_lmir::types::{LMIRFloatType, LMIRIntegerType, LMIRType, LMIRTypeKind};
@@ -12,32 +13,33 @@ use chl_mir::{
     MIRField, MIRFieldLayout, MIRFloatType, MIRFnPrototype, MIRFnSignature, MIRIntType, MIRTypeID,
     MIRTypeKind, MIRTypeMetadata, MIRUndefined,
 };
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use chl_util::identifier::CHLIdent;
 use chl_util::linkage::LinkageMode;
 
 pub(crate) fn convert_prototype(
     prototype: &MIRFnPrototype,
-    types: &MIRTypeRegistry,
+    global: &GlobalContext,
 ) -> LMIRFunctionPrototype {
     LMIRFunctionPrototype {
         name: prototype.symbol_name.clone(),
         linkage: convert_linkage(prototype.linkage),
         section: prototype.section.clone(),
-        signature: classify_signature(&prototype.signature, types),
+        signature: classify_signature(&prototype.signature, global),
     }
 }
 
 pub(crate) fn classify_signature(
     signature: &MIRFnSignature,
-    types: &MIRTypeRegistry,
+    global: &GlobalContext,
 ) -> LMIRFunctionSignature {
+    let types = global.unit.types();
     let return_type = convert_type(signature.return_type(), types);
     let return_layout =
         (!return_type.is_void()).then(|| calculate_type_layout(types, signature.return_type()));
     let return_abi = match return_layout {
         Some(layout) => classify_return(
-            types.architecture(),
+            global,
             return_type.clone(),
             layout.alignment() as u32,
             layout.size(),
@@ -47,14 +49,7 @@ pub(crate) fn classify_signature(
     let params = signature
         .params()
         .iter()
-        .map(|param| {
-            classify_param(
-                types.architecture(),
-                param.name().cloned(),
-                param.ty(),
-                types,
-            )
-        })
+        .map(|param| classify_param(global, param.name().cloned(), param.ty()))
         .collect();
 
     LMIRFunctionSignature {
@@ -66,7 +61,7 @@ pub(crate) fn classify_signature(
 }
 
 fn classify_return(
-    architecture: &ArchitectureConfig,
+    global: &GlobalContext,
     return_type: LMIRType,
     alignment: u32,
     size: usize,
@@ -82,18 +77,18 @@ fn classify_return(
             }],
         };
     }
-    if let Some(slots) = direct_aggregate_slots(architecture, &return_type, size) {
+    if let Some(slots) = direct_aggregate_slots(global, &return_type, size) {
         return LMIRReturnABI::Direct { slots };
     }
     LMIRReturnABI::IndirectSret { alignment }
 }
 
 fn classify_param(
-    architecture: &ArchitectureConfig,
+    global: &GlobalContext,
     name: Option<CHLIdent>,
     ty: MIRTypeID,
-    types: &MIRTypeRegistry,
 ) -> LMIRParameter {
+    let types = global.unit.types();
     let lowered = convert_type(ty, types);
     let aggregate_value = matches!(
         types.definition(ty).unwrap().kind(),
@@ -111,7 +106,7 @@ fn classify_param(
     } else {
         let layout = calculate_type_layout(types, ty);
 
-        if let Some(slots) = direct_aggregate_slots(architecture, &lowered, layout.size()) {
+        if let Some(slots) = direct_aggregate_slots(global, &lowered, layout.size()) {
             LMIRParameterABI::Direct { slots }
         } else if aggregate_value {
             LMIRParameterABI::ByValue {
@@ -366,17 +361,12 @@ fn integer_slot_type(architecture: &ArchitectureConfig, size: usize) -> Option<L
 }
 
 fn direct_aggregate_slots(
-    architecture: &ArchitectureConfig,
+    global: &GlobalContext,
     ty: &LMIRType,
     size: usize,
 ) -> Option<Vec<LMIRABISlot>> {
-    if architecture.codegen.sse_enabled() {
-        if let Some(slot) = direct_sse_aggregate_type(architecture, ty) {
-            return Some(vec![LMIRABISlot {
-                ty: slot,
-                offset: 0,
-            }]);
-        }
+    let architecture = global.unit.types().architecture();
+    if global.sse_enabled {
         if let Some((fields, float)) = homogeneous_float_fields(ty) {
             match (fields, float) {
                 (size @ (2 | 4), LMIRFloatType::F32) => {
@@ -434,24 +424,6 @@ fn direct_aggregate_slots(
                 offset: 8,
             },
         ]),
-        _ => None,
-    }
-}
-
-fn direct_sse_aggregate_type(architecture: &ArchitectureConfig, ty: &LMIRType) -> Option<LMIRType> {
-    let (length, float) = homogeneous_float_fields(ty)?;
-    match (length, float) {
-        (1, _) => Some(LMIRType::with_implicit_abi(
-            architecture,
-            LMIRTypeKind::Float(float),
-        )),
-        (2, LMIRFloatType::F32) => Some(LMIRType::with_implicit_abi(
-            architecture,
-            LMIRTypeKind::Vector {
-                element: float,
-                count: 2,
-            },
-        )),
         _ => None,
     }
 }

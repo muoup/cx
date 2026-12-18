@@ -169,7 +169,7 @@ fn signature(context: &FunctionContext<'_, '_>, callee: &MIRValue) -> LMIRFuncti
         return context.global.prototypes[name].signature.clone();
     }
     let ty = callee_type(context, callee);
-    classify_signature(callable(context, ty), context.types())
+    classify_signature(callable(context, ty), context.global)
 }
 
 fn parameter_type(context: &FunctionContext<'_, '_>, callee: &MIRValue, index: usize) -> MIRTypeID {

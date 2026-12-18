@@ -2,7 +2,7 @@ mod symbolic;
 
 use chl_hmir::{
     HMIRBodyContext, HMIRBuiltinOp, HMIRMemberStep,
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
+    ty::{HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
 use chl_log::{
     CHLResult,
@@ -27,6 +27,22 @@ use crate::{
 };
 
 use symbolic::LayoutDemand;
+
+pub(crate) fn access_alignment(
+    env: &mut HMIREnvironment,
+    ty: HMIRTypeID,
+    span: &TokenRange,
+) -> CHLResult<usize> {
+    let ty = match *env.resolve_kind(ty) {
+        HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => element,
+        HMIRTypeKind::Void | HMIRTypeKind::Function { .. } => return Ok(1),
+        _ => ty,
+    };
+    if !demand::complete(env, ty)? {
+        return Ok(1);
+    }
+    Ok(layout(env, ty, span)?.alignment())
+}
 
 pub(crate) fn verify_symbolic_layout(
     env: &mut HMIREnvironment,

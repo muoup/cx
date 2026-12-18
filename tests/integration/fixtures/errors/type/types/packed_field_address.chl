@@ -1,4 +1,4 @@
-/* CHL-ERROR: T0086 */
+/* CHL-ERROR: T0013 */
 struct Packed : @packed {
     u8 a;
     u32 b;
@@ -6,6 +6,6 @@ struct Packed : @packed {
 
 int main() {
     struct Packed p = { 1, 2 };
-    u32* ptr = &p.b;
+    u32 ref* ptr = &p.b;
     return (int)*ptr;
 }

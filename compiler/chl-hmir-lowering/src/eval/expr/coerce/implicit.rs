@@ -16,7 +16,7 @@ use crate::{
     eval::{
         call::dependent,
         coerce::{self, applied},
-        comptime, flow, staged,
+        comptime, flow, place, staged,
         types::{self, signatures_alike},
     },
     log::hmir_error,
@@ -93,10 +93,13 @@ pub(super) fn convert(
             (env.resolve_kind(source), env.resolve_kind(target)),
             (HMIRTypeKind::Staged(inner, x), HMIRTypeKind::Staged(_, y)) if x <= y && unreachable(*inner)
         );
-    if unreachable(source)
-        || staged_unreachable
-        || (compatible(env, source, target) && qualified(env, source, target))
-    {
+    if unreachable(source) || staged_unreachable {
+        return Ok(Coercion::Applied(value.with_ty(target)));
+    }
+    if compatible(env, source, target) && qualified(env, source, target) {
+        if source != target && env.is_pointer(source) {
+            place::check_pointer(context, &value, target, span)?;
+        }
         return Ok(Coercion::Applied(value.with_ty(target)));
     }
     match step(context, value, target, span, explicit)? {
@@ -220,6 +223,7 @@ fn step(
                 return Ok(Coercion::Applied(value.with_ty(target)));
             }
             if pointer_pointees(env, from, to, target_kind) && qualified(env, source, target) {
+                place::check_pointer(context, &value, target, span)?;
                 return Ok(Coercion::Applied(value.with_ty(target)));
             }
             discard(context, value, target, span)

@@ -112,7 +112,10 @@ fn narrow_cast(
         HMIRCoerceMode::IntToPtr => {
             expect(context, value.ty(), context.env().is_int(value.ty()), "an integer")?;
             expect(context, target, context.env().is_pointer(target), "a pointer type")?;
-            cast(context, &value, target, span)
+            let raw = types::raw_pointer(context.env_mut(), target, span);
+            let pointer = cast(context, &value, raw, span)?;
+            place::check_pointer(context, &pointer, target, span)?;
+            Ok(pointer.with_ty(target))
         }
         HMIRCoerceMode::PtrToInt => {
             expect(context, value.ty(), context.env().is_pointer(value.ty()), "a pointer")?;
@@ -140,6 +143,7 @@ fn narrow_cast(
                 );
                 return Err(hmir_error(span, &typecheck::UNEXPECTED_KIND, (subject, expected)));
             }
+            place::check_pointer(context, &value, target, span)?;
             intrinsics::internal(context, &InternalOp::Bitcast { value, target }, target, span)
         }
         HMIRCoerceMode::CCast | HMIRCoerceMode::As => unreachable!(),

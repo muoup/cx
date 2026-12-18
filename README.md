@@ -89,6 +89,7 @@ chloro <file.chl|file.c> [options]
 - `--backend-cranelift`: use the Cranelift backend (default if not built with the LLVM backend)
 - `--backend-llvm`: use the LLVM backend if compiled with LLVM support (default if built with the LLVM backend)
 - `-O0`, `-O1`, `-O2`, `-O3`, `-Osize`, `-Ofast`: optimization level
+- `-Wexplicit-return` rejects reachable fallthrough in non-void functions. `-Wno-explicit-return` disables the check (the default).
 - `-p`, `--profile <name>`: build with a registered profile (default: `debug`)
 - `-c`: compile without linking (single-file mode)
 - `-I <directory>`: add a header search directory (single-file mode)

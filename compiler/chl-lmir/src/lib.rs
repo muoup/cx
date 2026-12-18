@@ -1,5 +1,5 @@
 use crate::types::{LMIRFloatType, LMIRIntegerType, LMIRType, TypeSize};
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use chl_util::{identifier::CHLIdent, unsafe_float::FloatWrapper};
 use std::collections::BTreeMap;
 
@@ -13,6 +13,7 @@ pub type LMIRFunctionMap = BTreeMap<String, LMIRFunctionPrototype>;
 #[derive(Debug, Clone)]
 pub struct LMIRUnit {
     pub architecture: ArchitectureConfig,
+
     pub fn_map: LMIRFunctionMap,
     pub fn_defs: Vec<LMIRFunction>,
 

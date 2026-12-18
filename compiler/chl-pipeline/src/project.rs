@@ -13,7 +13,7 @@ use chl_pipeline_data::config::{
 use chl_pipeline_data::internal_storage::resource_path;
 use chl_pipeline_data::jobs::CompilationStep;
 use chl_pipeline_data::package::PackageId;
-use chl_pipeline_data::{CompilationUnit, CompilerConfig, GlobalCompilationContext};
+use chl_pipeline_data::{BuildConfig, CompilationUnit, GlobalCompilationContext};
 
 use self::link::{LinkInputs, link_inputs};
 use self::packages::{ProjectPackages, artifact_path, header_directory};
@@ -38,7 +38,7 @@ struct HeaderPlan {
 }
 
 pub fn build(
-    base: &CompilerConfig,
+    base: &BuildConfig,
     project: &ProjectConfig,
     profile: &ProfileConfig,
     selected: &[usize],
@@ -77,11 +77,7 @@ pub fn build(
         let packages = ProjectPackages::new(project, &profile.settings, &profile_directory, adapter)?;
 
         let mut config = base.clone();
-        config.flags = flags.clone();
-        config.architecture = base
-            .architecture
-            .clone()
-            .with_codegen(flags.codegen_options());
+        config.compiler.flags = flags.clone();
         config.packages = packages.packages.clone();
         config.internal_directory = match multi_batch {
             false => profile_directory.join("obj"),
@@ -167,7 +163,7 @@ pub fn build(
 }
 
 fn effective_core_adapter(
-    base: &CompilerConfig,
+    base: &BuildConfig,
     project: &ProjectConfig,
     target: usize,
 ) -> CoreAdapter {
@@ -180,7 +176,7 @@ fn effective_core_adapter(
 }
 
 fn effective_flags(
-    base: &CompilerConfig,
+    base: &BuildConfig,
     project: &ProjectConfig,
     target: usize,
 ) -> CompilationFlags {
@@ -188,7 +184,7 @@ fn effective_flags(
     project.packages[target_config.package]
         .flags
         .merge(&target_config.flags)
-        .merge(&base.flags)
+        .merge(&base.compiler.flags)
 }
 
 fn build_order(project: &ProjectConfig, target: usize, order: &mut Vec<usize>) {
@@ -204,7 +200,7 @@ fn build_order(project: &ProjectConfig, target: usize, order: &mut Vec<usize>) {
 fn target_roots(
     project: &ProjectConfig,
     packages: &ProjectPackages,
-    config: &CompilerConfig,
+    config: &BuildConfig,
     target: usize,
     inputs: &LinkInputs,
 ) -> CHLResult<Vec<CompilationUnit>> {
@@ -252,7 +248,7 @@ fn link_target(
                 &output,
                 &objects,
                 &plan.inputs.links,
-                context.config.flags.nostdlib,
+                context.config.compiler.flags.nostdlib,
             )?;
         }
         TargetKind::FfiLib => {

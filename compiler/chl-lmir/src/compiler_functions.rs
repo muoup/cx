@@ -2,7 +2,7 @@ use chl_namespace::{
     mangling::mangle_namespace_symbol,
     module::{NamespacePath, QualifiedName},
 };
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use chl_util::identifier::CHLIdent;
 
 use crate::{LMIRABISlot, LMIRFunctionPrototype, LMIRFunctionSignature, LMIRParameter, LMIRParameterABI, LMIRReturnABI, LinkageType, types::LMIRType};

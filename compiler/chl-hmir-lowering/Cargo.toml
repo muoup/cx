@@ -16,7 +16,7 @@ chl-pipeline-data = { path = "../chl-pipeline-data" }
 
 chl-log = { path = "../chl-log" }
 chl-namespace = { path = "../chl-namespace" }
-chl-target = { path = "../chl-target" }
+chl-compile-config = { path = "../chl-compile-config" }
 chl-tokens = { path = "../chl-tokens" }
 chl-util = { path = "../chl-util" }
 

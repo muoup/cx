@@ -5,12 +5,14 @@ pub mod internal_storage;
 pub mod jobs;
 pub mod package;
 
-use crate::config::{CompilationFlags, CoreAdapter, LinkEntry};
+use crate::config::{CoreAdapter, LinkEntry};
 use crate::db::ModuleData;
 use crate::package::{PackageId, Packages};
 use chl_lsp_data::LspDatabase;
 use chl_namespace::module::{ModulePath, NamespacePath};
-pub use chl_target::ArchitectureConfig;
+pub use chl_compile_config::{
+    ArchitectureConfig, CompilerBackend, CompilerConfig, OptimizationLevel, StrictFlags, UnsafeFlags,
+};
 
 use speedy::{Context, Readable, Writable};
 use rustc_hash::FxHashSet;
@@ -40,7 +42,7 @@ pub fn compilation_hash() -> u64 {
 
 #[derive(Debug)]
 pub struct GlobalCompilationContext {
-    pub config: CompilerConfig,
+    pub config: BuildConfig,
     pub module_db: ModuleData,
     pub lsp_data: Option<LspDatabase>,
 
@@ -49,7 +51,7 @@ pub struct GlobalCompilationContext {
 }
 
 impl GlobalCompilationContext {
-    pub fn new(config: CompilerConfig) -> Self {
+    pub fn new(config: BuildConfig) -> Self {
         let lsp_data = config.record_lsp_data.then(LspDatabase::new);
         Self {
             config,
@@ -69,13 +71,9 @@ pub enum CompilationMode {
 }
 
 #[derive(Debug, Clone)]
-pub struct CompilerConfig {
-    pub architecture: ArchitectureConfig,
-    pub backend: CompilerBackend,
+pub struct BuildConfig {
+    pub compiler: CompilerConfig,
     pub compilation_mode: CompilationMode,
-    pub optimization_level: OptimizationLevel,
-    pub require_explicit_return: Option<bool>,
-
     pub output: PathBuf,
     pub internal_directory: PathBuf,
     pub packages: Packages,
@@ -84,36 +82,11 @@ pub struct CompilerConfig {
     pub native_objects: Vec<PathBuf>,
     pub header_modules: FxHashSet<PathBuf>,
     pub core_adapter: Option<CoreAdapter>,
-    pub flags: CompilationFlags,
 
-    pub unsafe_flags: UnsafeFlags,
     pub verbose: bool,
     pub dump: bool,
     pub module_mode: bool,
     pub record_lsp_data: bool,
-}
-
-#[derive(Debug, Default, Clone, Copy)]
-pub struct UnsafeFlags {
-    pub no_assert: bool,
-    pub no_analysis: bool,
-}
-
-#[derive(Default, Debug, Copy, Clone, Hash)]
-pub enum OptimizationLevel {
-    #[default]
-    O0,
-    O1,
-    O2,
-    O3,
-    Osize,
-    Ofast,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum CompilerBackend {
-    Cranelift,
-    LLVM,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

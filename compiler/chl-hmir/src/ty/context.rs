@@ -1,4 +1,4 @@
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 
 use crate::ty::{
     HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,

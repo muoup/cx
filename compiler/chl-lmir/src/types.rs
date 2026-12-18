@@ -1,4 +1,4 @@
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
 pub struct LMIRType {

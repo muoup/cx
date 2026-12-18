@@ -21,7 +21,7 @@ chl-hmir = { path = "../chl-hmir" }
 chl-lsp-data = { path = "../chl-lsp-data" }
 chl-mir = { path = "../chl-mir" }
 chl-lmir = { path = "../chl-lmir" }
-chl-target = { path = "../chl-target" }
+chl-compile-config = { path = "../chl-compile-config" }
 
 chl-util = { path = "../chl-util" }
 chl-namespace = { path = "../chl-namespace" }

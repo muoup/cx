@@ -108,19 +108,10 @@ fn extension(
                 && *target_kind == PointerKind::NonNull
                 && pointer_pointees(env, *from, *to, *target_kind)
                 && qualified(env, source, target);
-            let needs_check =
-                *source_kind == PointerKind::Standard && *target_kind != PointerKind::Standard;
             if !checked {
                 expr::require_nonsafe(context, span, "Unsafe type conversion")?;
             }
-            if needs_check {
-                place::require_nonnull(
-                    context,
-                    &value,
-                    "Cannot convert a null pointer to a non-null pointer",
-                    span,
-                )?;
-            }
+            place::check_pointer(context, &value, target, span)?;
             Coercion::Applied(value.with_ty(target))
         }
         (

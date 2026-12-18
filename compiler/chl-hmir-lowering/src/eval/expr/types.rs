@@ -18,7 +18,7 @@ pub(crate) use construct::{
 pub(crate) use contextuality::{accepts_callback, infer, instantiate, polymorphic};
 pub use names::{conversion_names, generated_name, name};
 
-pub(crate) use layout::{eval_layout, verify_symbolic_layout};
+pub(crate) use layout::{access_alignment, eval_layout, verify_symbolic_layout};
 pub(crate) use properties::{
     comptime_only, contextual, contextuality, opaque_slot, require_runtime, runtime_function,
 };

@@ -1,12 +1,13 @@
 use chl_pipeline::project::packages::ProjectPackages;
 use chl_pipeline_data::config::{load_project, CoreAdapter, CONFIG_FILE, DEBUG_PROFILE};
 use chl_pipeline_data::package::{Package, PackageId, Packages};
-use chl_pipeline_data::CompilationUnit;
+use chl_pipeline_data::{CompilationUnit, CompilerBackend, CompilerConfig};
 use std::path::{Path, PathBuf};
 
 pub struct ProjectSettings {
     pub root: PathBuf,
     pub packages: Packages,
+    pub compiler: CompilerConfig,
     fallback: PackageId,
 }
 
@@ -15,6 +16,7 @@ impl ProjectSettings {
         let (packages, fallback) = Packages::standalone(root.to_path_buf(), vec![], vec![], None);
         Self {
             root: root.to_path_buf(),
+            compiler: CompilerConfig::new(CompilerBackend::Cranelift),
             packages,
             fallback,
         }
@@ -85,8 +87,10 @@ pub fn load_project_settings(project_root: &Path) -> Result<ProjectSettings, Str
     let core_adapter = project.packages[0].core_adapter.unwrap_or(CoreAdapter::Hosted);
     let packages = ProjectPackages::new(&project, &profile.settings, &profile_directory, core_adapter)
         .map_err(|error| error.message())?;
+    let backend = profile.settings.backend.unwrap_or(CompilerBackend::Cranelift);
     Ok(ProjectSettings {
         root: project_root.to_path_buf(),
+        compiler: profile.settings.compiler(backend),
         fallback: packages.id(0),
         packages: packages.packages,
     })

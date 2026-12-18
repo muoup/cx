@@ -296,7 +296,7 @@ fn assert(
     message: Option<&str>,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    if message.is_some() && !context.env().settings().assertions() {
+    if message.is_some() && context.env().config.unsafe_flags.no_assert {
         return Ok(());
     }
     let condition = condition.clone();

@@ -1,4 +1,4 @@
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HMIRIntType {

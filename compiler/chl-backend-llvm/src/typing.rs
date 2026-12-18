@@ -6,7 +6,7 @@ use chl_lmir::{
     LMIRFunctionPrototype, LMIRFunctionSignature, LMIRParameterABI, LMIRReturnABI, LinkageType,
 };
 use chl_log::catalogue::backend as catalogue;
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use inkwell::AddressSpace;
 use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;

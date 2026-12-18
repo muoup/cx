@@ -1,0 +1,13 @@
+/* CHL-ERROR: M0026 */
+struct Packed : @packed {
+    u8 tag;
+    int values[2];
+};
+
+comptime int check() {
+    alignas(4) Packed data = { 0, { 1, 2 } };
+    int nonnull* ptr = &data.values[1] as int nonnull*;
+    return *ptr;
+}
+
+int result = check();

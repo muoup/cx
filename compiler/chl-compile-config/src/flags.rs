@@ -1,4 +1,21 @@
-use chl_target::{CodeModel, CodegenOptions, RelocModel};
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum CodeModel {
+    #[default]
+    Default,
+    Small,
+    Kernel,
+    Medium,
+    Large,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum RelocModel {
+    #[default]
+    Default,
+    Static,
+    Pic,
+    DynamicNoPic,
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct CompilationFlags {
@@ -75,14 +92,16 @@ impl CompilationFlags {
         }
     }
 
-    pub fn codegen_options(&self) -> CodegenOptions {
-        CodegenOptions {
-            freestanding: self.freestanding,
-            no_red_zone: self.no_red_zone,
-            code_model: self.code_model.unwrap_or_default(),
-            reloc_model: self.reloc_model.unwrap_or_default(),
-            target_features: self.target_features.join(","),
-        }
+    pub fn sse_enabled(&self) -> bool {
+        self.target_features
+            .iter()
+            .rev()
+            .find_map(|feature| match feature.as_str() {
+                "-sse" | "-sse2" => Some(false),
+                "+sse" | "+sse2" => Some(true),
+                _ => None,
+            })
+            .unwrap_or(true)
     }
 }
 

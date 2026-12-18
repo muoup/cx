@@ -11,7 +11,7 @@ use chl_log::{error::write_bug_report_notes, CHLResult};
 use chl_pipeline::{compile, link_object_files, COMPILER_STACK_SIZE};
 use chl_lexer::IncludeRoot;
 use chl_pipeline_data::package::{PackageId, Packages};
-use chl_pipeline_data::{ArchitectureConfig, CompilationMode, CompilerConfig};
+use chl_pipeline_data::{BuildConfig, CompilationMode};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -72,19 +72,19 @@ fn intermediate_object_output(
         .join(format!("{index}-{stem}.o"))
 }
 
-fn compiler_config_with_dirs(
+fn file_config(
     args: &args::FileArgs,
     output: PathBuf,
     mode: CompilationMode,
     working_directory: PathBuf,
     internal_directory: PathBuf,
-) -> (CompilerConfig, PackageId) {
+) -> (BuildConfig, PackageId) {
     let includes = args
         .include_dirs
         .iter()
         .map(|path| IncludeRoot::directory(resolve_invocation_path(&working_directory, path), None))
         .collect();
-    let core_adapter_path = args.core_adapter.and_then(|adapter| adapter.builtin_path());
+    let core_adapter_path = args.common.core_adapter.and_then(|adapter| adapter.builtin_path());
     let (packages, package) = Packages::standalone(
         working_directory,
         includes,
@@ -92,26 +92,21 @@ fn compiler_config_with_dirs(
         core_adapter_path,
     );
 
-    let config = CompilerConfig {
-        architecture: ArchitectureConfig::native().with_codegen(args.flags.codegen_options()),
-        backend: args.backend,
-        optimization_level: args.optimization_level,
+    let config = BuildConfig {
+        compiler: args.common.compiler(),
         output,
-        unsafe_flags: args.unsafe_flags,
-        verbose: args.verbose,
-        dump: args.dump,
+        verbose: args.common.verbose,
+        dump: args.common.dump,
         internal_directory,
         packages,
         compilation_mode: mode,
-        require_explicit_return: args.require_explicit_return,
 
         module_mode: false,
         record_lsp_data: false,
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        core_adapter: args.core_adapter,
-        flags: args.flags.clone(),
+        core_adapter: args.common.core_adapter,
     };
     (config, package)
 }
@@ -128,7 +123,7 @@ fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
                 .as_ref()
                 .map(|output| resolve_invocation_path(&invocation_directory, output))
                 .unwrap_or_else(|| default_object_output(&invocation_directory, input_file));
-            let (config, package) = compiler_config_with_dirs(
+            let (config, package) = file_config(
                 &args,
                 output,
                 CompilationMode::Object,
@@ -148,7 +143,7 @@ fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
 
     if args.input_files.len() == 1 {
         let internal_directory = setup_internal_directory(&invocation_directory)?;
-        let (config, package) = compiler_config_with_dirs(
+        let (config, package) = file_config(
             &args,
             output,
             CompilationMode::Executable,
@@ -165,7 +160,7 @@ fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
 
     for (index, input_file) in args.input_files.iter().enumerate() {
         let object_output = intermediate_object_output(&internal_directory, index, input_file);
-        let (config, package) = compiler_config_with_dirs(
+        let (config, package) = file_config(
             &args,
             object_output.clone(),
             CompilationMode::Object,
@@ -177,7 +172,7 @@ fn run_file_mode(args: args::FileArgs) -> CHLResult<()> {
         object_files.push(object_output);
     }
 
-    link_object_files(&output, &object_files, args.flags.nostdlib)?;
+    link_object_files(&output, &object_files, args.common.flags.nostdlib)?;
 
     Ok(())
 }

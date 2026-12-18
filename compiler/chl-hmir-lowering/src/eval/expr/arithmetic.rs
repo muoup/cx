@@ -22,12 +22,11 @@ use crate::{
     value::{self, HMIRValue},
 };
 
-pub(crate) fn eval_operand(
+pub(crate) fn eval_input(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
-    span: &TokenRange,
     expr: HMIRExprID,
-) -> EvalResult<Evaluation<HMIRValue>> {
+) -> EvalResult<HMIRValue> {
     let operand = body.expr(expr);
     if matches!(
         operand.kind(),
@@ -38,11 +37,17 @@ pub(crate) fn eval_operand(
     ) {
         return Err(staged::direct_emit(operand.span()).into());
     }
-    let span = span.clone();
+    eval(context, body, expr)?.ready()
+}
 
-    eval(context, body, expr)?.map(context, move |context, value| {
-        coerce::promotion::operand(context, value, &span)
-    })
+pub(crate) fn eval_operand(
+    context: &mut LocalLoweringContext,
+    body: &HMIRBodyContext,
+    span: &TokenRange,
+    expr: HMIRExprID,
+) -> EvalResult<HMIRValue> {
+    let value = eval_input(context, body, expr)?;
+    Ok(coerce::promotion::operand(context, value, span)?)
 }
 
 fn eval_target(
@@ -172,8 +177,8 @@ pub(crate) fn eval_binary(
     rhs: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let target = eval_target(context, body, ty)?;
-    let mut lhs = eval_operand(context, body, span, lhs)?.ready()?;
-    let mut rhs = eval_operand(context, body, span, rhs)?.ready()?;
+    let mut lhs = eval_operand(context, body, span, lhs)?;
+    let mut rhs = eval_operand(context, body, span, rhs)?;
     if matches!(op, HMIRBinaryOp::Eq | HMIRBinaryOp::Neq) {
         lhs = call::apply_type(context, body, span, lhs)?.ready()?;
         rhs = call::apply_type(context, body, span, rhs)?.ready()?;
@@ -504,7 +509,7 @@ pub(crate) fn eval_unary(
             Ok(Evaluation::Ready(result))
         }
         HMIRUnaryOp::Neg | HMIRUnaryOp::BNot => {
-            let value = eval_operand(context, body, span, operand)?.ready()?;
+            let value = eval_operand(context, body, span, operand)?;
             let target =
                 target.unwrap_or_else(|| coerce::promotion::integer(context, value.ty(), span));
             match (op, context.env().resolve_kind(target)) {

@@ -3,8 +3,7 @@ use chl_log::CHLResult;
 use chl_pipeline::compile;
 use chl_pipeline_data::package::{PackageId, Packages};
 use chl_pipeline_data::{
-    ArchitectureConfig, CompilationMode, CompilerBackend, CompilerConfig, OptimizationLevel,
-    UnsafeFlags,
+    BuildConfig, CompilationMode, CompilerBackend, CompilerConfig, OptimizationLevel,
 };
 use std::fmt::{Display, Formatter};
 use std::path::{Path, PathBuf};
@@ -72,19 +71,18 @@ pub fn compiler_config(
     source_root: &Path,
     internal_directory: &Path,
     compilation_mode: CompilationMode,
-) -> (CompilerConfig, PackageId) {
+) -> (BuildConfig, PackageId) {
     let (packages, package) =
         Packages::standalone(source_root.to_path_buf(), vec![], vec![], None);
-    let config = CompilerConfig {
-        architecture: ArchitectureConfig::native(),
-        backend,
-        optimization_level: match backend {
-            CompilerBackend::Cranelift => OptimizationLevel::O0,
-            CompilerBackend::LLVM => OptimizationLevel::O1,
+    let config = BuildConfig {
+        compiler: CompilerConfig {
+            optimization_level: match backend {
+                CompilerBackend::Cranelift => OptimizationLevel::O0,
+                CompilerBackend::LLVM => OptimizationLevel::O1,
+            },
+            ..CompilerConfig::new(backend)
         },
-        require_explicit_return: None,
         output,
-        unsafe_flags: UnsafeFlags::default(),
         compilation_mode,
         verbose: false,
         dump: false,
@@ -96,7 +94,6 @@ pub fn compiler_config(
         native_objects: vec![],
         header_modules: Default::default(),
         core_adapter: None,
-        flags: Default::default(),
     };
     (config, package)
 }
@@ -120,7 +117,7 @@ pub fn compile_file_at(
     temp_dir: &TestTempDir,
 ) -> Result<CompilationResult, CompilationFailure> {
     let (mut config, package) = file_config(input, backend, compilation_mode, temp_dir);
-    config.optimization_level = optimization_level;
+    config.compiler.optimization_level = optimization_level;
     timed_compilation(config, |config| compile(config, package, &[input.to_path_buf()]).map(drop))
 }
 
@@ -129,7 +126,7 @@ fn file_config(
     backend: CompilerBackend,
     compilation_mode: CompilationMode,
     temp_dir: &TestTempDir,
-) -> (CompilerConfig, PackageId) {
+) -> (BuildConfig, PackageId) {
     let source_root = input
         .parent()
         .expect("test source should have a parent directory");
@@ -143,8 +140,8 @@ fn file_config(
 }
 
 pub(crate) fn timed_compilation(
-    config: CompilerConfig,
-    compile: impl FnOnce(CompilerConfig) -> CHLResult<()>,
+    config: BuildConfig,
+    compile: impl FnOnce(BuildConfig) -> CHLResult<()>,
 ) -> Result<CompilationResult, CompilationFailure> {
     let output = config.output.clone();
     let start = Instant::now();

@@ -10,7 +10,7 @@ rustc-hash = { workspace = true }
 chl-log = { path = "../chl-log" }
 chl-util = { path = "../chl-util" }
 chl-lmir = { path = "../chl-lmir" }
-chl-target = { path = "../chl-target" }
+chl-compile-config = { path = "../chl-compile-config" }
 
 cranelift = "0.138.1"
 cranelift-module = "0.138.1"

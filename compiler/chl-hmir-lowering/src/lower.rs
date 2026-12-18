@@ -25,7 +25,7 @@ pub fn lower_unit<'hmir>(
     env: &mut HMIREnvironment<'_, 'hmir>,
 ) -> CHLResult<()> {
     declaration::resolve(env, unit)?;
-    if env.settings().c_interface() {
+    if env.c_interface {
         interface::collect(env, unit)?;
     }
 

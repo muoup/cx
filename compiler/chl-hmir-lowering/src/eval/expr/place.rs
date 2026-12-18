@@ -55,7 +55,7 @@ pub(crate) fn eval_assign(
     let value = match op {
         Some(op) => {
             let current = coerce::promotion::operand(context, target.clone(), span)?;
-            let operand = (eval_operand(context, body, span, value))?.ready()?;
+            let operand = eval_operand(context, body, span, value)?;
             binary_operands(context, span, op, current, operand)?
         }
         None => eval_expected(context, body, value, Some(inner))?.complete(
@@ -291,10 +291,6 @@ pub(crate) fn eval_address_of(
         let usage = "take the address of".into();
         return Err(hmir_error(span, &typecheck::BITFIELD_REFERENCE, usage).into());
     }
-    if types::is_unaligned(context.env(), value.ty()) {
-        let usage = "take the address of".into();
-        return Err(hmir_error(span, &typecheck::PACKED_FIELD_REFERENCE, usage).into());
-    }
 
     Ok(Evaluation::Ready(
         match context.env().resolve_kind(value.ty()) {
@@ -304,11 +300,13 @@ pub(crate) fn eval_address_of(
                     types::require_runtime(context.env(), inner, span)?;
                 }
                 emit::storage::require_live(context, &value, span)?;
-                let kind = if context.env().is_function(inner) {
-                    PointerKind::Standard
-                } else {
-                    kind
+
+                let kind = match context.env().resolve_kind(inner) {
+                    HMIRTypeKind::Function { .. } => PointerKind::Standard,
+                    _ if types::is_unaligned(context.env(), value.ty()) => PointerKind::Standard,
+                    _ => kind,
                 };
+
                 let pointee = types::qualify::unalign(context, inner, span);
                 let ty = types::pointer(context.env_mut(), pointee, kind, span);
                 value.with_ty(ty)
@@ -344,7 +342,7 @@ pub(crate) fn eval_dereference(
 pub(crate) fn dereference(
     context: &mut LocalLoweringContext,
     pointer: HMIRValue,
-    base: Option<&HMIRValue>,
+    base: Option<(&HMIRValue, bool)>,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let pointer = promotion::operand(context, pointer, span)?;
@@ -360,22 +358,25 @@ pub(crate) fn dereference(
     if kind != PointerKind::Ref {
         require_nonsafe(context, span, "dereferencing a pointer")?;
     }
-    if kind == PointerKind::Standard && context.env().settings().assertions() {
-        let subject = base.filter(|base| {
-            matches!(
-                context.env().pointer_kind(base.ty()),
-                Some(PointerKind::Standard)
-            )
-        });
+    let (base, unaligned) = base.unwrap_or((&pointer, false));
+    if kind == PointerKind::Standard && !context.env().config.unsafe_flags.no_assert {
+        let subject = match context.env().pointer_kind(base.ty()) {
+            Some(PointerKind::Standard) => base,
+            _ => &pointer,
+        };
         require_nonnull(
             context,
-            subject.unwrap_or(&pointer),
+            subject,
             "Attempted to dereference a null pointer",
             span,
         )?;
     }
 
-    let ref_ty = types::reference(context.env_mut(), inner, None, span);
+    let ref_ty = types::realize(
+        context.env_mut(),
+        HMIRTypeKind::ReferenceTo { inner, bitfield: None, unaligned },
+        span,
+    );
     Ok(pointer.with_ty(ref_ty))
 }
 
@@ -388,6 +389,65 @@ pub(crate) fn require_nonnull(
     let null = HMIRValue::new(pointer.ty(), HMIRImmValue::Int(0));
     let boolean = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
     let valid = arithmetic::binary(context, HMIRBinaryOp::Neq, pointer, &null, boolean, span)?;
+    assert_pointer(context, valid, message, span)
+}
+
+pub(crate) fn check_pointer(
+    context: &mut LocalLoweringContext,
+    pointer: &HMIRValue,
+    target: HMIRTypeID,
+    span: &TokenRange,
+) -> CHLResult<()> {
+    let env = context.env();
+    let HMIRTypeKind::PointerTo { inner, kind } = *env.resolve_kind(target) else {
+        return Ok(());
+    };
+    if kind == PointerKind::Standard {
+        return Ok(());
+    }
+    if env.pointer_kind(pointer.ty()) == Some(PointerKind::Standard) {
+        require_nonnull(
+            context,
+            pointer,
+            "Cannot convert a null pointer to a non-null pointer",
+            span,
+        )?;
+    } else if env.pointer_inner(pointer.ty()).is_some_and(|from| {
+        env.same_type(from, inner) && env.alignment(from) >= env.alignment(inner)
+    }) {
+        return Ok(());
+    }
+    let alignment = types::access_alignment(context.env_mut(), inner, span)?;
+    if alignment <= 1 {
+        return Ok(());
+    }
+    let boolean = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
+    let valid = if context.is_comptime() {
+        let aligned = context.is_aligned(pointer.kind(), alignment, span)?;
+        value::int(context.env(), aligned as i128, boolean)
+    } else {
+        let width = HMIRIntWidth::pointer_width(context.env().architecture());
+        let word = types::int(context.env_mut(), width, false, span);
+        let address = coerce::cast(context, pointer, word, span)?;
+        let mask = value::int(context.env(), (alignment - 1) as i128, word);
+        let bits = arithmetic::binary(context, HMIRBinaryOp::BAnd, &address, &mask, word, span)?;
+        let zero = value::int(context.env(), 0, word);
+        arithmetic::binary(context, HMIRBinaryOp::Eq, &bits, &zero, boolean, span)?
+    };
+    assert_pointer(
+        context,
+        valid,
+        "Cannot convert a misaligned pointer to a non-null pointer",
+        span,
+    )
+}
+
+fn assert_pointer(
+    context: &mut LocalLoweringContext,
+    valid: HMIRValue,
+    message: &str,
+    span: &TokenRange,
+) -> CHLResult<()> {
     let unit = value::unit(context.env()).ty();
     let assert = InternalOp::Assert {
         condition: valid,

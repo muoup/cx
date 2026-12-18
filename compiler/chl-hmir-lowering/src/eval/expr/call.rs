@@ -520,7 +520,7 @@ fn coerce_callee(
     let (subject, ty) = match *context.env().resolve_kind(ty) {
         HMIRTypeKind::ReferenceTo { inner, .. } => (inner, ty),
         HMIRTypeKind::PointerTo { inner: base, kind } => {
-            if kind == PointerKind::Standard && context.env().settings().assertions() {
+            if kind == PointerKind::Standard && !context.env().config.unsafe_flags.no_assert {
                 place::require_nonnull(
                     context,
                     &callee,

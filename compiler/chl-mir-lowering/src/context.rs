@@ -26,6 +26,7 @@ pub(crate) fn block_id(block: MIRBasicBlockID) -> LMIRBlockID {
 
 pub(crate) struct GlobalContext<'mir> {
     pub unit: &'mir MIRUnit,
+    pub sse_enabled: bool,
     pub prototypes: LMIRFunctionMap,
     pub functions: Vec<LMIRFunction>,
     pub globals: Vec<LMIRGlobalValue>,
@@ -40,9 +41,10 @@ struct SourceLines {
 }
 
 impl<'mir> GlobalContext<'mir> {
-    pub fn new(unit: &'mir MIRUnit) -> Self {
+    pub fn new(unit: &'mir MIRUnit, sse_enabled: bool) -> Self {
         Self {
             unit,
+            sse_enabled,
             prototypes: LMIRFunctionMap::new(),
             functions: Vec::new(),
             globals: Vec::new(),

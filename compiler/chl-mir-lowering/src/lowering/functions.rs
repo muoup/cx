@@ -18,7 +18,7 @@ pub(super) fn lower_function<'mir>(
     function: &'mir MIRFunction,
     body: &'mir MIRBody,
 ) -> CHLResult<LMIRFunction> {
-    let prototype = convert_prototype(function.prototype(), global.unit.types());
+    let prototype = convert_prototype(function.prototype(), global);
     let mut context = FunctionContext::new(global, function, body, prototype);
     
     for (id, block) in body.blocks() {
