@@ -23,7 +23,7 @@ const config: Config = {
   // GitHub pages deployment config.
   // If you aren't using GitHub pages, you don't need these.
   organizationName: 'muoup',
-  projectName: 'cx',
+  projectName: 'chloro',
   trailingSlash: false,
 
   onBrokenLinks: 'throw',
@@ -63,7 +63,7 @@ const config: Config = {
             return [{type: 'category', label: index.title, className, link: {type: 'doc', id}, items: rest}];
           },
           editUrl:
-            'https://github.com/muoup/cx/tree/docs/site/',
+            'https://github.com/muoup/chloro/tree/docs/site/',
         },
         blog: false,
         theme: {
@@ -105,7 +105,7 @@ const config: Config = {
           label: 'Standard Library',
         },
         {
-          href: 'https://github.com/muoup/cx',
+          href: 'https://github.com/muoup/chloro',
           label: 'GitHub',
           position: 'right',
         },
@@ -118,7 +118,7 @@ const config: Config = {
         {label: 'Language Spec', to: '/docs/spec/overview'},
         {label: 'Manual', to: '/docs/manual/overview'},
         {label: 'Standard Library', to: '/docs/stdlib'},
-        {label: 'GitHub', href: 'https://github.com/muoup/cx'},
+        {label: 'GitHub', href: 'https://github.com/muoup/chloro'},
       ],
       copyright: `© ${new Date().getFullYear()} Zachary Verlardi`,
     },

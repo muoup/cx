@@ -4,7 +4,7 @@ version = "0.0.1"
 schema_version = 1
 authors = ["Zachary Verlardi <zacharyverlardi@gmail.com>"]
 description = "Language Support for the Chloro Language"
-repository = "https://github.com/muoup/cx"
+repository = "https://github.com/muoup/chloro"
 languages = ["languages/chl"]
 
 [language_servers.chl-lsp]
