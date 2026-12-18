@@ -2,6 +2,7 @@ pub(crate) mod constructor;
 pub(crate) mod declaration;
 pub(crate) mod function;
 pub(crate) mod global;
+pub(crate) mod reify;
 pub(crate) mod types;
 mod interface;
 
@@ -24,24 +25,29 @@ pub fn lower_unit<'hmir>(
     env: &mut HMIREnvironment<'_, 'hmir>,
 ) -> CHLResult<()> {
     declaration::resolve(env, unit)?;
-    if env.settings().c_interface {
+    if env.c_interface {
         interface::collect(env, unit)?;
     }
 
     while let Some(generation) = env.generation_mut().next() {
         let function = env.generation().function(&generation);
-        match (generation, function) {
-            (Generation::Definition(def), _) => generate(def, env, None)?,
+        let result = match (generation, function) {
+            (Generation::Definition(def), _) => generate(def, env, None),
             (Generation::Template { def, comptime_bindings }, Some(function)) => {
                 let comptime_bindings = comptime_bindings.into_iter().map(Into::into).collect::<Vec<_>>();
-                generate(def, env, Some((function, &comptime_bindings)))?
+                generate(def, env, Some((function, &comptime_bindings)))
             }
             (Generation::Constructor { ty, variant }, Some(function)) => {
-                let lowered = constructor::lower(env, ty, variant, function)?;
-                env.module_mut().define_function(function, lowered);
+                constructor::lower(env, ty, variant, function)
+                    .map(|lowered| env.module_mut().define_function(function, lowered))
+            }
+            (Generation::Reify { ty, body }, Some(function)) => {
+                reify::lower(env, ty, body, function)
+                    .map(|lowered| env.module_mut().define_function(function, lowered))
             }
             (generation, None) => unreachable!("{generation:?} was requested undeclared"),
-        }
+        };
+        result.map_err(|error| env.generation().trace.annotate(error))?;
     }
 
     Ok(())
@@ -59,21 +65,28 @@ pub(crate) fn declare(
         return Ok(function);
     }
     let count = env.generation().requested_count();
-    let (name, original) = match &generation {
+    let (name, original, section) = match &generation {
         Generation::Template { def, .. } => {
             let source = env.symbols().resolve_definition(*def);
-            let original = declaration::link_name(source).expect("a template names a function");
-            (format!("{original}.__chl_specialize.{count}"), Some(original))
+            let original = declaration::link_name(*def, source).expect("a template names a function");
+            let section = declaration::section(source);
+            (
+                format!("{original}.__chl_specialize.{count}"),
+                Some(original),
+                section,
+            )
         }
         Generation::Constructor { ty, variant } => {
             let name = variant::field(env, *ty, *variant).name().expect("a variant is named");
-            (format!("{name}.__chl_variant.{count}"), None)
+            (format!("{name}.__chl_variant.{count}"), None, None)
         }
+        Generation::Reify { .. } => (format!("__chl_reify.{count}"), None, None),
         Generation::Definition(_) => unreachable!("a definition declares its own function"),
     };
     let prototype = MIRFnPrototype::new(
         lower_signature(env, signature, span)?,
         LinkageMode::Static,
+        section,
         CHLIdent::new(name),
         original,
     );
@@ -95,7 +108,7 @@ fn generate(
         .expect("symbol owner is available");
     let source = unit.resolve_def(id).expect("symbol exists");
     match declaration::canonical(source).kind() {
-        Some(HMIRDefKind::Function(_)) => {
+        HMIRDefKind::Function(_) => {
             let function = symbol::function(env, id)?;
             let standalone = function.signature().stage() == HMIRFunctionStage::Runtime
                 && !declaration::needs_specialization(&function)
@@ -107,12 +120,16 @@ fn generate(
                 None => vec![function.body().id(), function.signature().contract().body().id()],
                 Some(_) => Vec::new(),
             };
-            env.record_bodies(recorded);
+            if let Some(lsp) = env.lsp_mut() {
+                lsp.set_bodies(recorded);
+            }
             let lowered = function::lower(env, id, &function, template);
-            env.record_bodies(Vec::new());
+            if let Some(lsp) = env.lsp_mut() {
+                lsp.clear_bodies();
+            }
             lowered
         }
-        Some(HMIRDefKind::Global(_)) => global::lower(env, id),
-        Some(HMIRDefKind::ComptimeGlobal(_)) | None => Ok(()),
+        HMIRDefKind::Global(_) => global::lower(env, id),
+        HMIRDefKind::ComptimeGlobal(_) => Ok(()),
     }
 }

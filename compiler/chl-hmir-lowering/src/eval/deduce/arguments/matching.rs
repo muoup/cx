@@ -1,26 +1,21 @@
 use chl_hmir::{
-    HMIRDefID, HMIRFunction,
+    HMIRFunction, HMIRFunctionStage,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        HMIRExprType, HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
-        aggregate::{HMIRDeclaredMove, HMIRTypeSemantics},
+        HMIRExprType, HMIRExprTypeKind, HMIRNominal, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
         context::HMIRTypeContext,
         intrinsic::HMIRIntWidth,
     },
 };
 use chl_log::{CHLResult, catalogue::mir};
 use chl_tokens::TokenRange;
-use chl_util::identifier::CHLIdent;
 
 use crate::{
     env::function::LocalLoweringContext,
     eval::{
         call::{self, dependent::Frame},
-        deduce::{
-            self,
-            pattern::{AliasScope, Form},
-        },
-        eval, symbol, types,
+        deduce::pattern::{self, Form},
+        eval, name, staged, symbol, types,
     },
     log::hmir_error,
     value::{self, HMIRValue},
@@ -43,7 +38,7 @@ pub(super) fn unify(
         HMIRExprKind::Local(_) => {
             if let Some(index) = parameter(deduction.function, form) {
                 let actual = argument_type(context, form, actual, span);
-                let actual = deduce::type_constant(context, actual, span);
+                let actual = name::type_value(context, actual, span);
                 record(deduction, context, frame, index, actual, span)?;
             }
             Ok(())
@@ -64,116 +59,60 @@ pub(super) fn unify(
                 return Ok(());
             };
             let function = symbol::function(context.env_mut(), def)?;
-            let pattern = CallPattern {
-                form,
-                def,
-                function: &function,
-                curried,
+            let instance = instance(context, def, actual).or_else(|| {
+                let inner = context.env().reference_inner(actual).filter(|_| form.argument)?;
+                instance(context, def, inner)
+            });
+            let root = function.structural_body().filter(|_| instance.is_none());
+            if instance.is_none() && root.is_none() {
+                return Ok(());
+            }
+            let name = symbol::name(context.env(), def);
+            if root.is_some() && form.scope.is_some_and(|scope| scope.contains(def)) {
+                let subject = format!("transparent type alias '{name}'");
+                return Err(hmir_error(span, &mir::DEPENDENCY_CYCLE, subject));
+            }
+            let (arguments, partial) = call::bind(
+                Some(&function),
+                function.signature(),
+                &curried,
+                form.body,
                 args,
                 named,
-            };
-            match function.structural_body() {
-                Some(root) => unfold(deduction, context, frame, pattern, root, actual, span),
-                None => match_instance(deduction, context, frame, pattern, actual, span),
+                &name,
+                form.body.expr(form.expr).span(),
+            )?;
+            if partial {
+                return Ok(());
             }
-        }
-        HMIRExprKind::Type(ty) => {
-            let actual = if matches!(ty.kind(), HMIRExprTypeKind::ReferenceTo { .. }) {
-                actual
-            } else {
-                argument_type(context, form, actual, span)
+            if let Some(instance) = instance {
+                return match_instance(deduction, context, frame, form, arguments, instance, span);
+            }
+            let scope = pattern::bind_alias(form, def, &function, &curried, arguments);
+            let expanded = Form {
+                body: function.body(),
+                expr: root.expect("a constructor match without an instance has a structural body"),
+                scope: Some(&scope),
+                source: Some(def.brand()),
+                argument: form.argument,
+                eta: form.eta,
             };
-            structure(deduction, context, frame, form, ty, actual, span)
+            unify(deduction, context, frame, expanded, actual, span)
         }
+        HMIRExprKind::Type(ty) => structure(deduction, context, frame, form, ty, actual, span),
         _ => Ok(()),
     }
-}
-
-struct CallPattern<'a> {
-    form: Form<'a>,
-    def: HMIRDefID,
-    function: &'a HMIRFunction,
-    curried: Vec<Option<HMIRValue>>,
-    args: &'a [HMIRExprID],
-    named: &'a [(CHLIdent, HMIRExprID)],
-}
-
-fn unfold(
-    deduction: &mut Deduction,
-    context: &mut LocalLoweringContext,
-    frame: &mut Frame,
-    pattern: CallPattern<'_>,
-    root: HMIRExprID,
-    actual: HMIRTypeID,
-    span: &TokenRange,
-) -> CHLResult<()> {
-    let CallPattern {
-        form,
-        def,
-        function,
-        ..
-    } = pattern;
-    if form.scope.is_some_and(|scope| scope.contains(def)) {
-        let subject = format!(
-            "transparent type alias '{}'",
-            symbol::name(context.env(), def)
-        );
-        return Err(hmir_error(span, &mir::DEPENDENCY_CYCLE, subject));
-    }
-
-    let Some(arguments) = try_align(context, &pattern)? else {
-        return Ok(());
-    };
-    let arguments = arguments
-        .into_iter()
-        .enumerate()
-        .map(|(index, arg)| {
-            if let Some(arg) = arg {
-                Some(form.at(arg))
-            } else if pattern.curried.get(index).is_some_and(Option::is_some) {
-                None
-            } else {
-                function.prototype().params()[index]
-                    .default()
-                    .map(|expr| Form {
-                        source: Some(def.brand()),
-                        ..Form::new(function.prototype().defaults(), expr)
-                    })
-            }
-        })
-        .collect();
-    let scope = AliasScope {
-        def,
-        function,
-        arguments,
-        parent: form.scope,
-    };
-    let expanded = Form {
-        body: function.body(),
-        expr: root,
-        scope: Some(&scope),
-        source: Some(def.brand()),
-        argument: form.argument,
-    };
-    unify(deduction, context, frame, expanded, actual, span)
 }
 
 fn match_instance(
     deduction: &mut Deduction,
     context: &mut LocalLoweringContext,
     frame: &mut Frame,
-    pattern: CallPattern<'_>,
-    actual: HMIRTypeID,
+    form: Form<'_>,
+    arguments: Vec<Option<HMIRExprID>>,
+    instance: Vec<HMIRValue>,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    let form = pattern.form;
-    let actual = argument_type(context, form, actual, span);
-    let Some(instance) = instance(context, pattern.def, actual) else {
-        return Ok(());
-    };
-    let Some(arguments) = try_align(context, &pattern)? else {
-        return Ok(());
-    };
     for (arg, actual) in arguments.into_iter().zip(instance) {
         let Some(arg) = arg else {
             continue;
@@ -189,24 +128,6 @@ fn match_instance(
         }
     }
     Ok(())
-}
-
-fn try_align(
-    context: &LocalLoweringContext,
-    pattern: &CallPattern<'_>,
-) -> CHLResult<Option<Vec<Option<HMIRExprID>>>> {
-    let span = pattern.form.body.expr(pattern.form.expr).span();
-    let (arguments, partial) = call::bind(
-        Some(pattern.function),
-        pattern.function.signature(),
-        &pattern.curried,
-        pattern.form.body,
-        pattern.args,
-        pattern.named,
-        &symbol::name(context.env(), pattern.def),
-        span,
-    )?;
-    Ok((!partial).then_some(arguments))
 }
 
 fn argument_type(
@@ -231,15 +152,28 @@ fn structure(
     actual: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<()> {
+    let actual = match ty.kind() {
+        HMIRExprTypeKind::ReferenceTo { .. } | HMIRExprTypeKind::Staged(..) => actual,
+        _ => argument_type(context, form, actual, span),
+    };
     let env = context.env();
     let transparent = form.scope.is_some() || deduction.function.transparent_body().is_some();
     let (inner, actual) = match ty.kind() {
-        HMIRExprTypeKind::PointerTo(inner) => {
-            let actual = match env.resolve_kind(env.referent(actual)) {
-                HMIRTypeKind::Function { .. } => Some(env.referent(actual)),
-                _ => env
-                    .pointer_inner(actual)
-                    .or_else(|| env.array_inner(actual)),
+        HMIRExprTypeKind::PointerTo { inner, kind } => {
+            let actual = match env.resolve_kind(actual) {
+                HMIRTypeKind::PointerTo {
+                    inner,
+                    kind: actual_kind,
+                } if actual_kind == kind || form.argument && actual_kind >= kind => Some(*inner),
+                _ if *kind == PointerKind::Standard => {
+                    let base = env.referent(actual);
+                    if env.is_function(base) {
+                        Some(base)
+                    } else {
+                        env.array_inner(actual)
+                    }
+                }
+                _ => None,
             };
             (*inner, actual)
         }
@@ -277,25 +211,41 @@ fn structure(
         HMIRExprTypeKind::Undefined(HMIRUndefined::Array { element }) if transparent => {
             (*element, env.array_inner(actual))
         }
-        HMIRExprTypeKind::Struct { fields }
-        | HMIRExprTypeKind::Union { fields }
-        | HMIRExprTypeKind::TaggedUnion { fields } if transparent => {
+        HMIRExprTypeKind::Struct { fields, packed }
+        | HMIRExprTypeKind::Union { fields, packed }
+            if transparent =>
+        {
             let actual_fields = match (ty.kind(), env.resolve_kind(actual)) {
-                (HMIRExprTypeKind::Struct { .. }, HMIRTypeKind::Struct { fields })
-                | (HMIRExprTypeKind::Union { .. }, HMIRTypeKind::Union { fields })
-                | (HMIRExprTypeKind::TaggedUnion { .. }, HMIRTypeKind::TaggedUnion { fields }) => fields,
+                (
+                    HMIRExprTypeKind::Struct { .. },
+                    HMIRTypeKind::Struct {
+                        fields,
+                        packed: actual_packed,
+                    },
+                )
+                | (
+                    HMIRExprTypeKind::Union { .. },
+                    HMIRTypeKind::Union {
+                        fields,
+                        packed: actual_packed,
+                    },
+                ) if packed == actual_packed => fields,
                 _ => return Ok(()),
             };
-            let HMIRDeclaredMove::Explicit(move_semantics) = ty.semantics().move_semantics else {
+            if !ty.traits().copy_from.is_empty() {
                 return Ok(());
-            };
-            let actual_semantics = env.semantics(actual);
-            if env.strong_identifier(actual).is_some()
-                || move_semantics != actual_semantics.move_semantics
-                || ty.semantics().unsafe_move != actual_semantics.unsafe_move
+            }
+            let declared_traits = ty.traits().explicit;
+            let actual_traits = env.traits(actual);
+            if env.strong_id(actual).is_some()
+                || declared_traits.move_semantics != actual_traits.move_semantics
+                || declared_traits.unsafe_move != actual_traits.unsafe_move
+                || declared_traits.comptime != actual_traits.comptime
                 || fields.len() != actual_fields.len()
                 || fields.iter().zip(actual_fields).any(|(pattern, actual)| {
-                    pattern.name() != actual.name() || pattern.bit_width() != actual.bit_width()
+                    pattern.name() != actual.name()
+                        || pattern.bit_width() != actual.bit_width()
+                        || pattern.has_payload() != actual.has_payload()
                 })
             {
                 return Ok(());
@@ -307,27 +257,71 @@ fn structure(
             }
             return Ok(());
         }
-        HMIRExprTypeKind::Nominal { inner, .. } => {
-            let declared = ty.semantics();
-            if declared.unsafe_move || declared.move_semantics != HMIRDeclaredMove::default() {
+        HMIRExprTypeKind::TaggedUnion { fields } if transparent => {
+            let HMIRTypeKind::TaggedUnion {
+                fields: actual_fields,
+            } = env.resolve_kind(actual)
+            else {
+                return Ok(());
+            };
+            if !ty.traits().copy_from.is_empty() {
                 return Ok(());
             }
-            let qualifiers = HMIRTypeSemantics {
-                constant: declared.constant,
-                volatile: declared.volatile,
-                ..Default::default()
-            };
+            let declared_traits = ty.traits().explicit;
+            let actual_traits = env.traits(actual);
+            if env.strong_id(actual).is_some()
+                || declared_traits.move_semantics != actual_traits.move_semantics
+                || declared_traits.unsafe_move != actual_traits.unsafe_move
+                || declared_traits.comptime != actual_traits.comptime
+                || fields.len() != actual_fields.len()
+                || fields.iter().zip(actual_fields).any(|(pattern, actual)| {
+                    pattern.name() != actual.name()
+                        || pattern.bit_width() != actual.bit_width()
+                        || pattern.has_payload() != actual.has_payload()
+                })
+            {
+                return Ok(());
+            }
+
+            let actual_types = actual_fields.iter().map(|field| *field.ty()).collect::<Vec<_>>();
+            for (pattern, actual) in fields.iter().zip(actual_types) {
+                unify(deduction, context, frame, form.at(*pattern.ty()), actual, span)?;
+            }
+            return Ok(());
+        }
+        HMIRExprTypeKind::Nominal(HMIRNominal::Qualified(inner)) => {
+            if !ty.traits().is_empty() {
+                return Ok(());
+            }
             (
                 *inner,
-                Some(types::qualify::remove(context, actual, qualifiers, span)),
+                Some(types::qualify::remove(context, actual, ty.qualifiers(), span)),
             )
         }
-        HMIRExprTypeKind::Staged(inner) => {
-            let actual = match env.resolve_kind(actual) {
-                HMIRTypeKind::Staged(inner) => *inner,
-                _ => actual,
+        HMIRExprTypeKind::Nominal(HMIRNominal::Aligned { inner, .. }) => {
+            (*inner, Some(types::qualify::unalign(context, actual, span)))
+        }
+        HMIRExprTypeKind::Staged(inner, _) => {
+            let shape = if form.argument {
+                env.referent(actual)
+            } else {
+                actual
             };
-            (*inner, Some(actual))
+            let mut inner = form.at(*inner);
+            let actual = match env.resolve_kind(shape) {
+                HMIRTypeKind::Staged(inner_ty, _) => {
+                    inner.argument = form.argument;
+                    *inner_ty
+                }
+                HMIRTypeKind::Function { signature, .. } if form.eta => {
+                    staged::eta_result(env, signature, 0).unwrap_or(actual)
+                }
+                _ => {
+                    inner.argument = form.argument;
+                    actual
+                }
+            };
+            return unify(deduction, context, frame, inner, actual, span);
         }
         HMIRExprTypeKind::Function { signature, .. } => {
             let actual = env
@@ -351,16 +345,25 @@ fn structure(
                     context,
                     frame,
                     form.at(*param.ty()),
-                    *actual.ty(),
+                    if frame.lift.is_some() { staged::unlift(context.env(), *actual.ty()) } else { *actual.ty() },
                     span,
                 )?;
             }
+            let result = if form.eta
+                && signature.stage() == HMIRFunctionStage::Comptime
+                && let Some(result) =
+                    staged::eta_result(context.env(), &actual, signature.params().len())
+            {
+                staged::lift(context.env_mut(), result, span)?
+            } else {
+                if frame.lift.is_some() { staged::unlift(context.env(), *actual.return_type()) } else { *actual.return_type() }
+            };
             return unify(
                 deduction,
                 context,
                 frame,
                 form.at(*signature.return_type()),
-                *actual.return_type(),
+                result,
                 span,
             );
         }
@@ -376,5 +379,9 @@ fn parameter(function: &HMIRFunction, form: Form<'_>) -> Option<usize> {
     let HMIRExprKind::Local(local) = form.body.expr(form.expr).kind() else {
         return None;
     };
-    function.params().iter().position(|param| param == local)
+    let index = function.params().iter().position(|param| param == local)?;
+    function.prototype().params()[index]
+        .deduction_site()
+        .is_none_or(|site| site == form.expr)
+        .then_some(index)
 }

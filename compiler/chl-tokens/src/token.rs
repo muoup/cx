@@ -427,6 +427,7 @@ pub enum PunctuatorType {
     Period,
     QuestionMark,
     Hash,
+    Dollar,
 
     Apostrophe,
 
@@ -448,6 +449,7 @@ impl PunctuatorType {
             PunctuatorType::Period => ".",
             PunctuatorType::QuestionMark => "?",
             PunctuatorType::Hash => "#",
+            PunctuatorType::Dollar => "$",
             PunctuatorType::Apostrophe => "'",
             PunctuatorType::ThickArrow => "=>",
         }
@@ -487,18 +489,19 @@ pub enum KeywordType {
 
     Sizeof,
     Alignof,
+    Alignas,
     Offsetof,
 
     // Chloro Specific
     Import,
     As,
     Strong,
-    Weak,
     Template,
     Class,
     Match,
     Yield,
     Comptime,
+    Constexpr,
     Type,
     Fn,
     Emit,
@@ -550,29 +553,19 @@ impl IntrinsicType {
 /// A declaration attribute the compiler understands. The lexer condenses GNU
 /// `__attribute__((...))` lists and C keywords such as `_Noreturn` into these,
 /// dropping any attribute it does not recognize.
-#[derive(Debug, PartialEq, Copy, Clone)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum AttributeType {
     Noreturn,
+    Packed,
+    Section(String),
 }
 
 impl AttributeType {
-    /// Resolves a GNU attribute name, accepting both the plain and the
-    /// reserved `__name__` spelling.
-    pub fn from_gnu_name(name: &str) -> Option<Self> {
-        let name = name
-            .strip_prefix("__")
-            .and_then(|name| name.strip_suffix("__"))
-            .unwrap_or(name);
-
-        match name {
-            "noreturn" => Some(AttributeType::Noreturn),
-            _ => None,
-        }
-    }
-
-    pub fn as_str(&self) -> &'static str {
+    pub fn as_str(&self) -> &str {
         match self {
             AttributeType::Noreturn => "noreturn",
+            AttributeType::Packed => "packed",
+            AttributeType::Section(name) => name.as_str(),
         }
     }
 }
@@ -598,12 +591,12 @@ impl TokenKind {
                     KeywordType::Import => "import",
                     KeywordType::As => "as",
                     KeywordType::Strong => "strong",
-                    KeywordType::Weak => "weak",
                     KeywordType::Template => "template",
                     KeywordType::Class => "class",
                     KeywordType::Match => "match",
                     KeywordType::Yield => "yield",
                     KeywordType::Comptime => "comptime",
+                    KeywordType::Constexpr => "constexpr",
                     KeywordType::Type => "type",
                     KeywordType::Fn => "fn",
                     KeywordType::Emit => "emit",
@@ -629,8 +622,10 @@ impl TokenKind {
             other => other,
         }
     }
+}
 
-    pub fn from_str(str: String) -> TokenKind {
+impl From<String> for TokenKind {
+    fn from(str: String) -> TokenKind {
         match str.trim() {
             "if" => TokenKind::Keyword(KeywordType::If),
             "else" => TokenKind::Keyword(KeywordType::Else),
@@ -668,7 +663,8 @@ impl TokenKind {
             "signed" => TokenKind::Intrinsic(IntrinsicType::Signed),
             "register" => TokenKind::Keyword(KeywordType::Register),
             "sizeof" => TokenKind::Keyword(KeywordType::Sizeof),
-            "alignof" => TokenKind::Keyword(KeywordType::Alignof),
+            "alignof" | "_Alignof" => TokenKind::Keyword(KeywordType::Alignof),
+            "alignas" | "_Alignas" => TokenKind::Keyword(KeywordType::Alignas),
             "__builtin_offsetof" => TokenKind::Keyword(KeywordType::Offsetof),
 
             "public" => TokenKind::Specifier(SpecifierType::Public),
@@ -686,7 +682,6 @@ impl TokenKind {
             "import" => TokenKind::Keyword(KeywordType::Import),
             "as" => TokenKind::Keyword(KeywordType::As),
 
-            "weak" => TokenKind::Keyword(KeywordType::Weak),
             "move" => TokenKind::Operator(OperatorType::Move),
 
             "template" => TokenKind::Keyword(KeywordType::Template),
@@ -696,6 +691,7 @@ impl TokenKind {
             "match" => TokenKind::Keyword(KeywordType::Match),
             "yield" => TokenKind::Keyword(KeywordType::Yield),
             "comptime" => TokenKind::Keyword(KeywordType::Comptime),
+            "constexpr" => TokenKind::Keyword(KeywordType::Constexpr),
             "type" => TokenKind::Keyword(KeywordType::Type),
             "fn" => TokenKind::Keyword(KeywordType::Fn),
             "emit" => TokenKind::Keyword(KeywordType::Emit),

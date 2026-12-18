@@ -13,11 +13,11 @@ pub(crate) use matching::eval_match;
 pub(crate) use switch::{eval_case, eval_switch, seek};
 
 use chl_hmir::{
-    HMIRBinaryOp, HMIRBodyContext, HMIRControlOp,
+    HMIRBodyContext, HMIRControlOp,
     expr::HMIRExprID,
-    ty::{HMIRTypeID, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
+    ty::{HMIRTypeID, HMIRTypeKind, PointerKind, aggregate::HMIRTypeQualifiers, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
-use chl_mir::{MIRBasicBlockID, MIRValue};
+use chl_mir::MIRBasicBlockID;
 use chl_tokens::TokenRange;
 
 use crate::{
@@ -60,12 +60,6 @@ pub(crate) fn eval_control(
                 eval_expected(context, body, *operand, expected)
             })
         }
-        HMIRControlOp::Escape(operand) => {
-            let expectations = context.expectations().allowing_escape();
-            flow::scoped(context, expectations, |context| {
-                eval_expected(context, body, *operand, expected)
-            })
-        }
         HMIRControlOp::Unreachable => todo!("HMIRControlOp::Unreachable"),
     }
 }
@@ -103,7 +97,7 @@ fn branch(
 ) -> EvalResult<Evaluation<HMIRValue>> {
     match context.context() {
         FnContext::Comptime(_) => {
-            let condition = eval(context, body, condition)?.ready()?;
+            let condition = eval_truthy(context, body, body.expr(condition).span(), condition)?.ready()?;
 
             match (comptime_truth(&condition), else_branch) {
                 (true, Some(_)) => eval_scoped(context, body, then_branch, false, expected),
@@ -127,8 +121,9 @@ fn branch(
             };
 
             let declared = context.runtime().declared_places();
-            let condition = eval_condition(context, body, condition)?.ready()?;
-            emit::runtime::flow::branch(context, condition, then_block, else_block, span);
+            let cond_span = body.expr(condition).span();
+            let condition = eval_truthy(context, body, cond_span, condition)?.ready()?;
+            emit::runtime::flow::branch(context, &condition, then_block, else_block, span)?;
 
             emit::runtime::flow::switch_to(context, then_block);
             let place = else_branch.is_some();
@@ -215,6 +210,16 @@ pub(crate) fn merge(
             }
         }
     };
+    if let Some(ty) = ty
+        && matches!(context.env().resolve_kind(ty), HMIRTypeKind::Type(_))
+    {
+        return Err(crate::log::hmir_error(
+            span,
+            &chl_log::catalogue::typecheck::COMPTIME_ONLY_TYPE,
+            types::name(context.env(), ty),
+        )
+        .into());
+    }
     let result = match ty {
         Some(ty) => Some(emit::storage::scratch(context, ty, span)?),
         None => None,
@@ -265,6 +270,23 @@ fn merged_type(
                 let right = types::qualify::value(context, ty, span);
                 let env = context.env();
                 match (env.pointer_inner(left), env.pointer_inner(right)) {
+                    (Some(lhs), Some(rhs))
+                        if env.is_str(lhs) && env.is_str(rhs)
+                            && env.pointer_kind(left) == Some(PointerKind::Ref)
+                            && env.pointer_kind(right) == Some(PointerKind::Ref)
+                            && env.strong_id(lhs).is_none()
+                            && env.strong_id(rhs).is_none() =>
+                    {
+                        let (lhs, rhs) = (env.qualifiers(lhs), env.qualifiers(rhs));
+                        let qualifiers = HMIRTypeQualifiers {
+                            constant: lhs.constant || rhs.constant,
+                            volatile: lhs.volatile || rhs.volatile,
+                            restrict: false,
+                        };
+                        let ty = types::realize(context.env_mut(), HMIRTypeKind::Str(None), span);
+                        let ty = types::qualify::specify(context, ty, qualifiers, span);
+                        types::pointer(context.env_mut(), ty, PointerKind::Ref, span)
+                    }
                     (Some(left), Some(right)) => coerce::pointer(context, left, right, span),
                     _ => coerce::promotion::common(context, current, ty, span).unwrap_or(current),
                 }
@@ -278,20 +300,7 @@ pub(super) fn comptime_truth(condition: &HMIRValue) -> bool {
     value::as_int(condition).expect("a comptime condition reads as an integer constant") != 0
 }
 
-fn eval_condition(
-    context: &mut LocalLoweringContext,
-    body: &HMIRBodyContext,
-    condition: HMIRExprID,
-) -> EvalResult<Evaluation<MIRValue>> {
-    let span = body.expr(condition).span();
-    let value = eval(context, body, condition)?.ready()?;
-    let value = coerce::condition(context, value, span)?;
-    Ok(Evaluation::Ready(emit::runtime::value(
-        context, &value, span,
-    )?))
-}
-
-fn logical_operand(
+fn eval_truthy(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     span: &TokenRange,
@@ -305,30 +314,28 @@ pub(crate) fn eval_short_circuit(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     span: &TokenRange,
-    op: HMIRBinaryOp,
+    or: bool,
     lhs: HMIRExprID,
     rhs: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let left = logical_operand(context, body, span, lhs)?.ready()?;
-    let or = op == HMIRBinaryOp::LOr;
+    let left = eval_truthy(context, body, span, lhs)?.ready()?;
     if !context.is_runtime() {
         return match comptime_truth(&left) == or {
             true => Ok(Evaluation::Ready(left)),
-            false => logical_operand(context, body, span, rhs),
+            false => eval_truthy(context, body, span, rhs),
         };
     }
 
-    let condition = emit::runtime::value(context, &left, span)?;
     let rhs_block = emit::runtime::flow::block(context, "logical.rhs");
     let short_block = emit::runtime::flow::block(context, "logical.short");
     let merge = emit::runtime::flow::block(context, "logical.merge");
     match or {
-        true => emit::runtime::flow::branch(context, condition, short_block, rhs_block, span),
-        false => emit::runtime::flow::branch(context, condition, rhs_block, short_block, span),
+        true => emit::runtime::flow::branch(context, &left, short_block, rhs_block, span)?,
+        false => emit::runtime::flow::branch(context, &left, rhs_block, short_block, span)?,
     }
 
     emit::runtime::flow::switch_to(context, rhs_block);
-    let right = flow::catch_diverged(logical_operand(context, body, span, rhs))?.ready()?;
+    let right = flow::catch_diverged(eval_truthy(context, body, span, rhs))?.ready()?;
     let ty = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
     let result = emit::storage::scratch(context, ty, span)?;
     if let Some(right) = right {

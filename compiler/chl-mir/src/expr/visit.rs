@@ -132,19 +132,20 @@ pub fn visit_bindable_uses(kind: &MIRInstructionKind, mut visit: impl FnMut(MIRB
                 }
             },
             MIRIntrinsic::Internal(op) => match op {
-                MIRInternalIntrinsic::AdoptPlace { address, .. } => visit_value(address, visit),
+                MIRInternalIntrinsic::AdoptPlace { address: value, .. } |
+                MIRInternalIntrinsic::ReferenceAddress { reference: value, .. } |
+                MIRInternalIntrinsic::ArrayAddress { array: value, .. } |
+                MIRInternalIntrinsic::Bitcast { value, .. } |
+                MIRInternalIntrinsic::Assert { condition: value, .. } |
+                MIRInternalIntrinsic::Assume { condition: value } => visit_value(value, visit),
+                
                 MIRInternalIntrinsic::PlaceAddress { place, .. } => {
                     visit(MIRBindable::Place(*place))
                 }
-                MIRInternalIntrinsic::ReferenceAddress { reference, .. } => {
-                    visit_value(reference, visit)
-                }
-                MIRInternalIntrinsic::ArrayAddress { array, .. } => visit_value(array, visit),
+
                 MIRInternalIntrinsic::StringAddress { .. }
-                | MIRInternalIntrinsic::GlobalAddress { .. } => {}
-                MIRInternalIntrinsic::Bitcast { value: input, .. } => visit_value(input, visit),
-                MIRInternalIntrinsic::Assert { condition, .. }
-                | MIRInternalIntrinsic::Assume { condition } => visit_value(condition, visit),
+                | MIRInternalIntrinsic::GlobalAddress { .. }
+                | MIRInternalIntrinsic::Trap => {}
             },
             MIRIntrinsic::VA(op) => match op {
                 MIRVAIntrinsic::VaStart { list, last } => {

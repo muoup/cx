@@ -9,12 +9,12 @@ pub(crate) fn resolve(
     data: &mut ParserData,
     prototype: &mut HIRFunctionPrototype,
     file_scope: bool,
-) {
+) -> HIRSymbolNameScheme {
     if !data.c_mode {
-        return;
+        return data.naming(prototype.linkage);
     }
     let HIRFunctionKind::Standard(name) = &prototype.kind else {
-        return;
+        return data.naming(prototype.linkage);
     };
     let name = QualifiedName::new(
         data.pp_contents.module_symbols.namespace.clone(),
@@ -25,14 +25,10 @@ pub(crate) fn resolve(
     {
         prototype.linkage = LinkageMode::Static;
     }
-    prototype.symbol_naming = if prototype.linkage == LinkageMode::Static {
-        HIRSymbolNameScheme::Namespaced
-    } else {
-        HIRSymbolNameScheme::Unmangled
-    };
     if file_scope {
         data.c_function_linkages
             .entry(name)
             .or_insert(prototype.linkage);
     }
+    data.naming(prototype.linkage)
 }

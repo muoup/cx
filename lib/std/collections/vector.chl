@@ -1,4 +1,12 @@
-import std::{memory::allocation, collections::span, optional, panic} as std;
+import std::{
+    optional, panic, functional,
+    stream::pull,
+    memory::{
+        allocation, allocator, 
+        allocator::heap
+    }, 
+    collections::span, 
+} as std;
 
 #include <string.h>
 
@@ -6,100 +14,128 @@ comptime usize initialization_size = 4;
 
 public:
 
-comptime bool valid_vector_inner(comptime type T) => !@type.is_reference(T) && !@type.is_const(T);
+comptime bool vector::valid_inner(comptime type T) => !@type.is_reference(T) && !@type.is_const(T);
 
-comptime type vector(comptime type T, comptime std::allocator A = std::heap_allocator)
-where pre: (@unsafe(valid_vector_inner(T)))
-=> @strong struct : @nodrop {
-    void* data;
-    usize length;
-    usize capacity;
-};
+comptime auto vector::allocator_type(type T) -> type
+    => std::allocator(@builtin.align_of(T));
 
-vector(T, .A = A) vector::new(comptime type T, comptime std::allocator A = std::heap_allocator)
+comptime auto vector::default_allocator(type T) -> @type(vector::allocator_type(T))
+    => std::heap_allocator(@builtin.align_of(T));
+
+comptime type vector(type T, std::allocator(@builtin.align_of(T)) A = vector::default_allocator(T))
+    where 
+        pre: (@unsafe(vector::valid_inner(T))),
+    = @strong struct : @nodrop {
+        std::allocation(A) alloc;
+        usize length;
+    };
+
+vector(T, .A = A) vector::new(
+    comptime type T, 
+    comptime vector::allocator_type(T) A = vector::default_allocator(T),
+)
     => vector::with_capacity(T, .A = A, initialization_size);
 
 vector(T, .A = A) vector::with_capacity(
-    comptime type T, comptime std::allocator A = std::heap_allocator, usize capacity
+    comptime type T, 
+    comptime vector::allocator_type(T) A = vector::default_allocator(T), 
+    usize capacity
 ) {
-    auto block = std::allocate(A, allocation_size(T, capacity), .alignment = @type.align_of(T));
-    void* data = block.data;
-    @leak(block);
-    return { data, 0, capacity };
+    auto alloc = std::allocate(A, allocation_size(T, capacity));
+    return { move alloc, 0 };
 }
 
 usize vector::length(vector(_, .A = _)& this) => this.length;
+usize vector::capacity(vector(_: T, .A = _)& this) => this.alloc.size / sizeof(T);
 
 void vector::drop(vector(_: T, .A = _: A) this)
-where pre: (!@type.is_nodrop(T))
+    where pre: (!@type.is_nodrop(T))
 {
-    release(T, A, this.data, this.capacity);
-    @leak(this);
+    @unpack(move this) {
+        alloc: alloc,
+        length: length
+    };
+
+    move alloc |> std::deallocate();
 }
 
-void vector::drop_with(vector(_: T, .A = _: A) this, comptime fn destructor(^T) -> ^void) {
+void vector::drop_with(vector(_: T, .A = _: A) this, comptime fn destructor(+^T) -> +^void) {
     for (usize i = 0; i < this.length; i++) {
-        T value = @adopt(this |> vector::at(i));
+        T value = @ownership.adopt(this |> vector::at(i));
         move value |> destructor();
     }
 
-    release(T, A, this.data, this.capacity);
-    @leak(this);
+    @unpack(move this) {
+        alloc: alloc,
+        length: length
+    };
+
+    move alloc |> std::deallocate();
 }
 
 void vector::reserve(vector(_: T, .A = _: A)& this, usize capacity)
 where pre: (!@type.is_unsafe_move(T))
 {
-    if (capacity <= this.capacity) return;
+    if (capacity <= this |> vector::capacity()) return;
 
-    std::allocation(A, .alignment = std::allocation_alignment(A, @type.align_of(T))) block = { this.data, allocation_size(T, this.capacity) };
-    std::resize(block, allocation_size(T, capacity));
-    this.data = block.data;
-    this.capacity = capacity;
-    @leak(block);
+    this.alloc |> std::resize(allocation_size(T, capacity));
 }
 
 void vector::push(vector(_: T, .A = _)& this, T object)
 where pre: (!@type.is_unsafe_move(T))
 {
-    if (this.length == this.capacity) {
-        usize capacity = this.capacity == 0 ? initialization_size : this.capacity * 2;
-        if (capacity <= this.capacity) std::panic("Vector capacity overflow");
+    if (this |> vector::length() == this |> vector::capacity()) {
+        usize capacity = this |> vector::capacity() == 0 ? initialization_size : this |> vector::capacity() * 2;
+        if (capacity <= this |> vector::capacity()) std::panic("Vector capacity overflow");
         vector::reserve(this, capacity);
     }
-    memcpy((T*) this.data + this.length, &object, sizeof(T));
+    memcpy((T*) this.alloc.data + this.length, &object, sizeof(T));
     this.length++;
-    @leak(object);
+    @ownership.leak(object);
 }
 
 std::opt(T) vector::pop(vector(_: T, .A = _)& this) {
     if (this.length == 0) return _::none();
 
-    T buffer = @adopt(((T*) this.data)[--this.length]);
+    T buffer = @ownership.adopt(((T*) this.alloc.data)[--this.length]);
     return _::some(move buffer);
 }
 
-std::opt(T&) vector::get(vector(_: T, .A = _)& this, usize index) {
+std::opt(T ref*) vector::get(vector(_: T, .A = _)& this, usize index) {
     if (index >= this.length) return _::none();
-    return _::some(((T*) this.data)[index]);
+    return _::some(&((T*) this.alloc.data)[index]);
 }
 
 T& vector::at(vector(_: T, .A = _)& this, usize index) {
     if (index >= this.length) std::panic("Attempted to index out of vector bounds");
-    return ((T*) this.data)[index];
+    return ((T*) this.alloc.data)[index];
 }
 
-std::span(T) vector::span(vector(_: T, .A = _)& this)
-    => std::span::new((T*) this.data, this.length);
+std::span(T) vector::as_span(vector(_: T, .A = _)& this)
+    => std::span::new((T*) this.alloc.data, this.length);
+
+comptime auto vector::pull_stream(^vector(_: T, .A = _)& this) -> std::pull_stream(std::span::pull_context(T), T ref*)
+    => emit (this |> vector::as_span())
+        |> std::span::pull_stream();
+
+comptime ^void vector::for_each(^vector(_: T, .A = _)& this, fn callback(+^T&) -> +^void)
+    => emit $ this
+        |> vector::pull_stream() 
+        |> std::pull_stream::for_each(|^T ref* item| => emit .{
+            T ref* ptr = item;
+            callback(emit *ptr);
+        });
 
 vector(@type.unqualify(T), .A = A) vector::from_span(
-    comptime std::allocator A = std::heap_allocator, std::span(_: T) this
+    comptime type T = _,
+    std::span(T) this,
+    comptime vector::allocator_type(T) A = vector::default_allocator(T)
 )
 where pre: (!@type.is_unsafe_move(T) && !@type.is_nodrop(T) && !@type.is_nocopy(T))
 {
     auto values = vector::with_capacity(@type.unqualify(T), .A = A, this.length);
     for (usize i = 0; i < this.length; i++) {
-        vector::push(values, @copy(this.data[i]));
+        vector::push(values, @ownership.copy(this.data[i]));
     }
     return move values;
 }
@@ -111,9 +147,4 @@ where pre: (sizeof(T) != 0)
 {
     if (capacity > ((usize) -1) / sizeof(T)) std::panic("Vector capacity overflow");
     return capacity * sizeof(T);
-}
-
-void release(comptime type T, comptime std::allocator A, void* data, usize capacity) {
-    std::allocation(A, .alignment = std::allocation_alignment(A, @type.align_of(T))) block = { data, allocation_size(T, capacity) };
-    std::deallocate(move block);
 }

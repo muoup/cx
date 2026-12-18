@@ -47,6 +47,8 @@ const config: Config = {
       {
         docs: {
           sidebarPath: './sidebars.ts',
+          docsRootComponent: "@site/src/components/DocsRoot",
+          exclude: ['manual/**'],
           sidebarCollapsible: false,
           // A generated directory's index page becomes the parent of the pages beside it
           async sidebarItemsGenerator({defaultSidebarItemsGenerator, ...args}) {
@@ -57,7 +59,8 @@ const config: Config = {
               return items;
             }
             const rest = items.filter((item) => !(item.type === 'doc' && item.id === id));
-            return [{type: 'category', label: index.title, link: {type: 'doc', id}, items: rest}];
+            const className = args.item.dirName === 'stdlib' ? 'chl-stdlib-tree' : undefined;
+            return [{type: 'category', label: index.title, className, link: {type: 'doc', id}, items: rest}];
           },
           editUrl:
             'https://github.com/muoup/cx/tree/docs/site/',
@@ -85,6 +88,12 @@ const config: Config = {
         },
         {
           type: 'docSidebar',
+          sidebarId: 'specSidebar',
+          position: 'left',
+          label: 'Language Spec',
+        },
+        {
+          type: 'docSidebar',
           sidebarId: 'manualSidebar',
           position: 'left',
           label: 'Manual',
@@ -106,6 +115,7 @@ const config: Config = {
       style: 'light',
       links: [
         {label: 'Guides', to: '/docs/getting-started'},
+        {label: 'Language Spec', to: '/docs/spec/overview'},
         {label: 'Manual', to: '/docs/manual/overview'},
         {label: 'Standard Library', to: '/docs/stdlib'},
         {label: 'GitHub', href: 'https://github.com/muoup/cx'},

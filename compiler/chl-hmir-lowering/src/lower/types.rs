@@ -1,7 +1,11 @@
 use chl_hir::ast::types::HIRTagKind;
 use chl_hmir::{
-    HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunctionStage, ty::{
-        HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRFieldDef, context::HMIRTypeContext, intrinsic::{HMIRFloatWidth, HMIRIntWidth},
+    HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunctionStage,
+    ty::{
+        HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+        aggregate::HMIRFieldDef,
+        context::HMIRTypeContext,
+        intrinsic::{HMIRFloatWidth, HMIRIntWidth},
     },
 };
 use chl_log::{
@@ -10,8 +14,8 @@ use chl_log::{
 };
 use chl_mir::{
     MIRField, MIRFloatType, MIRFnParam, MIRFnPrototype, MIRFnSignature, MIRIntType, MIRType,
-    MIRTypeLayout, MIRUndefined,
-    MIRTypeID, MIRTypeKind, MIRTypeMetadata, ty::interface::MTRegistry,
+    MIRTypeID, MIRTypeKind, MIRTypeLayout, MIRTypeMetadata, MIRUndefined,
+    ty::interface::MTRegistry,
 };
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
@@ -52,13 +56,14 @@ pub(crate) fn lower_prototype(
     span: &TokenRange,
 ) -> CHLResult<MIRFnPrototype> {
     let source = env.symbols().resolve_definition(def);
-    let symbol_name = declaration::link_name(source).expect("a prototype names a function");
+    let symbol_name = declaration::link_name(def, source).expect("a prototype names a function");
     let linkage = declaration::linkage(source);
+    let section = declaration::section(source);
     let value = symbol::value(env, def)?;
 
     if !types::runtime_function(env, env.referent(value.ty())) {
         let source = env.symbols().resolve_definition(def);
-        if let Some(HMIRDefKind::Function(function)) = declaration::canonical(source).kind()
+        if let HMIRDefKind::Function(function) = declaration::canonical(source).kind()
             && function.signature().stage() == HMIRFunctionStage::Runtime
         {
             return Err(hmir_error(
@@ -78,6 +83,7 @@ pub(crate) fn lower_prototype(
     Ok(MIRFnPrototype::new(
         lower_signature(env, &signature, span)?,
         linkage,
+        section,
         symbol_name,
         None,
     ))
@@ -98,55 +104,103 @@ pub(super) fn lower_representation(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<MIRTypeID> {
-    let underlying = env.underlying(ty);
+    let underlying = types::base_identity(env, ty);
     let metadata = lower_metadata(env, ty);
-    let base = match env.resolver().lowered_type(underlying) {
+    let alignment = env.alignment(ty).map(|a| a as u32);
+    let base = match env.resolver().lowered.types.get(&underlying).copied() {
         Some(id) => id,
         None => lower_underlying(env, underlying, span)?,
     };
 
-    let id = qualify(env, base, metadata);
-    if let Some(name) = env.resolver().type_name(underlying).cloned() {
+    let id = qualify(env, base, metadata, alignment);
+    if let Some(name) = types::symbol_name(env, underlying).cloned() {
         env.module_mut().name_type(id, name);
     }
     Ok(id)
 }
 
+pub(crate) fn lower_access_type(
+    env: &mut HMIREnvironment,
+    ty: HMIRTypeID,
+    unaligned: bool,
+    span: &TokenRange,
+) -> CHLResult<MIRTypeID> {
+    let lowered = lower_type(env, ty, span)?;
+    if !unaligned {
+        return Ok(lowered);
+    }
+    Ok(qualify(env, lowered, MIRTypeMetadata::UNALIGNED, None))
+}
+
+fn merge_alignment(a: Option<u32>, b: Option<u32>) -> Option<u32> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.max(y)),
+        (x, y) => x.or(y),
+    }
+}
+
 // C qualifies the elements of a qualified array rather than the array itself
-fn qualify(env: &mut HMIREnvironment, base: MIRTypeID, metadata: MIRTypeMetadata) -> MIRTypeID {
-    if metadata.is_empty() {
+fn qualify(
+    env: &mut HMIREnvironment,
+    base: MIRTypeID,
+    metadata: MIRTypeMetadata,
+    alignment: Option<u32>,
+) -> MIRTypeID {
+    if metadata.is_empty() && alignment.is_none() {
         return base;
     }
 
     let resolved = env.module().resolve_type(base);
+    let merged_align = merge_alignment(resolved.alignment(), alignment);
     match *resolved.kind() {
         MIRTypeKind::Array { length, inner } => {
-            let inner = qualify(env, inner, metadata);
-            env.module_mut()
-                .intern_type(MIRType::new(MIRTypeKind::Array { length, inner }))
+            let elem_meta = if metadata.contains(MIRTypeMetadata::UNALIGNED) {
+                let mut m = MIRTypeMetadata::NONE;
+                if metadata.contains(MIRTypeMetadata::CONST) {
+                    m = m.with(MIRTypeMetadata::CONST);
+                }
+                if metadata.contains(MIRTypeMetadata::VOLATILE) {
+                    m = m.with(MIRTypeMetadata::VOLATILE);
+                }
+                if metadata.contains(MIRTypeMetadata::RESTRICT) {
+                    m = m.with(MIRTypeMetadata::RESTRICT);
+                }
+                m
+            } else {
+                metadata
+            };
+            let outer_meta = if metadata.contains(MIRTypeMetadata::UNALIGNED) {
+                resolved.metadata().with(MIRTypeMetadata::UNALIGNED)
+            } else {
+                resolved.metadata()
+            };
+            let inner = qualify(env, inner, elem_meta, None);
+            let ty = MIRType::qualified(MIRTypeKind::Array { length, inner }, outer_meta)
+                .with_alignment(merged_align);
+            env.module_mut().intern_type(ty)
         }
-        
+
         MIRTypeKind::Undefined(MIRUndefined::Array { element, flexible }) => {
-            let element = qualify(env, element, metadata);
+            let element = qualify(env, element, metadata, None);
             let kind = MIRTypeKind::Undefined(MIRUndefined::Array { element, flexible });
-            env.module_mut().intern_type(MIRType::new(kind))
+            env.module_mut()
+                .intern_type(MIRType::new(kind).with_alignment(merged_align))
         }
 
         _ => {
-            // Specifiers are monotonic, thus if the to-be-added is a subset of the already added, we can
-            // just reuse the base.
-            if resolved.metadata().contains(metadata) {
+            if resolved.metadata().contains(metadata) && resolved.alignment() == merged_align {
                 return base;
             }
-            
-            if let Some(id) = env.module().qualified(base, metadata) {
+
+            if let Some(id) = env.module().qualified(base, metadata, alignment) {
                 return id;
             }
 
-            let ty = qualified_copy(env, base, metadata);
+            let ty = qualified_copy(env, base, metadata, alignment);
             let debug_name = env.module().debug_name(base).map(str::to_string);
             let id = env.module_mut().add_type(ty, debug_name);
-            env.module_mut().cache_qualified(base, metadata, id);
+            env.module_mut()
+                .cache_qualified(base, metadata, alignment, id);
 
             id
         }
@@ -154,23 +208,32 @@ fn qualify(env: &mut HMIREnvironment, base: MIRTypeID, metadata: MIRTypeMetadata
 }
 
 // A copy of an aggregate still being lowered is incomplete, and is redefined alongside it
-fn qualified_copy(env: &HMIREnvironment, base: MIRTypeID, metadata: MIRTypeMetadata) -> MIRType {
+fn qualified_copy(
+    env: &HMIREnvironment,
+    base: MIRTypeID,
+    metadata: MIRTypeMetadata,
+    alignment: Option<u32>,
+) -> MIRType {
     let resolved = env.module().resolve_type(base);
     MIRType::qualified(resolved.kind().clone(), resolved.metadata().with(metadata))
+        .with_alignment(merge_alignment(resolved.alignment(), alignment))
 }
 
 fn lower_metadata(
     env: &mut HMIREnvironment,
     ty: HMIRTypeID,
 ) -> MIRTypeMetadata {
-    let semantics = env.semantics(ty);
+    let qualifiers = env.qualifiers(ty);
     let mut metadata = MIRTypeMetadata::NONE;
 
-    if semantics.constant {
+    if qualifiers.constant {
         metadata = metadata.with(MIRTypeMetadata::CONST);
     }
-    if semantics.volatile {
+    if qualifiers.volatile {
         metadata = metadata.with(MIRTypeMetadata::VOLATILE);
+    }
+    if qualifiers.restrict {
+        metadata = metadata.with(MIRTypeMetadata::RESTRICT);
     }
 
     metadata
@@ -184,12 +247,12 @@ fn lower_underlying(
     validate(env, env.resolve_type_id(ty))?;
 
     let kind = match env.resolve_kind(ty).clone() {
-        HMIRTypeKind::Struct { fields } => {
-            let kind = |fields| MIRTypeKind::Structured { fields };
+        HMIRTypeKind::Struct { fields, packed } => {
+            let kind = |fields| MIRTypeKind::Structured { fields, packed };
             return lower_aggregate(env, ty, &fields, MIRUndefined::Struct, kind, span);
         }
-        HMIRTypeKind::Union { fields } => {
-            let kind = |variants| MIRTypeKind::Union { variants };
+        HMIRTypeKind::Union { fields, packed } => {
+            let kind = |variants| MIRTypeKind::Union { variants, packed };
             return lower_aggregate(env, ty, &fields, MIRUndefined::Union, kind, span);
         }
         HMIRTypeKind::TaggedUnion { fields } => {
@@ -204,12 +267,12 @@ fn lower_underlying(
             let debug_name = env.resolve_type_id(ty).debug_name().map(str::to_string);
             return Ok(lower_named(env, ty, undefined, debug_name));
         }
-        HMIRTypeKind::Nominal { .. } | HMIRTypeKind::Strong { .. } => {
+        HMIRTypeKind::Nominal(_) => {
             unreachable!("not a representation type")
         }
 
         HMIRTypeKind::Void | HMIRTypeKind::Unreachable => MIRTypeKind::Void,
-        HMIRTypeKind::Type | HMIRTypeKind::Staged(_) | HMIRTypeKind::Dependent => {
+        HMIRTypeKind::Type(_) | HMIRTypeKind::Staged(..) | HMIRTypeKind::Dependent => {
             unreachable!("comptime-only types are not lowered")
         }
         HMIRTypeKind::Str(Some(_)) => {
@@ -223,7 +286,7 @@ fn lower_underlying(
         HMIRTypeKind::Float(float) => MIRTypeKind::Float {
             ty: mir_float(float.width()),
         },
-        HMIRTypeKind::PointerTo(inner) => MIRTypeKind::PointerTo {
+        HMIRTypeKind::PointerTo { inner, .. } => MIRTypeKind::PointerTo {
             inner: lower_pointee(env, inner, span)?,
         },
         HMIRTypeKind::ReferenceTo { inner, .. } => MIRTypeKind::MemoryReference {
@@ -253,7 +316,7 @@ fn lower_underlying(
     };
 
     let id = env.module_mut().intern_type(MIRType::new(kind));
-    env.resolver_mut().cache_lowered(ty, id);
+    env.resolver_mut().lowered.types.insert(ty, id);
     Ok(id)
 }
 
@@ -277,7 +340,7 @@ fn lower_named(
     debug_name: Option<String>,
 ) -> MIRTypeID {
     let id = env.module_mut().add_type(lowered, debug_name);
-    env.resolver_mut().cache_lowered(ty, id);
+    env.resolver_mut().lowered.types.insert(ty, id);
     id
 }
 
@@ -316,8 +379,8 @@ fn lower_aggregate(
         .collect::<CHLResult<_>>()?;
 
     env.module_mut().define_type(id, MIRType::new(kind(fields)));
-    for (metadata, qualified) in env.module().qualifications(id).to_vec() {
-        let ty = qualified_copy(env, id, metadata);
+    for (metadata, alignment, qualified) in env.module().qualifications(id).to_vec() {
+        let ty = qualified_copy(env, id, metadata, alignment);
         env.module_mut().define_type(qualified, ty);
     }
     Ok(id)

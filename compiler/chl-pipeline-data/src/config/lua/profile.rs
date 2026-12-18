@@ -62,9 +62,9 @@ fn flag(lua: &Lua, value: &Value, what: &str) -> Result<bool> {
 }
 
 impl ProfileHandle {
-    fn update(&self, change: impl FnOnce(&mut ProfileSettings)) {
+    fn update<T>(&self, change: impl FnOnce(&mut ProfileSettings) -> T) -> T {
         let mut state = self.state.borrow_mut();
-        change(&mut state.packages[self.package].profiles[self.index].settings);
+        change(&mut state.packages[self.package].profiles[self.index].settings)
     }
 }
 
@@ -104,10 +104,11 @@ impl UserData for ProfileHandle {
             this.update(|settings| settings.no_analysis = Some(enabled));
             Ok(())
         });
-        methods.add_method("explicit_return", |lua, this, value: Value| {
-            let enabled = flag(lua, &value, "explicit_return")?;
-            this.update(|settings| settings.require_explicit_return = Some(enabled));
-            Ok(())
+        methods.add_method("strict", |lua, this, (name, enabled): (Value, Value)| {
+            let name = string(lua, &name, "strict flag")?;
+            let enabled = flag(lua, &enabled, "strict")?;
+            this.update(|settings| settings.strict_flags.set(&name, enabled))
+                .map_err(|message| fail(lua, message))
         });
         methods.add_method("define", |lua, this, (name, value): (Value, Value)| {
             if let Some(definition) = define(lua, &name, &value)? {

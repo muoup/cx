@@ -5,6 +5,8 @@ on:
     paths:
       - site/**
       - lib/std/**
+      - lib/core/**
+      - compiler/chl-doc/**
       - .github/workflows/pages.yml
   push:
     branches:
@@ -12,6 +14,8 @@ on:
     paths:
       - site/**
       - lib/std/**
+      - lib/core/**
+      - compiler/chl-doc/**
       - .github/workflows/pages.yml
 
 permissions:

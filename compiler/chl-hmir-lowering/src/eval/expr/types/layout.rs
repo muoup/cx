@@ -1,7 +1,8 @@
+mod symbolic;
+
 use chl_hmir::{
-    HMIRBodyContext,
-    expr::op::{HMIRMemberStep, HMIRTypeOp},
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
+    HMIRBodyContext, HMIRBuiltinOp, HMIRMemberStep,
+    ty::{HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
 };
 use chl_log::{
     CHLResult,
@@ -13,26 +14,77 @@ use chl_tokens::TokenRange;
 use crate::{
     emit::comptime::int,
     env::{
+        HMIREnvironment,
         function::{
             LocalLoweringContext,
             memory::{layout, member_layout},
         },
-        resolver::demand,
+        resolver::{RecordedLayout, demand},
     },
     eval::{EvalResult, aggregate, deduce, eval_comptime, flow::Evaluation, types},
     log::hmir_error,
     value::{self, HMIRValue},
 };
 
-pub(super) fn eval_type_op(
+use symbolic::LayoutDemand;
+
+pub(crate) fn access_alignment(
+    env: &mut HMIREnvironment,
+    ty: HMIRTypeID,
+    span: &TokenRange,
+) -> CHLResult<usize> {
+    let ty = match *env.resolve_kind(ty) {
+        HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => element,
+        HMIRTypeKind::Void | HMIRTypeKind::Function { .. } => return Ok(1),
+        _ => ty,
+    };
+    if !demand::complete(env, ty)? {
+        return Ok(1);
+    }
+    Ok(layout(env, ty, span)?.alignment())
+}
+
+pub(crate) fn verify_symbolic_layout(
+    env: &mut HMIREnvironment,
+    ty: HMIRTypeID,
+    recorded: RecordedLayout,
+    span: &TokenRange,
+) -> CHLResult<()> {
+    if recorded.full.is_none() && recorded.alignment.is_none() {
+        return Ok(());
+    }
+    if !types::is_complete(env, ty) {
+        return Ok(());
+    }
+    let actual = layout(env, ty, span)?;
+    if let Some(expected) = recorded.full {
+        debug_assert_eq!(
+            actual,
+            expected,
+            "symbolic layout mismatch for '{}'",
+            types::name(env, ty),
+        );
+    }
+    if let Some(expected) = recorded.alignment {
+        debug_assert_eq!(
+            actual.alignment(),
+            expected,
+            "symbolic alignment mismatch for '{}'",
+            types::name(env, ty),
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn eval_layout(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     span: &TokenRange,
-    op: &HMIRTypeOp,
+    op: &HMIRBuiltinOp,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let (HMIRTypeOp::SizeOf(subject)
-    | HMIRTypeOp::AlignOf(subject)
-    | HMIRTypeOp::OffsetOf { ty: subject, .. }) = op
+    let (HMIRBuiltinOp::SizeOf(subject)
+    | HMIRBuiltinOp::AlignOf(subject)
+    | HMIRBuiltinOp::OffsetOf { ty: subject, .. }) = op
     else {
         unreachable!("only layout queries are evaluated here")
     };
@@ -41,18 +93,47 @@ pub(super) fn eval_type_op(
     let (span, op) = (span.clone(), op.clone());
 
     subject.and_then(context, body, move |context, body, ty| {
-        if !demand::complete(context.env_mut(), ty)? {
-            return Err(incomplete_type(context, ty, &span).into());
-        }
         let width = HMIRIntWidth::pointer_width(context.env().architecture());
         let size_type = types::int(context.env_mut(), width, false, &span);
-        let value = match &op {
-            HMIRTypeOp::SizeOf(_) => layout(context.env_mut(), ty, &span)?.size() as i128,
-            HMIRTypeOp::AlignOf(_) => layout(context.env_mut(), ty, &span)?.alignment() as i128,
-            HMIRTypeOp::OffsetOf { member, .. } => {
-                offset(context, body, ty, member, size_type, &span)?
+        let value = if demand::complete(context.env_mut(), ty)? {
+            match &op {
+                HMIRBuiltinOp::SizeOf(_) => layout(context.env_mut(), ty, &span)?.size() as i128,
+                HMIRBuiltinOp::AlignOf(_) => {
+                    layout(context.env_mut(), ty, &span)?.alignment() as i128
+                }
+                HMIRBuiltinOp::OffsetOf { member, .. } => {
+                    offset(context, body, ty, member, size_type, &span)?
+                }
+                _ => unreachable!("only layout queries are evaluated here"),
             }
-            _ => unreachable!("only layout queries are evaluated here"),
+        } else {
+            match &op {
+                HMIRBuiltinOp::SizeOf(_) => {
+                    let Some(computed) =
+                        symbolic::resolve_type(context, ty, LayoutDemand::Full, &span)?
+                    else {
+                        return Err(incomplete_type(context, ty, &span).into());
+                    };
+                    computed.size() as i128
+                }
+                HMIRBuiltinOp::AlignOf(_) => {
+                    let Some(computed) =
+                        symbolic::resolve_type(context, ty, LayoutDemand::AlignOnly, &span)?
+                    else {
+                        return Err(incomplete_type(context, ty, &span).into());
+                    };
+                    computed.alignment() as i128
+                }
+                HMIRBuiltinOp::OffsetOf { member, .. } => {
+                    let Some(computed) =
+                        symbolic::resolve_offset(context, body, ty, member, size_type, &span)?
+                    else {
+                        return Err(incomplete_type(context, ty, &span).into());
+                    };
+                    computed
+                }
+                _ => unreachable!("only layout queries are evaluated here"),
+            }
         };
         Ok(Evaluation::Ready(value::int(
             context.env(),

@@ -1,3 +1,4 @@
+use crate::ty::DeclaredContextuality;
 use std::cell::Cell;
 
 use chl_tokens::TokenRange;
@@ -49,7 +50,6 @@ body_id!(HMIRHoleID);
 #[derive(Debug, Clone)]
 pub struct HMIRBodyContext {
     id: HMIRBodyID,
-    visible_through: Option<crate::unit::def::HMIRDeclarationPoint>,
     exprs: Vec<HMIRExpr>,
     locals: Vec<HMIRLocal>,
     holes: Vec<HMIRHole>,
@@ -119,19 +119,10 @@ impl HMIRBodyContext {
         
         Self {
             id: HMIRBodyID(id),
-            visible_through: None,
             exprs: Vec::new(),
             locals: Vec::new(),
             holes: Vec::new(),
         }
-    }
-
-    pub fn at(mut self, point: Option<crate::unit::def::HMIRDeclarationPoint>) -> Self {
-        self.visible_through = point;
-        self
-    }
-    pub fn visible_through(&self) -> Option<crate::unit::def::HMIRDeclarationPoint> {
-        self.visible_through
     }
 
     pub fn id(&self) -> HMIRBodyID {
@@ -158,11 +149,19 @@ impl HMIRBodyContext {
         &self.exprs[id.index()]
     }
 
+    pub fn is_staged_type(&self, id: HMIRExprID) -> bool {
+        matches!(self.expr(id).kind(), HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Staged(..)))
+    }
+
+    pub fn is_polymorphic_type(&self, id: HMIRExprID) -> bool {
+        matches!(self.expr(id).kind(), HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type(DeclaredContextuality::Implicit) | HMIRExprTypeKind::Staged(_, DeclaredContextuality::Implicit)))
+    }
+
     // Whether the expression is the type 'type' itself
     pub fn is_type_kind(&self, id: HMIRExprID) -> bool {
         matches!(
             self.expr(id).kind(),
-            HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type)
+            HMIRExprKind::Type(ty) if matches!(ty.kind(), HMIRExprTypeKind::Type(_))
         )
     }
 

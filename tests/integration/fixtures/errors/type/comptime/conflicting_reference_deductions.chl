@@ -1,0 +1,10 @@
+import std::optional as std;
+
+void require_same(comptime type T = _, std::opt(T) optional, T value) {}
+
+int main() {
+    int value = 5;
+    std::opt(int&) optional = _::some(value);
+    require_same(optional, value);
+    return 0;
+}

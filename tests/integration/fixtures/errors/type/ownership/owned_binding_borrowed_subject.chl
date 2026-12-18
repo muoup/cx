@@ -1,0 +1,22 @@
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+enum union maybe_nodrop : @nodrop {
+    none,
+    some :: nodrop_struct
+};
+
+int peek(maybe_nodrop& value) {
+    if (value is some(auto resource)) {
+        return resource.data;
+    }
+    return 0;
+}
+
+int main() {
+    maybe_nodrop value = maybe_nodrop::none();
+    int data = peek(value);
+    @ownership.leak(value);
+    return data;
+}

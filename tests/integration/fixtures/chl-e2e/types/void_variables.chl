@@ -1,0 +1,45 @@
+/* CHL-STDOUT: void_vars 0 8 0 3 2 */
+#include <stdio.h>
+
+typedef void nothing_type;
+
+struct void_holder {
+    int value;
+    nothing_type empty;
+    int tail;
+};
+
+void global_unit;
+void global_units[3];
+
+static void produce_void() {}
+
+static int consume_void(void unit, int value) {
+    return value;
+}
+
+static bool check_unit_address(nothing_type unit) {
+    void* address = &unit;
+    auto borrowed = &*address;
+    return address == borrowed;
+}
+
+static void test_void_variables() {
+    void local;
+    void produced = produce_void();
+    void moved = move produced;
+    void copied = global_unit;
+    void units[4];
+    void_holder h = { .value = 1, .tail = 3 };
+    void* address = &local;
+    auto borrowed = &*address;
+    if (borrowed != address || !check_unit_address(moved)) return;
+    int passed = consume_void(moved, 2);
+    printf("void_vars %d %d %d %d %d\n",
+        (int)sizeof(void), (int)sizeof(void_holder), (int)sizeof(units), h.tail, passed);
+}
+
+int main() {
+    test_void_variables();
+    return 0;
+}

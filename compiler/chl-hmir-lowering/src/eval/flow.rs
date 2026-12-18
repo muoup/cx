@@ -4,6 +4,7 @@ pub(crate) use incomplete::{Incomplete, IncompleteReason};
 
 use chl_hmir::{HMIRBodyContext, ty::HMIRTypeID};
 use chl_log::{CHLResult, error::CHLError};
+use chl_tokens::TokenRange;
 
 use crate::{
     env::function::{Expectations, LocalLoweringContext},
@@ -14,7 +15,13 @@ pub(crate) type EvalResult<T> = Result<T, EvalExit>;
 
 pub(crate) enum EvalExit {
     Diagnostic(CHLError),
-    Stop(StopReason),
+    Stop(Box<StopReason>),
+}
+
+impl EvalExit {
+    pub(crate) fn stop(reason: impl Into<StopReason>) -> Self {
+        Self::Stop(Box::new(reason.into()))
+    }
 }
 
 impl From<CHLError> for EvalExit {
@@ -35,7 +42,7 @@ pub(crate) enum StopReason {
 
 #[derive(Debug)]
 pub(crate) enum ComptimeStop {
-    Return(HMIRValue),
+    Return { value: HMIRValue, span: TokenRange },
     Yield(HMIRValue),
     Break,
     Continue,
@@ -47,7 +54,7 @@ pub(crate) enum RuntimeStop {
 }
 
 pub(crate) fn diverged<T>() -> EvalResult<Evaluation<T>> {
-    Err(EvalExit::Stop(RuntimeStop::Diverged.into()))
+    Err(EvalExit::stop(RuntimeStop::Diverged))
 }
 
 fn unknown<T, U>(_: &T) -> Option<U> {
@@ -195,7 +202,7 @@ pub(crate) fn catch<T: 'static>(
     handler: impl FnOnce(StopReason) -> EvalResult<Evaluation<T>> + 'static,
 ) -> EvalResult<Evaluation<T>> {
     match result {
-        Err(EvalExit::Stop(stop)) => handler(stop),
+        Err(EvalExit::Stop(stop)) => handler(*stop),
         Ok(Evaluation::Incomplete(incomplete)) => Ok(Evaluation::Incomplete(incomplete.settle(
             move |_, _, result| catch(result, handler),
         ))),
@@ -210,7 +217,7 @@ pub(crate) fn catch_diverged<T: 'static>(result: EvalResult<Evaluation<T>>) -> E
     });
     catch(result, |stop| match stop {
         StopReason::Runtime(RuntimeStop::Diverged) => Ok(Evaluation::Ready(None)),
-        stop => Err(EvalExit::Stop(stop)),
+        stop => Err(EvalExit::stop(stop)),
     })
 }
 
@@ -241,8 +248,10 @@ pub(crate) fn boundary<T>(result: EvalResult<T>) -> CHLResult<T> {
     match result {
         Ok(value) => Ok(value),
         Err(EvalExit::Diagnostic(error)) => Err(error),
-        Err(EvalExit::Stop(StopReason::Comptime(stop))) => unreachable!("uncaught comptime stop: {stop:?}"),
-        Err(EvalExit::Stop(StopReason::Runtime(stop))) => unreachable!("uncaught runtime stop: {stop:?}"),
+        Err(EvalExit::Stop(stop)) => match *stop {
+            StopReason::Comptime(stop) => unreachable!("uncaught comptime stop: {stop:?}"),
+            StopReason::Runtime(stop) => unreachable!("uncaught runtime stop: {stop:?}"),
+        },
     }
 }
 

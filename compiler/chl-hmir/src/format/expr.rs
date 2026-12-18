@@ -1,6 +1,7 @@
 use crate::expr::{
     HMIRExprID, HMIRExprKind,
-    op::{HMIRBinaryOp, HMIRControlOp, HMIROp},
+    builtin::{HMIRBinaryOp, HMIRBuiltinOp},
+    op::{HMIRControlOp, HMIRInternalOp, HMIROp, HMIRStageOp, HMIRVAOp},
 };
 
 use super::{
@@ -21,38 +22,15 @@ impl Emitter<'_> {
             | HMIRExprKind::Name { .. }
             | HMIRExprKind::Hole(_)
             | HMIRExprKind::Type(_)
+            | HMIRExprKind::BindType { .. }
             | HMIRExprKind::ScopeAccess { .. } => printer.inline(id),
 
             HMIRExprKind::Comptime(inner) => {
                 let inner = self.comptime_scope(true, |emitter| emitter.atom(*inner));
                 format!("comptime({inner})")
             }
-            HMIRExprKind::Quote { params, body } => {
-                let decls = params
-                    .iter()
-                    .map(|param| printer.local_decl(*param))
-                    .collect::<Vec<_>>();
-                let params = match decls.is_empty() {
-                    true => String::new(),
-                    false => format!("({})", decls.join(", ")),
-                };
-                let lines = self.comptime_scope(true, |emitter| {
-                    emitter.nested(|emitter| emitter.region(*body, !emitter.is_block(*body)))
-                });
-                format!("quote{params} {{\n{lines}{}}}", self.closing_indent())
-            }
-            HMIRExprKind::Splice { quote, args } => {
-                let quote = self.atom(*quote);
-                let args = args.iter().map(|arg| self.atom(*arg)).collect::<Vec<_>>();
-                format!("splice({quote})({})", args.join(", "))
-            }
             HMIRExprKind::Piped(value) => format!("piped({})", self.atom(*value)),
 
-            HMIRExprKind::Intrinsic(intrinsic) => {
-                let args = printer.intrinsic_args(intrinsic);
-                let args = self.render(&args);
-                self.assign_temp(id, format!("{}({})", intrinsic.path(), args.join(", ")))
-            }
             HMIRExprKind::Op(op) => self.op(id, op),
             HMIRExprKind::Call {
                 callee,
@@ -79,6 +57,16 @@ impl Emitter<'_> {
                     initializer.unwrap_or_default()
                 ));
                 printer.local(*local)
+            }
+            HMIRExprKind::Assign { target, op, value } => {
+                let target = printer.place_with(*target, &mut |id| self.atom(id));
+                let value = self.atom(*value);
+                let line = match op {
+                    Some(op) => format!("{target} {}= {value}", assign_op(*op)),
+                    None => format!("{target} = {value}"),
+                };
+                self.line(line);
+                target
             }
 
             HMIRExprKind::Block { .. }
@@ -114,9 +102,10 @@ impl Emitter<'_> {
             | HMIRExprKind::Label { .. } => {
                 self.flow(id, false);
             }
-            HMIRExprKind::Op(HMIROp::Control(
-                HMIRControlOp::Defer(_) | HMIRControlOp::Unsafe(_) | HMIRControlOp::Escape(_),
-            )) => {
+            HMIRExprKind::Op(
+                HMIROp::ControlOp(HMIRControlOp::Defer(_) | HMIRControlOp::Unsafe(_))
+                | HMIROp::StageOp(HMIRStageOp::Escape(_)),
+            ) => {
                 self.flow(id, false);
             }
             _ => {
@@ -153,7 +142,7 @@ impl Emitter<'_> {
 
     pub(super) fn yield_atom(&mut self, id: HMIRExprID) {
         match self.printer.body().expr(id).kind() {
-            HMIRExprKind::Op(HMIROp::Control(_)) => self.stmt(id),
+            HMIRExprKind::Op(HMIROp::ControlOp(_)) => self.stmt(id),
             _ => {
                 let atom = self.atom(id);
                 self.line(format!("yield {atom}"));
@@ -173,46 +162,91 @@ impl Emitter<'_> {
         let printer = self.printer;
         match op {
             op if printer.is_place(op) => printer.place_with(id, &mut |id| self.atom(id)),
-            HMIROp::BinOp {
-                op: op @ (HMIRBinaryOp::LAnd | HMIRBinaryOp::LOr),
-                lhs,
-                rhs,
-            } => {
+            HMIROp::StageOp(HMIRStageOp::Quote { params, body, .. }) => {
+                let decls = params
+                    .iter()
+                    .map(|param| printer.local_decl(*param))
+                    .collect::<Vec<_>>();
+                let params = match decls.is_empty() {
+                    true => String::new(),
+                    false => format!("({})", decls.join(", ")),
+                };
+                let lines = self.comptime_scope(true, |emitter| {
+                    emitter.nested(|emitter| emitter.region(*body, !emitter.is_block(*body)))
+                });
+                format!("quote{params} {{\n{lines}{}}}", self.closing_indent())
+            }
+            HMIROp::StageOp(HMIRStageOp::Reify { signature, value }) => {
+                let signature = self.atom(*signature);
+                let value = self.atom(*value);
+                format!("reify({signature}, {value})")
+            }
+            HMIROp::StageOp(HMIRStageOp::Escape(_)) => self.flow(id, true),
+            HMIROp::BuiltinOp(HMIRBuiltinOp::LAnd { lhs, rhs }) => {
                 let lhs = self.atom(*lhs);
                 let temp = self.fresh(id);
-                self.open(format!("{temp} = {} {lhs} {{", op.path()));
+                self.open(format!("{temp} = builtin.l_and {lhs} {{"));
                 self.yield_atom(*rhs);
                 self.close();
                 temp
             }
-            HMIROp::Control(HMIRControlOp::Defer(_) | HMIRControlOp::Unsafe(_) | HMIRControlOp::Escape(_)) => {
+            HMIROp::BuiltinOp(HMIRBuiltinOp::LOr { lhs, rhs }) => {
+                let lhs = self.atom(*lhs);
+                let temp = self.fresh(id);
+                self.open(format!("{temp} = builtin.l_or {lhs} {{"));
+                self.yield_atom(*rhs);
+                self.close();
+                temp
+            }
+            HMIROp::ControlOp(HMIRControlOp::Defer(_) | HMIRControlOp::Unsafe(_)) => {
                 self.flow(id, true)
             }
-            HMIROp::Control(HMIRControlOp::LabelAddress { .. }) => {
+            HMIROp::ControlOp(HMIRControlOp::LabelAddress { .. }) => {
                 let (head, args) = printer.native_parts(op);
                 let args = self.render(&args);
                 self.assign_temp(id, format!("{head} {}", args.join(", ")))
             }
             _ => {
                 let (head, args) = printer.native_parts(op);
-                let mut args = self.render(&args);
-                let effect = matches!(op, HMIROp::Assign { .. } | HMIROp::Control(_));
+                let args = self.render(&args);
+                let effect = matches!(
+                    op,
+                    HMIROp::ControlOp(_)
+                        | HMIROp::InternalOp(
+                            HMIRInternalOp::Assert { .. }
+                                | HMIRInternalOp::Assume(_)
+                                | HMIRInternalOp::Trap
+                        )
+                        | HMIROp::VAOp(HMIRVAOp::Start { .. } | HMIRVAOp::End { .. })
+                );
                 let text = match args.is_empty() {
                     true => head,
                     false => format!("{head} {}", args.join(", ")),
                 };
-                match (effect, op) {
-                    (false, _) => self.assign_temp(id, text),
-                    (true, HMIROp::Assign { .. }) => {
-                        self.line(text);
-                        args.swap_remove(0)
-                    }
-                    (true, _) => {
+                match effect {
+                    false => self.assign_temp(id, text),
+                    true => {
                         self.line(text);
                         "()".to_string()
                     }
                 }
             }
         }
+    }
+}
+
+fn assign_op(op: HMIRBinaryOp) -> &'static str {
+    match op {
+        HMIRBinaryOp::Add => "+",
+        HMIRBinaryOp::Sub => "-",
+        HMIRBinaryOp::Mul => "*",
+        HMIRBinaryOp::Div => "/",
+        HMIRBinaryOp::Mod => "%",
+        HMIRBinaryOp::BAnd => "&",
+        HMIRBinaryOp::BOr => "|",
+        HMIRBinaryOp::BXor => "^",
+        HMIRBinaryOp::LShift => "<<",
+        HMIRBinaryOp::RShift => ">>",
+        _ => op.path(),
     }
 }

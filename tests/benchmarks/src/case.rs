@@ -15,7 +15,7 @@ pub struct Case {
 pub enum Sources {
     File(PathBuf),
     /// Without `link`, the sources are compiled to objects and no binary is produced.
-    Project { binary: ProjectBinary, link: bool },
+    Project { binary: Box<ProjectBinary>, link: bool },
 }
 
 pub struct Workload {
@@ -174,7 +174,7 @@ fn project_case(project: &Project) -> Result<Case, String> {
     Ok(Case {
         label: project.name.to_string(),
         sources: Sources::Project {
-            binary,
+            binary: Box::new(binary),
             link: !matches!(project.run, Run::CompileOnly),
         },
         backends: project.backends.to_vec(),

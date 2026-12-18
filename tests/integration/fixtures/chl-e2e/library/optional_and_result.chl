@@ -1,0 +1,141 @@
+/* CHL-STDOUT: opt 1 0 42 100 1 0 43 */
+/* CHL-STDOUT-NEXT: ct_map 3 4 5 6 7 8 9 10 */
+/* CHL-STDOUT-NEXT: staged_map 42 */
+/* CHL-STDOUT-NEXT: if_then_else 1 12 112 113 */
+
+import std::{optional, result} as std;
+#include <stdio.h>
+
+static int add_one_i8(i8 x) => x + 1;
+
+static void test_optional_basic() {
+    std::opt(i8) a = std::opt(i8)::some(42);
+    std::opt(i8) b = std::opt(i8)::none();
+
+    bool a_some = a |> std::opt::is_some();
+    bool b_some = b |> std::opt::is_some();
+    i8 a_val = move a |> std::opt::unwrap_or(.T = i8, 100);
+    i8 b_val = move b |> std::opt::unwrap_or(.T = i8, 100);
+
+    a = std::opt(i8)::some(42);
+    b = std::opt(i8)::none();
+
+    std::opt(int) c = move a |> std::opt::map(add_one_i8);
+    std::opt(int) d = move b |> std::opt::map(add_one_i8);
+
+    bool c_some = c |> std::opt::is_some();
+    bool d_some = d |> std::opt::is_some();
+    int c_val = move c |> std::opt::unwrap();
+
+    printf("opt %b %b %d %d %b %b %d\n", a_some, b_some, a_val, b_val, c_some, d_some, c_val);
+}
+
+constexpr int ct_increment(int value) => value + 1;
+comptime ^int ct_quoted(int value) => emit value;
+
+comptime int compile_optional() {
+    auto value = std::opt(int)::some(2) |> std::opt::map(ct_increment);
+    return match (move value) { some(auto result) => result, none() => -1 };
+}
+
+comptime int compile_result() {
+    auto value = std::result(int, int)::ok(3) |> std::result::map(ct_increment);
+    return match (move value) { ok(auto result) => result, err(_) => -1 };
+}
+
+comptime -^std::opt(int) independent_opt(-^std::opt(int) value)
+    => std::opt::map(value, ct_increment);
+comptime -^std::result(int, int) independent_result(-^std::result(int, int) value)
+    => std::result::map(value, ct_increment);
+comptime ^std::opt(int) contextual_opt(^std::opt(int) value)
+    => std::opt::map(value, ct_increment);
+comptime ^std::result(int, int) contextual_result(^std::result(int, int) value)
+    => std::result::map(value, ct_increment);
+
+comptime ^int map_quoted() {
+    auto value = std::opt(int)::some(9) |> std::opt::map(ct_quoted);
+    return match (move value) { some(auto code) => code, none() => emit 0 };
+}
+
+static void test_constexpr_map() {
+    auto ordinary = std::opt(int)::some(4) |> std::opt::map(ct_increment);
+    auto staged = independent_opt(emit std::opt(int)::some(5));
+    auto input = std::opt(int)::some(6);
+    auto contextual_value = contextual_opt(emit input);
+    auto result_input = std::result(int, int)::ok(7);
+    auto contextual_result_value = contextual_result(emit result_input);
+    auto independent_result_value = independent_result(emit std::result(int, int)::ok(9));
+    printf("ct_map %d %d %d %d %d %d %d %d\n",
+        compile_optional(), compile_result(),
+        move ordinary |> std::opt::unwrap(),
+        move staged |> std::opt::unwrap(),
+        move contextual_value |> std::opt::unwrap(),
+        move contextual_result_value |> std::result::unwrap(),
+        map_quoted(),
+        move independent_result_value |> std::result::unwrap());
+}
+
+comptime ^std::opt(int) apply_staged_map(^std::opt(int) value, ^int delta)
+    => std::opt::map(value, |^int x| => emit (x + delta));
+
+static void test_staged_map_callback() {
+    int delta = 22;
+    auto input = std::opt(int)::some(20);
+    auto value = apply_staged_map(emit input, emit delta);
+    printf("staged_map %d\n", std::opt::unwrap(move value));
+}
+
+struct nodrop_item : @nodrop {
+    int value;
+};
+
+static nodrop_item make_owned(int& calls) {
+    calls++;
+    return { 7 };
+}
+
+static int make_error(int& calls) {
+    calls += 10;
+    return 12;
+}
+
+static void mark_failure(int& calls) {
+    calls += 100;
+}
+
+static void test_result_if_then_else() {
+    bool condition = true;
+    int calls = 0;
+    auto value = std::result::if_then_else(emit condition, emit make_owned(calls), emit make_error(calls))
+        |> std::result::unwrap();
+    int payload = value.value;
+    @ownership.leak(value);
+    if (payload != 7) return;
+    int c1 = calls;
+
+    auto failed = std::result::if_then_else(emit !condition, emit (void)make_error(calls), emit make_error(calls));
+    if (failed is err(auto error)) {
+        if (error != 12) return;
+    } else {
+        return;
+    }
+    calls++;
+    int c2 = calls;
+
+    auto no_payload = std::result::if_then_else(emit !condition, emit make_error(calls), emit mark_failure(calls));
+    if (!(no_payload is err(_))) return;
+    int c3 = calls;
+
+    auto empty = std::result::if_then_else(emit condition, emit (void)++calls, emit mark_failure(calls));
+    if (empty is ok(_)) {
+        printf("if_then_else %d %d %d %d\n", c1, c2, c3, calls);
+    }
+}
+
+int main() {
+    test_optional_basic();
+    test_constexpr_map();
+    test_staged_map_callback();
+    test_result_if_then_else();
+    return 0;
+}

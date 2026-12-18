@@ -1,0 +1,27 @@
+/* CHL-STDOUT: swap 2 1 7 3 */
+
+#include <stdio.h>
+import std::memory as std;
+
+struct nodrop_item : @nodrop {
+    int value;
+};
+
+static void test_swap() {
+    int a = 1;
+    int b = 2;
+    std::swap(a, b);
+
+    nodrop_item first = { .value = 3 };
+    nodrop_item second = { .value = 7 };
+    std::swap(first, second);
+    std::swap(second, second);
+    printf("swap %d %d %d %d\n", a, b, first.value, second.value);
+    @ownership.leak(first);
+    @ownership.leak(second);
+}
+
+int main() {
+    test_swap();
+    return 0;
+}

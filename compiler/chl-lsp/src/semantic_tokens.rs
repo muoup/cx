@@ -1,7 +1,7 @@
 use crate::index::{FileIndex, SymbolClass};
 use crate::position::SourceText;
 use crate::project::ProjectSettings;
-use chl_lexer::lex_with_context;
+use chl_lexer::{lex_with_context, LexerOptions};
 use chl_tokens::token::TokenKind;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -42,7 +42,13 @@ pub fn semantic_tokens(
 ) -> Vec<SemanticToken> {
     let references = index.map_or(&[][..], |index| &index.references);
     let package = project.package(path);
-    let lexed = lex_with_context(text, path, &package.includes, &package.defines);
+    let lexed = lex_with_context(
+        text,
+        path,
+        &package.includes,
+        &package.defines,
+        LexerOptions::default(),
+    );
 
     let tokens = match lexed {
         Ok(lexed) => {

@@ -1,0 +1,189 @@
+/* CHL-STDOUT: scalar_arrays 3 8 7 0 4 6 0 0 cx hello one two 3 1 2 3 3 19 ok 2 5 8 */
+/* CHL-STDOUT-NEXT: field_arrays 1 2 3 4 5 6 12 12 */
+/* CHL-STDOUT-NEXT: contextual_init 21 2 2 4 5 5 2 5 6 7 8 6 9 1 2 3 4 6 3 5 -5 2 10 2 1 2 3 4 4 5 6 8 7 */
+/* CHL-STDOUT-NEXT: let_completion 6 7 8 7 8 10 4 5 */
+
+#include <stdio.h>
+
+struct int_pair {
+    int a;
+    int b;
+};
+
+typedef int int_values[];
+typedef const int_values const_int_values;
+
+static void test_scalar_array_initialization() {
+    int unsigned_check[((unsigned int)-1 > 0) ? 1 : -1];
+    int shift_check[((unsigned int)-1 >> 31) == 1 ? 1 : -1];
+    int rounding_check[(int)(float)16777217 == 16777216 ? 1 : -1];
+    int short_check[(1 || (1 / 0)) ? 1 : -1];
+    int signed_check[((-9 / 2) == -4 && (-9 % 2) == -1) ? 1 : -1];
+    int truncation_check[((unsigned char)257 == 1) ? 1 : -1];
+    int wrap_check[((unsigned int)4294967295 + 1 == 0) ? 1 : -1];
+    int branch_check[(1 ? 2 : (1 / 0))];
+    int empty_check[(0 && (1 / 0)) ? -1 : 1];
+    int control_check[(.{
+        int count = 0;
+        for (int i = 0; i < 5; ++i) {
+            if (i == 1) continue;
+            if (i == 4) break;
+            count = count + 1;
+        }
+        yield count;
+    }) == 3 ? 1 : -1];
+    int effect_check[(.{
+        int effects = 0;
+        int resumed = .{ effects = effects + 1; yield { 3 }; };
+        yield effects * 10 + resumed;
+    }) == 13 ? 1 : -1];
+    int selected_check[(.{
+        int selected = 1 ? .{ yield { 2 }; } : ({ 1 / 0 });
+        yield selected;
+    }) == 2 ? 1 : -1];
+
+    int_values first = { 1, 2 };
+    int_values second = { 3, 4, 5 };
+    const_int_values qualified = { 6, 8 };
+    int values[] = { 3, 5, 8 };
+    int copied[] = values;
+    copied[0] = 19;
+    char braced[] = { "ok" };
+    int padded[4] = { 7 };
+    int_pair pairs[2] = { { 4, 6 } };
+    int matrix[2][3] = { { 1, 2 }, { 3 } };
+    char exact[2] = "cx";
+    char text[] = "hello";
+    char names[2][4] = { "one", "two" };
+    int counter = 0;
+    int ordered[] = { ++counter, ++counter, ++counter };
+    printf("scalar_arrays %d %d %d %d %d %d %d %d %c%c %s %s %s %d %d %d %d %d %d %s %d %d %d\n",
+        values[0], values[2], padded[0], padded[3],
+        pairs[0].a, pairs[0].b, pairs[1].a, matrix[1][2],
+        exact[0], exact[1], text, names[0], names[1],
+        counter, ordered[0], ordered[1], ordered[2],
+        values[0], copied[0], braced,
+        first[1], second[2], qualified[1]);
+}
+
+struct array_source {
+    int values[3];
+};
+
+array_source field_source = { { 1, 2, 3 } };
+int field_copied[] = field_source.values;
+
+comptime array_source generate_array_source() {
+    return { { 4, 5, 6 } };
+}
+
+int field_generated[] = generate_array_source().values;
+
+static void test_inferred_array_from_field() {
+    printf("field_arrays %d %d %d %d %d %d %d %d\n",
+        field_copied[0], field_copied[1], field_copied[2],
+        field_generated[0], field_generated[1], field_generated[2],
+        (int)sizeof(field_copied), (int)sizeof(field_generated));
+}
+
+struct outer_pair {
+    int_pair inner;
+    long wide;
+};
+
+static int next_count(int* counter) {
+    *counter = *counter + 1;
+    return *counter;
+}
+
+static long widen_value(long value) { return value; }
+static int sum_pair(int_pair value) { return value.a + value.b; }
+static long total_outer(outer_pair value) { return value.inner.a + value.inner.b + value.wide; }
+static int_pair make_ctx_pair(int value) { return { value, value + 1 }; }
+static outer_pair make_ctx_outer(int value) { return { { value, 2 }, value }; }
+static int_pair arrow_pair(int value) => { value, -value };
+static int_pair pick_pair(int flag) { return flag ? { 1, 2 } : { 3, 4 }; }
+
+static int_pair yielded_pair(int value) {
+    return .{
+        int doubled = value * 2;
+        yield { doubled, value };
+    };
+}
+
+int ctx_ticks = 0;
+
+static int ctx_tick() {
+    ctx_ticks = ctx_ticks + 1;
+    return ctx_ticks;
+}
+
+static int_pair suspended_pair(int flag) {
+    return flag ? .{ ctx_tick(); yield { 1, 2 }; } : .{ ctx_tick(); yield { 3, 4 }; };
+}
+
+static int_pair escaping_pair(int flag) {
+    return flag ? .{ return { 5, 6 }; } : .{ int_pair local = { 7, 8 }; yield { local.b, local.a }; };
+}
+
+static void test_contextual_initializers() {
+    int count = 0;
+    int s1 = sum_pair({ next_count(&count), next_count(&count) * 10 });
+    long w1 = widen_value(count);
+    int_pair made = make_ctx_pair(4);
+    outer_pair outer = make_ctx_outer(5);
+    long t1 = total_outer({ { 1, 2 }, 3 });
+    int_pair assigned;
+    assigned = { 7, 8 };
+    int_pair cast = (int_pair) { .b = 9, .a = 6 };
+    int_pair first = pick_pair(1);
+    int_pair second = pick_pair(0);
+    int_pair block = yielded_pair(3);
+    int_pair arrowed = arrow_pair(5);
+    int_pair sequenced = .{ ctx_tick(); yield .{ ctx_tick(); yield { ctx_ticks, 10 }; }; };
+    int t_seq = ctx_ticks;
+    int_pair left = suspended_pair(1);
+    int_pair right = suspended_pair(0);
+    int t_susp = ctx_ticks;
+    int_pair escaped = escaping_pair(1);
+    int_pair kept = escaping_pair(0);
+    printf("contextual_init %d %d %ld %d %d %d %d %ld %ld %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+        s1, count, w1, made.a, made.b, outer.inner.a, outer.inner.b, outer.wide, t1,
+        assigned.a, assigned.b, cast.a, cast.b, first.a, first.b, second.a, second.b,
+        block.a, block.b, arrowed.a, arrowed.b, sequenced.a, sequenced.b, t_seq,
+        left.a, left.b, right.a, right.b, t_susp, escaped.a, escaped.b, kept.a, kept.b);
+}
+
+int let_calls;
+static int next_let() { let_calls++; return 7; }
+
+comptime int inferred_comptime_local() {
+    auto value = 3;
+    value += 2;
+    return value;
+}
+
+comptime int folded_local = inferred_comptime_local();
+
+static void test_contextual_let_completion() {
+    const int source = 4;
+    auto value = @ownership.copy(source);
+    value += 2;
+    auto once = next_let();
+    auto pair = (int_pair) { once, value };
+    pair.a++;
+    int_values first = { next_let(), next_let() };
+    int_values second = first;
+    second[0]++;
+    int_pair contextual = .{ let_calls++; yield { 9, 10 }; };
+    printf("let_completion %d %d %d %d %d %d %d %d\n",
+        value, once, pair.a, first[0], second[0], contextual.b, let_calls, folded_local);
+}
+
+int main() {
+    test_scalar_array_initialization();
+    test_inferred_array_from_field();
+    test_contextual_initializers();
+    test_contextual_let_completion();
+    return 0;
+}

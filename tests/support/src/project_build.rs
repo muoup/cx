@@ -4,9 +4,7 @@ use chl_pipeline::project::link::link_inputs;
 use chl_pipeline::project::packages::{artifact_path, header_directory};
 use chl_pipeline_data::config::{load_project, LinkEntry, ProjectConfig, TargetKind, DEBUG_PROFILE};
 use chl_pipeline_data::package::Packages;
-use chl_pipeline_data::{
-    ArchitectureConfig, CompilationMode, CompilerBackend, CompilerConfig, UnsafeFlags,
-};
+use chl_pipeline_data::{BuildConfig, CompilationMode, CompilerBackend};
 use chl_log::catalogue::driver as catalogue;
 use chl_log::error::context::CHLNoSourceContext;
 use chl_log::error::CHLError;
@@ -76,26 +74,20 @@ fn build(
     };
 
     let internal_directory = temp_dir.internal_directory();
-    let base = CompilerConfig {
-        architecture: ArchitectureConfig::native(),
-        backend,
+    let base = BuildConfig {
+        compiler: profile.settings.compiler(backend),
         compilation_mode: CompilationMode::Executable,
-        optimization_level: profile.settings.optimization.unwrap_or_default(),
-        require_explicit_return: profile.settings.require_explicit_return,
         output: project.root.clone(),
         internal_directory: internal_directory.clone(),
-        packages: Packages::new(Vec::new()),
+        packages: Packages::new(Vec::new(), None),
         link_entries: vec![],
         native_objects: vec![],
         header_modules: Default::default(),
-        unsafe_flags: UnsafeFlags {
-            no_assert: profile.settings.no_assert.unwrap_or(false),
-            no_analysis: profile.settings.no_analysis.unwrap_or(false),
-        },
+        core_adapter: None,
         verbose: false,
         dump: false,
         module_mode: true,
-        record_types: false,
+        record_lsp_data: false,
     };
     chl_pipeline::project::build(&base, &project, &profile, &selected)?;
     Ok(ProjectBuild { profile_directory: internal_directory.join(&profile.name), project })

@@ -1,0 +1,8 @@
+int adjust(int runtime) {
+    return comptime .{
+        int offset = 4;
+        yield offset + runtime;
+    };
+}
+
+int main() => adjust(1);

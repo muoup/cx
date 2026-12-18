@@ -1,34 +1,25 @@
 import type {ReactNode} from "react";
-import Link from "@docusaurus/Link";
 import {useDocsSidebar, useDocsVersion} from "@docusaurus/plugin-content-docs/client";
 
 import {chapterLabel, sidebarLinks} from "../../lib/chapters";
-import styles from "./styles.module.css";
+import LinkList from "../LinkList";
 
 export default function ChapterList(): ReactNode {
     const sidebar = useDocsSidebar();
     const {docs} = useDocsVersion();
 
-    const chapters = sidebarLinks(sidebar?.items ?? []).flatMap((item) => {
+    const items = sidebarLinks(sidebar?.items ?? []).flatMap((item) => {
         const chapter = chapterLabel(item.label);
-        return chapter ? [{...chapter, href: item.href, docId: item.docId}] : [];
+        if (!chapter) {
+            return [];
+        }
+        return [{
+            to: item.href,
+            title: chapter.title,
+            index: String(chapter.number).padStart(2, "0"),
+            description: item.docId ? docs[item.docId]?.description : undefined,
+        }];
     });
 
-    return (
-        <ol className={styles.chapters}>
-            {chapters.map(({number, title, href, docId}) => (
-                <li key={href}>
-                    <Link className={styles.chapter} to={href}>
-                        <span className={styles.number}>{number}</span>
-                        <span>
-                            <span className={styles.title}>{title}</span>
-                            {docId && docs[docId]?.description && (
-                                <span className={styles.description}>{docs[docId].description}</span>
-                            )}
-                        </span>
-                    </Link>
-                </li>
-            ))}
-        </ol>
-    );
+    return <LinkList items={items} ordered />;
 }

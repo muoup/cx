@@ -12,7 +12,7 @@ use crate::{
     eval::{
         EvalResult,
         call::{self, contract},
-        flow, storage, symbol, types,
+        flow, symbol, types,
     },
     lower::types::lower_prototype,
     value::{HMIRValue, place::HMIRPlaceBrand},
@@ -46,7 +46,7 @@ pub(crate) fn lower<'hmir>(
         None => env.module_mut().declare_function(prototype.clone()),
     };
     let brand = HMIRPlaceBrand::runtime(generated);
-    let runtime = FnContext::Runtime(RuntimeContext::new(prototype, brand));
+    let runtime = FnContext::Runtime(Box::new(RuntimeContext::new(prototype, brand)));
     let mut context = LocalLoweringContext::new(env, Some(function.signature()), runtime)
         .sourced(id.brand())
         .with_return_type(*signature.return_type());
@@ -61,8 +61,8 @@ pub(crate) fn lower<'hmir>(
     let root = emit::open_scope(&mut context);
     let scopes = context.runtime_mut().scopes_mut();
     scopes.control_mut(root).set_return(id.brand());
-    let completion = definition(&mut context, function, &signature, comptime_bindings, span);
-    storage::close_scope(&mut context, span)?;
+    let completion = definition(&mut context, id, function, &signature, comptime_bindings, span);
+    emit::close_scope(&mut context, span);
     flow::top(flow::catch_diverged(completion))?;
 
     let lowered = context.into_runtime().finish();
@@ -72,6 +72,7 @@ pub(crate) fn lower<'hmir>(
 
 fn definition(
     context: &mut LocalLoweringContext,
+    def: HMIRDefID,
     function: &HMIRFunction,
     signature: &HMIRFnSignature<HMIRTypeID>,
     comptime_bindings: &[HMIRValue],
@@ -94,5 +95,5 @@ fn definition(
     }
     contract::enter(context, function.params(), span)?;
 
-    call::dependent::body(context, function)
+    call::dependent::body(context, def, function)
 }

@@ -7,7 +7,7 @@ use chl_hmir::{
     expr::HMIRExprID,
     ty::{
         HMIRType, HMIRTypeID, HMIRTypeKind,
-        aggregate::HMIRTypeSemantics,
+        aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
         context::HMIRTypeContext,
         intrinsic::{HMIRFloatType, HMIRFloatWidth, HMIRIntType, HMIRIntWidth},
     },
@@ -64,16 +64,9 @@ pub(crate) fn type_value(
     context: &mut LocalLoweringContext,
     ty: HMIRTypeID,
     span: &TokenRange,
-) -> CHLResult<HMIRValue> {
-    if context.is_runtime() && !context.is_unevaluated() {
-        let subject = (
-            format!("type '{}'", types::name(context.env(), ty)),
-            "a runtime expression".into(),
-        );
-        return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, subject));
-    }
-    let universe = types::universe(context.env_mut(), span);
-    Ok(HMIRValue::new(universe, HMIRImmValue::Type(ty)))
+) -> HMIRValue {
+    let universe = types::universe(context.env_mut(), ty, span);
+    HMIRValue::new(universe, HMIRImmValue::Type(ty))
 }
 
 pub(crate) fn intrinsic_type(
@@ -102,12 +95,16 @@ pub(crate) fn intrinsic_type(
             alignment,
         },
     };
-    Some(context.env_mut().resolver_mut().realize_type(HMIRType::new(
-        kind,
-        HMIRTypeSemantics::default(),
-        span.clone(),
-        Some(name.to_string()),
-    )))
+    Some(types::realize_type(
+        context.env_mut(),
+        HMIRType::new(
+            kind,
+            HMIRTypeQualifiers::default(),
+            HMIRTypeTraits::default(),
+            span.clone(),
+            Some(name.to_string()),
+        ),
+    ))
 }
 
 pub(crate) fn resolve(
@@ -153,7 +150,7 @@ pub(crate) fn resolve(
                             .expect("candidate owner is available");
                         format!(
                             "{} (module '{}')",
-                            unit.resolve_def(*id).unwrap().name(),
+                            unit.resolve_def(*id).unwrap().display_name(),
                             unit.namespace()
                         )
                     })
@@ -171,8 +168,10 @@ fn equivalent(context: &mut LocalLoweringContext, a: HMIRDefID, b: HMIRDefID) ->
     let env = context.env_mut();
     let (a_value, b_value) = (symbol::value(env, a)?, symbol::value(env, b)?);
     let (a_def, b_def) = (env.symbols().resolve_definition(a), env.symbols().resolve_definition(b));
-    let (Some(a_name), Some(b_name)) = (declaration::link_name(a_def), declaration::link_name(b_def))
-    else {
+    let (Some(a_name), Some(b_name)) = (
+        declaration::link_name(a, a_def),
+        declaration::link_name(b, b_def),
+    ) else {
         return Ok(false);
     };
     if a_name != b_name

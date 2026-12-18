@@ -1,6 +1,6 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use chl_namespace::module::NamespacePath;
+use chl_namespace::module::{NamespacePath, QualifiedName};
 use chl_util::{identifier::CHLIdent};
 use speedy::{Readable, Writable};
 
@@ -16,13 +16,13 @@ pub enum PreparseSymbolKind {
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, Readable, Writable)]
 pub struct PreparseSymbol {
-    pub name: CHLIdent,
+    pub name: QualifiedName,
     pub kind: PreparseSymbolKind,
     pub visibility: VisibilityMode,
 }
 
 impl PreparseSymbol {
-    pub fn type_name(name: CHLIdent, visibility: VisibilityMode) -> Self {
+    pub fn type_name(name: QualifiedName, visibility: VisibilityMode) -> Self {
         Self {
             name,
             kind: PreparseSymbolKind::Type,
@@ -30,7 +30,7 @@ impl PreparseSymbol {
         }
     }
 
-    pub fn generator_name(name: CHLIdent, visibility: VisibilityMode) -> Self {
+    pub fn generator_name(name: QualifiedName, visibility: VisibilityMode) -> Self {
         Self {
             name,
             kind: PreparseSymbolKind::Generator,
@@ -40,7 +40,7 @@ impl PreparseSymbol {
 
     pub fn tag_name(name: CHLIdent, visibility: VisibilityMode) -> Self {
         Self {
-            name,
+            name: QualifiedName::root(name),
             kind: PreparseSymbolKind::Tag,
             visibility,
         }
@@ -55,7 +55,7 @@ pub struct PreparseNamespaceData {
 
 impl PreparseNamespaceData {
     pub fn insert_symbol(&mut self, symbol: PreparseSymbol) {
-        self.symbols.entry(symbol.name).and_modify(|kind| {
+        self.symbols.entry(symbol.name.name).and_modify(|kind| {
             if symbol.kind != PreparseSymbolKind::Tag {
                 *kind = symbol.kind;
             }
@@ -89,12 +89,12 @@ impl PreparseModuleSymbols {
         }
     }
 
-    pub fn add_type(&mut self, name: CHLIdent, visibility: VisibilityMode) {
+    pub fn add_type(&mut self, name: QualifiedName, visibility: VisibilityMode) {
         self.symbols
             .push(PreparseSymbol::type_name(name, visibility));
     }
 
-    pub fn add_generator(&mut self, name: CHLIdent, visibility: VisibilityMode) {
+    pub fn add_generator(&mut self, name: QualifiedName, visibility: VisibilityMode) {
         self.symbols
             .push(PreparseSymbol::generator_name(name, visibility));
     }

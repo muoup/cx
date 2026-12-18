@@ -35,14 +35,12 @@ impl std::fmt::Display for FloatWrapper {
 
 impl PartialOrd for FloatWrapper {
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        let left: f64 = self.into();
-        let right: f64 = other.into();
-        left.partial_cmp(&right)
+        Some(self.cmp(other))
     }
 }
 
 impl Ord for FloatWrapper {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.partial_cmp(other).unwrap()
+        f64::from_bits(self.bits).total_cmp(&f64::from_bits(other.bits))
     }
 }

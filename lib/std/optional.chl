@@ -8,7 +8,7 @@ public:
 
 comptime type opt(comptime type T) =>
     enum union : @copy_traits(T) {
-        none :: void,
+        none,
         some :: T
     };
 
@@ -26,10 +26,24 @@ bool opt::is_none(comptime type T = _, opt(T)& this) {
     return this is none();
 }
 
-comptime ^opt(U) opt::map(comptime type T = _, comptime type U = _, ^opt(T) this, fn func(^T) -> ^U)
-    => emit match (this) {
-        some(auto value) => _::some(func(emit move value)),
-        none() => _::none(),
+constexpr opt(U) opt::map(comptime type U = _, opt(_: T) this, comptime fn func(T) -> U)
+    => match (move this) {
+        some(auto value) => move value
+            |> func()
+            |> _::some(),
+        none() => _::none()
+    };
+
+void opt::drop_with(opt(_: T) this, comptime fn destructor(+^T) -> +^void)
+    => match (move this) {
+        some(auto value) => destructor(emit move value),
+        none() => (),
+    };
+
+auto opt::as_ptr(opt(_: T)& this) -> opt(T ref*)
+    => match (this) {
+        some(auto& val) => _::some(&val),
+        none() => _::none()
     };
 
 //comptime ^opt(U) opt::and_then(comptime type T = _, comptime type U = _, ^opt(T) this, fn func(^T) -> opt(^U))
@@ -50,10 +64,10 @@ T opt::unwrap(comptime type T = _, opt(T) this) {
 comptime ^T opt::unwrap_or(type T = _, ^opt(T) self, ^T default_value) =>
     emit match (self) {
         some(auto val) => move val,
-        none() => default_value,
+        none() => default_value!,
     };
 
-comptime ^T opt::expect(type T = _, ^opt(T) self, ^_str& error) =>
+comptime ^T opt::expect(type T = _, ^opt(T) self, ^str ref* error) =>
     emit match (self) {
         some(auto value) => move value,
         none() => std::panic(error)
@@ -69,7 +83,7 @@ comptime ^T opt::try_or(type T = _, ^opt(T) self, ^void on_none) =>
     emit match (self) {
         some(auto value) => move value,
         none() => .{
-            on_none;
+            on_none!;
             return _::none();
         }
     };

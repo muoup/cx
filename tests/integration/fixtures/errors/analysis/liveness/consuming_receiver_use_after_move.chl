@@ -1,0 +1,18 @@
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+void nodrop_struct::drop(nodrop_struct this) safe {
+    @unsafe {
+        @ownership.leak(this);
+    };
+}
+
+int main() {
+    nodrop_struct value = (nodrop_struct) {
+        .data = 1
+    };
+
+    move value |> nodrop_struct::drop();
+    return value.data;
+}

@@ -1,54 +1,21 @@
-import {useState, type ReactNode} from "react";
+import type {ReactNode} from "react";
 import clsx from "clsx";
 import Link from "@docusaurus/Link";
 import Layout from "@theme/Layout";
 import Heading from "@theme/Heading";
 
 import Foliage from "../components/Foliage";
-import {chlLines} from "../lib/chl-lines";
+import CodeBlock from "@theme/CodeBlock";
+import {CopyButton} from "../components/ChlCode";
+import ServerExample from "../components/ServerExample";
+import {useBreezeReveal} from "../lib/breeze";
 import styles from "./index.module.css";
-
-const leakingServer = `import std::{collections::{span, string}, net::tcp, result} as std;
-
-void serve(std::tcp_server& server) {
-    while (true) {
-        std::tcp_connection client = server
-            |> std::tcp_server::accept()
-            |> std::result::unwrap_or(emit .{ continue; })!;
-
-        std::span(const u8) reply = std::str::as_const_bytes("hello\\n");
-        client |> std::tcp_connection::send(reply)
-            |> std::result::unwrap_or(emit .{ continue; })!;
-
-        move client |> std::tcp_connection::drop();
-    }
-}`;
-
-const fixedServer = `import std::{collections::{span, string}, net::tcp, result} as std;
-
-void serve(std::tcp_server& server) {
-    while (true) {
-        std::tcp_connection client = server
-            |> std::tcp_server::accept()
-            |> std::result::unwrap_or(emit .{ continue; })!;
-
-        std::span(const u8) reply = std::str::as_const_bytes("hello\\n");
-        client |> std::tcp_connection::send(reply)
-            |> std::result::unwrap_or(emit .{
-                move client |> std::tcp_connection::drop();
-                continue;
-            })!;
-
-        move client |> std::tcp_connection::drop();
-    }
-}`;
 
 type Principle = {
     title: string;
     body: ReactNode;
     files: {name: string; code: string}[];
     link?: {to: string; label: string};
-    placeholder?: boolean;
 };
 
 const principles: Principle[] = [
@@ -60,14 +27,16 @@ const principles: Principle[] = [
                     Chloro gives the tools to write safe code with no hidden behavior, no destructors, no garbage collector, everything is manually handled but rules are well-enforced.
                 </p>
                 <p>
-                    Use `@nodrop` to define a resource that must be cleaned up before they are dropped, requiring an explicit leak. All cleanup is done through standard explicit methods, and the compiler enforced that resources are never leaked unexpectedly.
+                    Use <code>@nodrop</code> to define a resource that must be cleaned up before they are dropped, requiring an explicit leak. All cleanup is done through standard explicit methods, and the compiler enforced that resources are never leaked unexpectedly.
                 </p>
             </>
         ),
         files: [
             {
                 name: "string.chl",
-                code: `struct string : @nodrop {
+                code: `#include <stdlib.h>
+
+struct string : @nodrop {
     char* data;
     usize length;
     usize capacity;
@@ -78,13 +47,13 @@ void string::drop(string this) {
     @leak(this);
 }
 
-void use_string(string s) {
-    std::print(s |> std::string::as_str());
-    move s |> string::drop();
+usize take_length(string s) {
+    defer move s |> string::drop();
+    return s.length;
 }`,
             },
         ],
-        link: {to: "/docs/manual/linear-resources", label: "Chapter 7: Linear Resources"},
+        link: {to: "/docs/spec/ownership", label: "Ownership and cleanup"},
     },
     {
         title: "Modern features",
@@ -104,34 +73,18 @@ void use_string(string s) {
                 code: `enum union shape {
     circle :: f64,
     rectangle :: struct { f64 width; f64 height; },
-    point :: void
+    point
 };
 
-float get_area(shape& s) {
-    match (s) {
-        circle(f64 radius) => return radius * radius * 3.14;
-        rectangle(auto r) => return r.width * r.height;
-        point() => return 0;
-    }
-}`,
+f64 get_area(shape& s) => match (s) {
+    circle(auto r) => r * r * 3.14159,
+    rectangle(auto r) => r.width * r.height,
+    point() => 0.0,
+};`,
             },
         ],
-        link: {to: "/docs/manual/tagged-unions", label: "Chapter 4: Tagged Unions"},
+        link: {to: "/docs/spec/patterns", label: "Patterns and tagged unions"},
     },
-    // {
-    //     title: "Safe subset",
-    //     body: (
-    //         <>
-    //             <p>
-    //                 Placeholder: what marking a function <code>safe</code> rules out, and how the compiler
-    //                 checks it.
-    //             </p>
-    //             <p>Placeholder: when code steps outside the safe subset, and how that is made visible.</p>
-    //         </>
-    //     ),
-    //     files: [{name: "safe.chl", code: "// Placeholder: a short safe function example."}],
-    //     placeholder: true,
-    // },
     {
         title: "C Compatibility",
         body: (
@@ -140,7 +93,7 @@ float get_area(shape& s) {
                     The Chloro compiler is an in-progress drop-in replacement for compilers like gcc and clang, and due to the backward compatibility of the language, any Chloro file can directly include a C header and call C functions without any wrappers or bindings.
                 </p>
                 <p>
-                    The build system of the compiler is also designed with first-class support for C interoperability. Ordinary '.chl' modules can expose public extern C definitions through generated C headers, while remaining available through normal module imports. Library targets select their header modules in 'chl.lua'.
+                    The build system of the compiler is also designed with first-class support for C interoperability. Ordinary <code>.chl</code> modules can expose public extern C definitions through generated C headers, while remaining available through normal module imports. Library targets select their header modules in <code>chl.lua</code>.
                 </p>
             </>
         ),
@@ -158,8 +111,7 @@ i32 add(i32 a, i32 b) {
                 code: `package("mathlib")
 stdlib("std")
 
-local lib = target("mathlib", "library")
-lib:match("mathlib.chl")
+local lib = target("mathlib", "ffi-lib")
 lib:headers("mathlib.chl")`,
             },
             {
@@ -181,8 +133,8 @@ const standing: {title: string; items: ReactNode[]}[] = [
         title: "Works today",
         items: [
             "Cranelift code generation, the default backend",
-            <><code>chl init</code>, <code>chl build</code>, and <code>chl.lua</code> projects</>,
-            "Linear resources, tagged unions, and templates",
+            <><code>chloro init</code>, <code>chloro build</code>, and <code>chl.lua</code> projects</>,
+            "Linear resources, tagged unions, and comptime functions",
             "Most C99 code, compiled unchanged",
         ],
     },
@@ -190,41 +142,21 @@ const standing: {title: string; items: ReactNode[]}[] = [
         title: "Not there yet",
         items: [
             "Full C99 coverage",
-            "Safe functions and contracts",
+            "Complete verification of safe functions and contracts",
             "Lifetime tracking",
             "Stability guarantees between releases",
         ],
     },
 ];
 
-const installCommands = ["git clone https://github.com/muoup/cx.git", "cd cx && cargo build --release"];
-
-function CopyButton({text}: {text: string}) {
-    const [copied, setCopied] = useState(false);
-
-    async function copy() {
-        if (typeof navigator === "undefined" || !navigator.clipboard) {
-            return;
-        }
-
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1500);
-    }
-
-    return (
-        <button className={styles.copyButton} onClick={copy} type="button">
-            {copied ? "Copied" : "Copy"}
-        </button>
-    );
-}
+const installCommands = ["git clone https://github.com/muoup/chloro.git", "cd chloro && cargo build --release"];
 
 function Install() {
     return (
         <div className={styles.install}>
             <div className={styles.installHead}>
                 <span>Build from source</span>
-                <CopyButton text={installCommands.join("\n")} />
+                <CopyButton source={installCommands.join("\n")} />
             </div>
             <pre>
                 {installCommands.map((command) => (
@@ -239,78 +171,11 @@ function Install() {
     );
 }
 
-function Code({source, errorLine}: {source: string; errorLine?: number}) {
-    const lines = chlLines(source);
-
-    return (
-        <pre className={clsx("chl-code-block", lines.length === 1 && "chl-code-block--single", styles.code)}>
-            <code className="chl-code-lines">
-                {lines.map((line, index) => (
-                    <span
-                        className={clsx("chl-line", index + 1 === errorLine && "chl-line-error")}
-                        data-n={index + 1}
-                        key={index}
-                    >
-                        {line}
-                        {"\n"}
-                    </span>
-                ))}
-            </code>
-        </pre>
-    );
-}
-
-function LeakDiagnostic() {
-    const gutter = (text: string) => <span className={styles.gutter}>{text}</span>;
-
-    return (
-        <div className={styles.diagnostic}>
-            <span className={styles.error}>error:</span> `client` is marked @nodrop but is leaked without cleanup{"\n"}
-            {"  "}{gutter("-->")} server.chl:12:44{"\n"}
-            {"   "}{gutter("|")}{"\n"}
-            {gutter("12 |")}{"             |> std::result::unwrap_or(emit .{ continue; })!;\n"}
-            {"   "}{gutter("|")}{" ".repeat(44)}
-            <span className={styles.error}>^^^^^^^^ `client` leaks here</span>{"\n"}
-            {"   "}{gutter("=")} <span className={styles.help}>help:</span> close it first: move client |&gt; std::tcp_connection::drop();
-        </div>
-    );
-}
-
-function Example() {
-    const [fixed, setFixed] = useState(false);
-
-    return (
-        <div className={styles.example}>
-            <div className={styles.frame}>
-                <div className={styles.frameHead}>
-                    <span>server.chl</span>
-                    <div className={styles.pills} role="group" aria-label="Example version">
-                        <button aria-pressed={!fixed} onClick={() => setFixed(false)} type="button">
-                            Leaks
-                        </button>
-                        <button aria-pressed={fixed} onClick={() => setFixed(true)} type="button">
-                            Fixed
-                        </button>
-                    </div>
-                </div>
-                {fixed ? <Code source={fixedServer} /> : <Code source={leakingServer} errorLine={12} />}
-            </div>
-            {fixed ? (
-                <div className={clsx(styles.diagnostic, styles.ok)}>
-                    <span className={styles.help}>ok:</span> server.chl compiles; every path consumes `client`
-                </div>
-            ) : (
-                <LeakDiagnostic />
-            )}
-        </div>
-    );
-}
-
 function Hero() {
     return (
         <section className={styles.hero}>
             <div className={styles.heroGrid}>
-                <div>
+                <div className={styles.heroCopy}>
                     <Heading as="h1" className={styles.title}>
                         Low-level control for safe, traceable, and performant systems.
                     </Heading>
@@ -322,11 +187,13 @@ function Hero() {
                         <Link className={styles.button} to="/docs/getting-started">
                             Getting started
                         </Link>
-                        <Link to="/docs/manual/overview">Read the manual</Link>
-                        <Link to="https://github.com/muoup/cx">GitHub</Link>
+                        <Link to="/docs/spec/overview">Language spec</Link>
+                        <Link to="https://github.com/muoup/chloro">GitHub</Link>
                     </div>
                 </div>
-                <Example />
+                <div className={styles.heroDemo}>
+                    <ServerExample />
+                </div>
             </div>
             <a className={styles.scrollHint} href="#principles">
                 Principles
@@ -351,23 +218,22 @@ function Principles() {
     return (
         <section className={styles.section} id="principles">
             <Eyebrow>Principles</Eyebrow>
-            {principles.map(({title, body, files, link, placeholder}) => (
-                <article className={clsx(styles.principle, placeholder && styles.placeholder)} key={title}>
+            {principles.map(({title, body, files, link}) => (
+                <article className={styles.principle} key={title} data-breeze="">
                     <div className={styles.principleText}>
                         <h3>{title}</h3>
                         {body}
                         {link && (
                             <Link className={styles.more} to={link.to}>
-                                {link.label} →
+                                {link.label} <span className={styles.moreArrow} aria-hidden="true">→</span>
                             </Link>
                         )}
                     </div>
                     <div className={styles.principleCode}>
                         {files.map(({name, code}) => (
-                            <div className={styles.frame} key={name}>
-                                <div className={styles.frameHead}>{name}</div>
-                                <Code source={code} />
-                            </div>
+                            <CodeBlock key={name} language={name.split(".").pop()} title={name}>
+                                {code}
+                            </CodeBlock>
                         ))}
                     </div>
                 </article>
@@ -378,13 +244,16 @@ function Principles() {
 
 function Standing() {
     return (
-        <section className={clsx(styles.section, styles.standingSection)} id="status">
+        <section className={clsx(styles.section, styles.standingSection)} id="status" data-breeze="">
             <div className={styles.standingIntro}>
                 <Eyebrow>Where it stands</Eyebrow>
                 <p>
                     Chloro is a research preview. The compiler builds working programs, but the language and
                     standard library are still changing.
                 </p>
+                <Link className={styles.more} to="/docs/getting-started/status">
+                    Project status <span className={styles.moreArrow} aria-hidden="true">→</span>
+                </Link>
             </div>
             <div className={styles.standing}>
                 {standing.map(({title, items}) => (
@@ -403,6 +272,8 @@ function Standing() {
 }
 
 export default function Home(): ReactNode {
+    const pageRef = useBreezeReveal();
+
     return (
         <Layout
             title="The Chloro Programming Language"
@@ -410,12 +281,10 @@ export default function Home(): ReactNode {
             wrapperClassName="landing-page"
         >
             <Foliage full />
-            <main className={styles.page}>
+            <main className={styles.page} ref={pageRef}>
                 <Hero />
-                <div className={styles.sheet}>
-                    <Principles />
-                    <Standing />
-                </div>
+                <Principles />
+                <Standing />
             </main>
         </Layout>
     );

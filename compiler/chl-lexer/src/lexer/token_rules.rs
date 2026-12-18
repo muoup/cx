@@ -172,6 +172,7 @@ pub(crate) fn punctuator(iter: &mut LexCursor<'_>) -> Option<TokenKind> {
         '.' => Some(TokenKind::Punctuator(PunctuatorType::Period)),
         '?' => Some(TokenKind::Punctuator(PunctuatorType::QuestionMark)),
         '#' => Some(TokenKind::Punctuator(PunctuatorType::Hash)),
+        '$' => Some(TokenKind::Punctuator(PunctuatorType::Dollar)),
         _ => {
             iter.back();
             None

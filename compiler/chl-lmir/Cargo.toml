@@ -5,6 +5,6 @@ edition = "2021"
 autotests = false
 
 [dependencies]
-chl-target = { path = "../chl-target" }
+chl-compile-config = { path = "../chl-compile-config" }
 chl-namespace = { path = "../chl-namespace" }
 chl-util = { path = "../chl-util" }

@@ -23,7 +23,7 @@ use chl_pipeline_data::internal_storage::resource_path;
 use chl_pipeline_data::jobs::CompilationStep;
 use chl_pipeline_data::package::PackageId;
 use chl_pipeline_data::{
-    CompilationMode, CompilationUnit, CompilerConfig, GlobalCompilationContext,
+    BuildConfig, CompilationMode, CompilationUnit, GlobalCompilationContext,
 };
 use rustc_hash::FxHashSet;
 use std::path::{Path, PathBuf};
@@ -31,11 +31,11 @@ use std::path::{Path, PathBuf};
 // Compilation recurses over source structure, so it runs on threads with a generous stack
 pub const COMPILER_STACK_SIZE: usize = 256 * 1024 * 1024;
 
-pub fn link_object_files(output: &Path, object_files: &[PathBuf]) -> CHLResult<()> {
-    link_executable(output, object_files, &[])
+pub fn link_object_files(output: &Path, object_files: &[PathBuf], nostdlib: bool) -> CHLResult<()> {
+    link_executable(output, object_files, &[], nostdlib)
 }
 
-pub fn compile(config: CompilerConfig, package: PackageId, sources: &[PathBuf]) -> CHLResult<()> {
+pub fn compile(config: BuildConfig, package: PackageId, sources: &[PathBuf]) -> CHLResult<()> {
     if sources.is_empty() {
         return Err(pipeline_error(&catalogue::NO_SOURCES, None));
     }
@@ -113,7 +113,12 @@ fn finish_artifact(
         CompilationMode::Executable => {
             reporter.link_status("Linking");
             let objects = objects.into_iter().chain(config.native_objects.iter().cloned()).collect::<Vec<_>>();
-            link_executable(&config.output, &objects, &config.link_entries)
+            link_executable(
+                &config.output,
+                &objects,
+                &config.link_entries,
+                config.compiler.flags.nostdlib,
+            )
         }
         CompilationMode::Object => match units {
             [unit] => copy_object(context, unit),
@@ -136,7 +141,7 @@ fn finish_artifact(
 }
 
 pub(crate) fn root_unit(
-    config: &CompilerConfig,
+    config: &BuildConfig,
     package: PackageId,
     source: &Path,
 ) -> CHLResult<CompilationUnit> {

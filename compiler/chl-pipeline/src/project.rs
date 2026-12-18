@@ -2,14 +2,18 @@ pub mod link;
 pub mod packages;
 pub mod sources;
 
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use chl_log::{CHLResult, catalogue::driver as catalogue};
-use chl_pipeline_data::config::{LinkEntry, ProfileConfig, ProjectConfig, TargetKind};
+use chl_pipeline_data::config::{
+    CompilationFlags, CoreAdapter, LinkEntry, ProfileConfig, ProjectConfig, TargetKind,
+};
 use chl_pipeline_data::internal_storage::resource_path;
 use chl_pipeline_data::jobs::CompilationStep;
 use chl_pipeline_data::package::PackageId;
-use chl_pipeline_data::{CompilationUnit, CompilerConfig, GlobalCompilationContext};
+use chl_pipeline_data::{BuildConfig, CompilationUnit, GlobalCompilationContext};
 
 use self::link::{LinkInputs, link_inputs};
 use self::packages::{ProjectPackages, artifact_path, header_directory};
@@ -34,24 +38,17 @@ struct HeaderPlan {
 }
 
 pub fn build(
-    base: &CompilerConfig,
+    base: &BuildConfig,
     project: &ProjectConfig,
     profile: &ProfileConfig,
     selected: &[usize],
 ) -> CHLResult<Vec<PathBuf>> {
     let profile_directory = base.internal_directory.join(&profile.name);
-    let packages = ProjectPackages::new(project, &profile.settings, &profile_directory)?;
-
-    let mut config = base.clone();
-    config.packages = packages.packages.clone();
-    config.internal_directory = profile_directory.join("obj");
-    config.module_mode = true;
 
     let mut order = Vec::new();
     for &target in selected {
         build_order(project, target, &mut order);
     }
-    let mut plans = Vec::new();
     for &target in &order {
         let name = &project.targets[target].name;
         if RESERVED_TARGETS.contains(&name.as_str()) {
@@ -60,62 +57,134 @@ pub fn build(
                 format!("target name '{name}' is reserved for the build directory"),
             ));
         }
-        let inputs = link_inputs(project, target);
-        let roots = target_roots(project, &packages, &config, target, &inputs)?;
-        plans.push(TargetPlan { target, inputs, roots });
     }
 
-    let mut headers = Vec::new();
-    for plan in &plans {
-        if project.targets[plan.target].kind == TargetKind::FfiLib {
-            let modules = header_sources(project, plan.target)?;
-            config.header_modules.extend(modules.iter().cloned());
-            headers.push(HeaderPlan { ffi_lib: plan.target, modules, links: plan.inputs.links.clone() });
+    let mut batches: Vec<((CoreAdapter, CompilationFlags), Vec<usize>)> = Vec::new();
+    for target in order {
+        let key = (
+            effective_core_adapter(base, project, target),
+            effective_flags(base, project, target),
+        );
+        match batches.last_mut() {
+            Some((current, targets)) if *current == key => targets.push(target),
+            _ => batches.push((key, vec![target])),
         }
     }
+    let multi_batch = batches.len() > 1;
+    let mut built = BTreeMap::new();
 
-    let mut roots = Vec::new();
-    for unit in plans.iter().flat_map(|plan| &plan.roots) {
-        if !roots.contains(unit) {
-            roots.push(unit.clone());
-        }
-    }
-    let staged = order.iter().any(|target| !project.targets[*target].ffi_includes.is_empty());
-    let (first, second): (Vec<_>, Vec<_>) = match staged {
-        true => roots.into_iter().partition(|unit| !is_c(unit.module().as_path())),
-        false => (roots, Vec::new()),
-    };
+    for ((adapter, flags), batch_targets) in batches {
+        let packages = ProjectPackages::new(project, &profile.settings, &profile_directory, adapter)?;
 
-    for plan in &plans {
-        let target = &project.targets[plan.target];
-        let kind = match target.kind {
-            TargetKind::Executable => "executable",
-            TargetKind::FfiLib => "ffi-lib",
+        let mut config = base.clone();
+        config.compiler.flags = flags.clone();
+        config.packages = packages.packages.clone();
+        config.internal_directory = match multi_batch {
+            false => profile_directory.join("obj"),
+            true => {
+                let mut hasher = DefaultHasher::new();
+                adapter.hash(&mut hasher);
+                flags.hash(&mut hasher);
+                profile_directory
+                    .join("obj")
+                    .join(format!("{:x}", hasher.finish()))
+            }
         };
-        eprintln!("Building {kind} '{}' ({}, {} sources)", target.name, profile.name, plan.roots.len());
-    }
+        config.module_mode = true;
 
-    let context = GlobalCompilationContext::new(config);
-    reporting(context.config.verbose, |reporter| {
-        let mut pipeline = Pipeline::new(&context, CompilationStep::Codegen);
-        run_pipeline(&mut pipeline, &first, reporter)?;
-        for header in &headers {
-            write_headers(&context, project, &profile_directory, header)?;
+        let mut plans = Vec::new();
+        for &target in &batch_targets {
+            let inputs = link_inputs(project, target);
+            let roots = target_roots(project, &packages, &config, target, &inputs)?;
+            plans.push(TargetPlan { target, inputs, roots });
         }
-        run_pipeline(&mut pipeline, &second, reporter)?;
 
-        let mut outputs = Vec::new();
+        let mut headers = Vec::new();
         for plan in &plans {
-            let target = &project.targets[plan.target];
-            reporter.link_status(&format!("Linking '{}'", target.name));
-            let package = packages.id(target.package);
-            let output = link_target(&context, project, &profile_directory, plan, package)?;
-            if selected.contains(&plan.target) {
-                outputs.push(output);
+            if project.targets[plan.target].kind == TargetKind::FfiLib {
+                let modules = header_sources(project, plan.target)?;
+                config.header_modules.extend(modules.iter().cloned());
+                headers.push(HeaderPlan {
+                    ffi_lib: plan.target,
+                    modules,
+                    links: plan.inputs.links.clone(),
+                });
             }
         }
-        Ok(outputs)
-    })
+
+        let mut roots = Vec::new();
+        for unit in plans.iter().flat_map(|plan| &plan.roots) {
+            if !roots.contains(unit) {
+                roots.push(unit.clone());
+            }
+        }
+        let staged = batch_targets
+            .iter()
+            .any(|target| !project.targets[*target].ffi_includes.is_empty());
+        let (first, second): (Vec<_>, Vec<_>) = match staged {
+            true => roots.into_iter().partition(|unit| !is_c(unit.module().as_path())),
+            false => (roots, Vec::new()),
+        };
+
+        for plan in &plans {
+            let target = &project.targets[plan.target];
+            let kind = match target.kind {
+                TargetKind::Executable => "executable",
+                TargetKind::FfiLib => "ffi-lib",
+                TargetKind::CoreAdapter => unreachable!("core-adapter targets are not built directly"),
+            };
+            eprintln!("Building {kind} '{}' ({}, {} sources)", target.name, profile.name, plan.roots.len());
+        }
+
+        let context = GlobalCompilationContext::new(config);
+        reporting(context.config.verbose, |reporter| {
+            let mut pipeline = Pipeline::new(&context, CompilationStep::Codegen);
+            run_pipeline(&mut pipeline, &first, reporter)?;
+            for header in &headers {
+                write_headers(&context, project, &profile_directory, header)?;
+            }
+            run_pipeline(&mut pipeline, &second, reporter)?;
+
+            for plan in &plans {
+                let target = &project.targets[plan.target];
+                reporter.link_status(&format!("Linking '{}'", target.name));
+                let package = packages.id(target.package);
+                let output = link_target(&context, project, &profile_directory, plan, package)?;
+                built.insert(plan.target, output);
+            }
+            Ok(())
+        })?;
+    }
+
+    Ok(selected
+        .iter()
+        .filter_map(|target| built.get(target).cloned())
+        .collect())
+}
+
+fn effective_core_adapter(
+    base: &BuildConfig,
+    project: &ProjectConfig,
+    target: usize,
+) -> CoreAdapter {
+    let target_config = &project.targets[target];
+    base.core_adapter
+        .or(target_config.core_adapter)
+        .or(project.packages[target_config.package].core_adapter)
+        .or(project.packages[0].core_adapter)
+        .unwrap_or(CoreAdapter::Hosted)
+}
+
+fn effective_flags(
+    base: &BuildConfig,
+    project: &ProjectConfig,
+    target: usize,
+) -> CompilationFlags {
+    let target_config = &project.targets[target];
+    project.packages[target_config.package]
+        .flags
+        .merge(&target_config.flags)
+        .merge(&base.compiler.flags)
 }
 
 fn build_order(project: &ProjectConfig, target: usize, order: &mut Vec<usize>) {
@@ -131,7 +200,7 @@ fn build_order(project: &ProjectConfig, target: usize, order: &mut Vec<usize>) {
 fn target_roots(
     project: &ProjectConfig,
     packages: &ProjectPackages,
-    config: &CompilerConfig,
+    config: &BuildConfig,
     target: usize,
     inputs: &LinkInputs,
 ) -> CHLResult<Vec<CompilationUnit>> {
@@ -175,7 +244,12 @@ fn link_target(
                 .chain(plan.inputs.dependency_objects.iter().cloned())
                 .chain(ffi_libs)
                 .collect::<Vec<_>>();
-            link_executable(&output, &objects, &plan.inputs.links)?;
+            link_executable(
+                &output,
+                &objects,
+                &plan.inputs.links,
+                context.config.compiler.flags.nostdlib,
+            )?;
         }
         TargetKind::FfiLib => {
             let (own, dependencies): (Vec<_>, Vec<_>) =
@@ -193,6 +267,7 @@ fn link_target(
                 .collect::<Vec<_>>();
             link_relocatable(&output, &own, &dependencies, &plan.inputs.links)?;
         }
+        TargetKind::CoreAdapter => unreachable!("core-adapter targets are not linked directly"),
     }
     Ok(output)
 }

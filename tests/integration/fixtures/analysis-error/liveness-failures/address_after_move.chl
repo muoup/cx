@@ -1,8 +1,0 @@
-struct Resource : @nodrop {
-    int value;
-};
-
-void bad(Resource resource) {
-    @leak(resource);
-    &resource;
-}

@@ -1,8 +1,7 @@
 use chl_hmir::{HMIRBodyContext, expr::HMIRExprID};
-use chl_mir::MIRInstructionKind;
 use chl_tokens::TokenRange;
 
-use super::{closing, comptime_truth, eval_condition};
+use super::{closing, comptime_truth, eval_truthy};
 use crate::{
     emit,
     env::function::{LocalLoweringContext, runtime::Exit},
@@ -11,7 +10,6 @@ use crate::{
         binding::eval_scoped,
         eval,
         flow::{self, ComptimeStop, EvalExit, Evaluation, StopReason},
-        storage,
     },
     value::{self, HMIRValue},
 };
@@ -74,22 +72,21 @@ pub(crate) fn eval_while(
 
     emit::runtime::flow::switch_to(context, condition_block);
     let scope = emit::open_scope(context);
+    let cond_span = body.expr(condition).span();
     let Some(condition) =
-        flow::catch_diverged(eval_condition(context, body, condition))?.ready()?
+        flow::catch_diverged(eval_truthy(context, body, cond_span, condition))?.ready()?
     else {
         for block in [Some(body_block), increment_block, Some(exit)]
             .into_iter()
             .flatten()
         {
             emit::runtime::flow::switch_to(context, block);
-            context
-                .runtime_mut()
-                .emit(MIRInstructionKind::Unreachable, span.clone());
+            emit::runtime::flow::unreachable(context, span);
         }
-        storage::close_scope(context, span)?;
+        emit::close_scope(context, span);
         return flow::diverged();
     };
-    emit::runtime::flow::branch(context, condition, body_block, exit, span);
+    emit::runtime::flow::branch(context, &condition, body_block, exit, span)?;
 
     let continue_block = increment_block.unwrap_or(condition_block);
     let exits = Exit::new(exit, Some(continue_block), Vec::new());
@@ -101,7 +98,7 @@ pub(crate) fn eval_while(
 
     emit::runtime::flow::switch_to(context, body_block);
     let completion = flow::catch_diverged(eval_scoped(context, body, loop_body, false, None));
-    storage::close_scope(context, span)?;
+    emit::close_scope(context, span);
     completion?.ready()?;
     emit::runtime::flow::jump(context, continue_block, span);
 
@@ -125,22 +122,32 @@ fn comptime_while(
     pre_eval: bool,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let mut checks = pre_eval;
+    let span = body.expr(condition).span();
+    
     loop {
-        if checks && !comptime_truth(&eval(context, body, condition)?.ready()?) {
-            break;
+        if checks {
+            let cond = eval_truthy(context, body, span, condition)?.ready()?;
+
+            if !comptime_truth(&cond) {
+                break;
+            }
         }
         checks = true;
 
         match eval_scoped(context, body, loop_body, false, None) {
             Ok(Evaluation::Ready(_)) => {}
+            Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Comptime(ComptimeStop::Continue)) => {}
+            Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Comptime(ComptimeStop::Break)) => break,
             Ok(Evaluation::Incomplete(incomplete)) => return Err(incomplete.error().into()),
-            Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Break))) => break,
-            Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Continue))) => {}
+
+            // Miscellaneous propogated 'errors' like yield
             Err(exit) => return Err(exit),
         }
+        
         if let Some(increment) = increment {
             eval(context, body, increment)?.ready()?;
         }
     }
+    
     Ok(Evaluation::Ready(value::unit(context.env())))
 }

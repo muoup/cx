@@ -1,3 +1,0 @@
-int main() {
-    return @int.add(1, (long) 2);
-}

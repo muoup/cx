@@ -17,6 +17,8 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          components: clippy
 
       - name: Build the default workspace without LLVM
         run: cargo build --workspace --locked
@@ -38,6 +40,9 @@ jobs:
           echo "LLVM_SYS_221_PREFIX=${llvm_prefix}" >> "$GITHUB_ENV"
           echo "${llvm_prefix}/bin" >> "$GITHUB_PATH"
           "${llvm_prefix}/bin/llvm-config" --version
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
 
       - name: Run Cranelift and LLVM integration tests
         env:

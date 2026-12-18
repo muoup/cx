@@ -110,8 +110,10 @@ impl NamespacePath {
         let name = segments.pop().unwrap();
         Some((Self { segments }, name))
     }
+}
 
-    pub fn from_str(s: &str) -> Self {
+impl From<&str> for NamespacePath {
+    fn from(s: &str) -> Self {
         let segments = s.split("::").map(CHLIdent::new).collect();
         Self { segments }
     }

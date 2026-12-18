@@ -1,0 +1,12 @@
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+struct Container : @nocopy {
+    nodrop_struct resource;
+};
+
+int main() {
+    Container value;
+    return 0;
+}

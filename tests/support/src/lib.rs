@@ -11,7 +11,7 @@ pub use compilation::{
 };
 pub use chl_pipeline_data::config::LinkEntry;
 pub use chl_pipeline_data::{
-    ArchitectureConfig, CompilationMode, CompilerBackend, CompilerConfig, OptimizationLevel,
+    ArchitectureConfig, BuildConfig, CompilationMode, CompilerBackend, CompilerConfig, OptimizationLevel,
 };
 pub use format::{expected_stdout, parse_file, FormatError, StdoutExpectation, TestSpec};
 pub use process::{run_binary, run_command, ExecutionResult};

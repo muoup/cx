@@ -7,15 +7,13 @@ use chl_hmir::{
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
 };
 use chl_log::{CHLResult, catalogue::typecheck};
-use chl_mir::{
-    MIRBasicBlockID, MIRBlockTarget, MIRInstructionKind, expr::instruction::MIRInvalidationKind,
-};
+use chl_mir::{MIRBasicBlockID, expr::instruction::MIRInvalidationKind};
 use chl_tokens::TokenRange;
 
 use super::{closing, merge};
 use crate::{
     emit::{self, comptime::int},
-    env::function::LocalLoweringContext,
+    env::{function::LocalLoweringContext, resolver::demand},
     eval::{
         EvalResult,
         aggregate::{
@@ -24,7 +22,7 @@ use crate::{
         },
         coerce, eval, eval_comptime, eval_expected,
         flow::{self, Evaluation},
-        storage, types,
+        staged, storage, types,
     },
     log::hmir_error,
     value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
@@ -55,6 +53,7 @@ pub(crate) fn eval_match(
     if context.env().pointer_inner(ty).is_some() {
         return Err(hmir_error(span, &typecheck::POINTER_PATTERN, ()).into());
     }
+    demand::force(context.env_mut(), ty)?;
     let variants = match context.env().resolve_kind(ty) {
         HMIRTypeKind::TaggedUnion { fields } => Some(fields.len()),
         HMIRTypeKind::Int(_) => None,
@@ -97,22 +96,22 @@ pub(crate) fn eval_match(
             None => emit::runtime::flow::block(context, "match.unreachable"),
         };
         let signed = matches!(context.env().resolve_kind(dispatch.ty()), HMIRTypeKind::Int(ty) if ty.signed());
-        let branch = MIRInstructionKind::CaseBranch {
-            value: emit::runtime::value(context, &dispatch, span)?,
+        let branches = cases
+            .iter()
+            .zip(&blocks)
+            .filter_map(|(case, block)| case.map(|value| (value, *block)))
+            .collect();
+        emit::runtime::flow::case_branch(
+            context,
+            &dispatch,
             signed,
-            cases: cases
-                .iter()
-                .zip(&blocks)
-                .filter_map(|(case, block)| case.map(|value| (value, MIRBlockTarget::new(*block))))
-                .collect(),
-            default: Some(MIRBlockTarget::new(default)),
-        };
-        context.runtime_mut().emit(branch, span.clone());
+            branches,
+            Some(default),
+            span,
+        )?;
         if catchall.is_none() {
             emit::runtime::flow::switch_to(context, default);
-            context
-                .runtime_mut()
-                .emit(MIRInstructionKind::Unreachable, span.clone());
+            emit::runtime::flow::unreachable(context, span);
         }
         let state = Match {
             subject,
@@ -339,6 +338,7 @@ fn arm_value(
             .is_some_and(|declared| context.runtime().declared_places() == declared);
         if let Some(expected) = expected
             && context.env().is_array(expected)
+            && !(context.is_comptime() && staged::is_code(context, value.ty()))
         {
             return coerce::implicit::standard(context, value, expected, &span);
         }

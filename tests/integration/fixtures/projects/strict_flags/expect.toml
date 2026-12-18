@@ -1,0 +1,28 @@
+[[build]]
+
+[[error]]
+profile = "strict"
+targets = ["native"]
+code = "M0002"
+
+[[error]]
+profile = "inherited"
+targets = ["chloro"]
+code = "M0002"
+
+[[error]]
+profile = "strict"
+targets = ["staged"]
+code = "M0002"
+
+[[build]]
+profile = "relaxed"
+
+[[run]]
+target = "native"
+
+[[run]]
+target = "chloro"
+
+[[run]]
+target = "staged"

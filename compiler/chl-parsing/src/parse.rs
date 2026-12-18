@@ -1,18 +1,17 @@
 use chl_hir::ast::{
+    HIRStmt,
     expression::{HIRBlockKind, HIRExprKind, HIRExpression},
     function::{HIRFunctionBody, HIRFunctionPrototype},
     global_var::HIRGlobalVariable,
     modifiers::{HIRSymbolNameScheme, LinkageMode},
     types::HIRTypeKind,
-    HIRStmt,
 };
-use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
+use chl_log::catalogue::parse::*;
 use chl_preparse_data::VisibilityMode;
 use chl_tokens::{
-    keyword, operator, punctuator, specifier,
+    TokenIter, keyword, operator, punctuator, specifier,
     token::{SpecifierType, Token, TokenKind},
-    TokenIter,
 };
 use chl_util::identifier::CHLIdent;
 
@@ -25,8 +24,9 @@ use crate::{
         parser::{LocalName, ParserData},
         statement::parse_block_item,
         types::{
-            parse_abstract_type, parse_declaration_head, parse_declarator, parse_typedef_declarator,
-            parse_variable_initializer, DeclaratorKind, TagScope,
+            apply_alignments, parse_abstract_type, parse_declaration_head, parse_declarator,
+            parse_trailing_decl_attrs, parse_typedef_declarator, parse_variable_initializer,
+            DeclaratorKind, TagScope,
         },
     },
     peek_next_kind, try_next,
@@ -64,6 +64,10 @@ pub fn parse_global_stmt(data: &mut ParserData) -> CHLResult<()> {
         keyword!(Comptime) => {
             data.tokens.next();
             parse_global_expr(data, DeclarationPrefix::Comptime)?
+        }
+        keyword!(Constexpr) => {
+            data.tokens.next();
+            parse_global_expr(data, DeclarationPrefix::Constexpr)?
         }
         TokenKind::CompilerIdentifier(attr)
             if attr == "overwrite" && !data.c_mode && !data.in_include() =>
@@ -192,9 +196,7 @@ pub(crate) fn parse_typedef(data: &mut ParserData) -> CHLResult<()> {
     assert_token_matches!(data.tokens, punctuator!(Semicolon), "';'");
 
     data.add_stmt(HIRStmt::TypeDefinition {
-        symbol_naming: data.naming(LinkageMode::Standard),
         name: Some(name),
-        visibility: data.visibility,
         ty,
         tag: None,
         range,
@@ -209,7 +211,7 @@ fn parse_fn_merge(
     inherited_external: bool,
     overwrite: bool,
 ) -> CHLResult<()> {
-    functions::linkage::resolve(data, &mut prototype, true);
+    let naming = functions::linkage::resolve(data, &mut prototype, true);
     if try_next!(data.tokens, punctuator!(Semicolon)) {
         if inherited_external {
             prototype.linkage = LinkageMode::Extern;
@@ -217,10 +219,10 @@ fn parse_fn_merge(
 
         data.add_declaration(
             HIRStmt::FunctionDefinition {
-                prototype,
-                visibility: data.visibility,
+                prototype: Box::new(prototype),
                 body: None,
             },
+            naming,
             overwrite,
         );
     } else {
@@ -233,10 +235,10 @@ fn parse_fn_merge(
 
         data.add_declaration(
             HIRStmt::FunctionDefinition {
-                prototype,
-                visibility: data.visibility,
-                body: Some(body),
+                prototype: Box::new(prototype),
+                body: Some(Box::new(body)),
             },
+            naming,
             overwrite,
         );
     }
@@ -300,6 +302,7 @@ fn scan_type_binders(data: &ParserData) -> Vec<(CHLIdent, LocalName)> {
 enum DeclarationPrefix {
     None,
     Comptime,
+    Constexpr,
     Overwrite,
 }
 
@@ -315,6 +318,7 @@ fn parse_global_expr(data: &mut ParserData, prefix: DeclarationPrefix) -> CHLRes
 fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) -> CHLResult<()> {
     let start = data.tokens.index - usize::from(prefix != DeclarationPrefix::None);
     let comptime = prefix == DeclarationPrefix::Comptime;
+    let constexpr = prefix == DeclarationPrefix::Constexpr;
     let overwrite = prefix == DeclarationPrefix::Overwrite;
     let (base, specifiers) = parse_declaration_head(data, TagScope::Module)?;
     let linkage = specifiers.linkage;
@@ -325,15 +329,19 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
 
     let mut declarator_start = start;
     loop {
-        let (name, ty) = parse_declarator(data, &base, TagScope::Module, DeclaratorKind::Named)?;
+        let (name, mut ty) = parse_declarator(data, &base, TagScope::Module, DeclaratorKind::Named)?;
         let range = data.token_range(declarator_start, data.tokens.index);
         let Some(name) = name else {
-            if declarator_start == start && !overwrite {
+            if declarator_start == start && !overwrite && !constexpr {
                 assert_token_matches!(data.tokens, punctuator!(Semicolon), "';'");
                 return Ok(());
             }
             let (desired, after) = if declarator_start == start {
-                ("a function or global name", "after '@overwrite'")
+                if constexpr {
+                    ("a function name", "after 'constexpr'")
+                } else {
+                    ("a function or global name", "after '@overwrite'")
+                }
             } else {
                 ("a variable declaration", "after ','")
             };
@@ -345,19 +353,31 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
         };
 
         if declarator_start == start {
-            if let Some(prototype) = try_function_parse(
+            if let Some(mut prototype) = try_function_parse(
                 data,
                 start,
                 ty.clone(),
                 name.clone(),
                 comptime,
-                specifiers,
-                symbol_naming,
+                specifiers.clone(),
             )? {
+                prototype.constexpr = constexpr;
                 return parse_fn_merge(data, prototype, inherited_external, overwrite);
             }
         }
 
+        if constexpr {
+            return crate::log::parse_underline_error(
+                &INVALID_CONTEXT,
+                ("'constexpr'".into(), "a variable declaration".into()),
+                &range,
+            );
+        }
+        let mut noreturn = specifiers.noreturn;
+        let mut section = specifiers.section.clone();
+        let mut trailing_alignments = Vec::new();
+        parse_trailing_decl_attrs(data, &mut noreturn, &mut section, &mut trailing_alignments)?;
+        ty = apply_alignments(ty, &trailing_alignments);
         let initializer = parse_variable_initializer(data)?;
         let explicit_extern = linkage == LinkageMode::Extern && !specifiers.thread_local;
         if overwrite && !explicit_extern {
@@ -372,7 +392,6 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
         }
         data.add_declaration(
             HIRStmt::GlobalVariableDefinition {
-                visibility: data.visibility,
                 variable: HIRGlobalVariable::Standard {
                     comptime,
                     name,
@@ -384,11 +403,12 @@ fn parse_global_declaration(data: &mut ParserData, prefix: DeclarationPrefix) ->
                     } else {
                         linkage
                     },
-                    symbol_name_scheme: symbol_naming,
-                    initializer,
+                    section,
+                    initializer: initializer.map(Box::new),
                     range,
                 },
             },
+            symbol_naming,
             overwrite,
         );
 
@@ -418,6 +438,7 @@ fn parse_block_kind(data: &mut ParserData, kind: HIRBlockKind) -> CHLResult<HIRE
 }
 
 fn parse_block_statements(data: &mut ParserData) -> CHLResult<Box<[HIRExpression]>> {
+    let previous_block = data.block_start.replace(data.tokens.index);
     data.change_comma_mode(true);
     let result = data.with_name_scope(|data| {
         let mut body = Vec::new();
@@ -427,6 +448,7 @@ fn parse_block_statements(data: &mut ParserData) -> CHLResult<Box<[HIRExpression
         Ok(body.into())
     });
     data.pop_comma_mode();
+    data.block_start = previous_block;
     result
 }
 
@@ -456,7 +478,7 @@ fn parse_function_body(
     if !data.c_mode
         && prototype.comptime
         && !prototype.noreturn
-        && matches!(prototype.return_type.kind, HIRTypeKind::Universe)
+        && matches!(prototype.return_type.kind, HIRTypeKind::Universe(_))
         && try_next!(data.tokens, TokenKind::Assignment(None))
     {
         let ty = parse_abstract_type(data, TagScope::Alias)?;

@@ -2,7 +2,7 @@
 comptime function
 ==================
 comptime ^T twice(comptime type T = _, ^T value) {
-    return emit value * 2;
+    return emit $ value * 2;
 }
 ---
 
@@ -45,20 +45,20 @@ comptime ^T twice(comptime type T = _, ^T value) {
         (return_statement
           (keyword)
           (expression
-            (primary_expression
-              (emit_expression
-                (keyword)
-                (expression
-                  (binary_expression
-                    (expression
-                      (primary_expression
-                        (qualified_name
-                          (identifier))))
-                    (operator)
-                    (expression
-                      (primary_expression
-                        (literal
-                          (number_literal))))))))))))))
+            (emit_expression
+              (keyword)
+              (operator)
+              (expression
+                (binary_expression
+                  (expression
+                    (primary_expression
+                      (qualified_name
+                        (identifier))))
+                  (operator)
+                  (expression
+                    (primary_expression
+                      (literal
+                        (number_literal)))))))))))))
 
 ==================
 staged continuation and block
@@ -615,7 +615,7 @@ int select(int value) {
 }
 
 enum union Choice {
-    none :: void,
+    none,
     some :: int
 };
 
@@ -683,11 +683,7 @@ void inspect(Choice& value) {
       (keyword)
       (identifier)
       (union_variant
-        (identifier)
-        (operator)
-        (type
-          (builtin_type_sequence
-            (builtin_type))))
+        (identifier))
       (union_variant
         (identifier)
         (operator)
@@ -1629,7 +1625,7 @@ void f() {
 dotted intrinsics
 ==================
 int main() {
-    return @int.add(@copy(x), 1) + @type.c_sizeof(int);
+    return @builtin.add(int, @ownership.copy(x), 1) + @builtin.size_of(int);
 }
 ---
 
@@ -1654,6 +1650,9 @@ int main() {
                   (primary_expression
                     (compiler_identifier))
                   (argument_list
+                    (type
+                      (builtin_type_sequence
+                        (builtin_type)))
                     (expression
                       (postfix_expression
                         (primary_expression
@@ -1676,6 +1675,83 @@ int main() {
                     (type
                       (builtin_type_sequence
                         (builtin_type)))))))))))))
+
+==================
+alignment specifiers and alignof
+==================
+alignas(64) u32 aligned_value = 42;
+comptime usize a = alignof(u64) + _Alignof(u64);
+struct S {
+    _Alignas(16) u32 x;
+};
+---
+
+(source_file
+  (declaration
+    (variable_declaration
+      (type
+        (type_qualifier
+          (alignment_specifier
+            (keyword)
+            (expression
+              (primary_expression
+                (literal
+                  (number_literal))))))
+        (builtin_type_sequence
+          (builtin_type)))
+      (declarator_with_initializer
+        (declarator
+          (identifier))
+        (operator)
+        (expression
+          (primary_expression
+            (literal
+              (number_literal)))))))
+  (declaration
+    (keyword)
+    (variable_declaration
+      (type
+        (builtin_type_sequence
+          (builtin_type)))
+      (declarator_with_initializer
+        (declarator
+          (identifier))
+        (operator)
+        (expression
+          (binary_expression
+            (expression
+              (primary_expression
+                (sizeof_expression
+                  (keyword)
+                  (type
+                    (builtin_type_sequence
+                      (builtin_type))))))
+            (operator)
+            (expression
+              (primary_expression
+                (sizeof_expression
+                  (keyword)
+                  (type
+                    (builtin_type_sequence
+                      (builtin_type)))))))))))
+  (type_definition
+    (struct_definition
+      (keyword)
+      (identifier)
+      (field_declaration
+        (type
+          (type_qualifier
+            (alignment_specifier
+              (keyword)
+              (expression
+                (primary_expression
+                  (literal
+                    (number_literal))))))
+          (builtin_type_sequence
+            (builtin_type)))
+        (field_declarator
+          (declarator
+            (identifier)))))))
 
 ==================
 transparent type alias
@@ -1704,3 +1780,159 @@ comptime type pointer(type T) = T*;
           (identifier))
         (pointer_modifier
           (operator))))))
+
+==================
+computed type
+==================
+comptime type payload(Shape shape) => @strong @type(shape.T);
+
+void example() {
+    @type(shape.T)* pointer = &value;
+}
+
+---
+
+(source_file
+  (comptime_function_definition
+    (keyword)
+    (type
+      (keyword))
+    (callable_name
+      (qualified_name
+        (identifier)))
+    (parameter_list
+      (parameter
+        (type
+          (qualified_name
+            (identifier)))
+        (declarator
+          (identifier))))
+    (function_body
+      (operator)
+      (type
+        (strong_type
+          (keyword)
+          (type
+            (computed_type
+              (keyword)
+              (expression
+                (postfix_expression
+                  (primary_expression
+                    (qualified_name
+                      (identifier)))
+                  (identifier)))))))))
+  (function_definition
+    (type
+      (builtin_type_sequence
+        (builtin_type)))
+    (function_declarator
+      (callable_name
+        (qualified_name
+          (identifier)))
+      (parameter_list))
+    (function_body
+      (compound_statement
+        (declaration
+          (variable_declaration
+            (type
+              (computed_type
+                (keyword)
+                (expression
+                  (postfix_expression
+                    (primary_expression
+                      (qualified_name
+                        (identifier)))
+                    (identifier)))))
+            (declarator_with_initializer
+              (declarator
+                (pointer_modifier
+                  (operator))
+                (identifier))
+              (operator)
+              (expression
+                (unary_expression
+                  (operator)
+                  (expression
+                    (primary_expression
+                      (qualified_name
+                        (identifier)))))))))))))
+
+==================
+as casts
+==================
+int& view(Strong& value) => value as int&;
+int compute(int value) => value as shape.T + 1;
+
+---
+
+(source_file
+  (function_definition
+    (type
+      (builtin_type_sequence
+        (builtin_type))
+      (reference_modifier
+        (operator)))
+    (function_declarator
+      (callable_name
+        (qualified_name
+          (identifier)))
+      (parameter_list
+        (parameter
+          (type
+            (qualified_name
+              (identifier))
+            (reference_modifier
+              (operator)))
+          (declarator
+            (identifier)))))
+    (function_body
+      (operator)
+      (expression
+        (as_expression
+          (expression
+            (primary_expression
+              (qualified_name
+                (identifier))))
+          (keyword)
+          (type
+            (builtin_type_sequence
+              (builtin_type))
+            (reference_modifier
+              (operator)))))))
+  (function_definition
+    (type
+      (builtin_type_sequence
+        (builtin_type)))
+    (function_declarator
+      (callable_name
+        (qualified_name
+          (identifier)))
+      (parameter_list
+        (parameter
+          (type
+            (builtin_type_sequence
+              (builtin_type)))
+          (declarator
+            (identifier)))))
+    (function_body
+      (operator)
+      (expression
+        (binary_expression
+          (expression
+            (as_expression
+              (expression
+                (primary_expression
+                  (qualified_name
+                    (identifier))))
+              (keyword)
+              (expression
+                (postfix_expression
+                  (primary_expression
+                    (qualified_name
+                      (identifier)))
+                  (identifier)))))
+          (operator)
+          (expression
+            (primary_expression
+              (literal
+                (number_literal)))))))))

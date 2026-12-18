@@ -1,76 +1,78 @@
-pub(crate) mod facts;
 pub(crate) mod function;
 pub(crate) mod generation;
 pub(crate) mod module;
 pub(crate) mod resolver;
-pub mod settings;
 pub mod symbols;
 
 use chl_hmir::{
     HMIRUnit,
     ty::{HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext},
 };
+use chl_lsp_data::{LspDatabase, LspRecorder};
 use chl_mir::MIRUnit;
-use chl_pipeline_data::db::ModuleData;
-use chl_target::ArchitectureConfig;
+use chl_pipeline_data::{CompilationUnit, GlobalCompilationContext};
+use chl_compile_config::{ArchitectureConfig, CompilerConfig};
 
 use crate::env::{
-    facts::TypeRecorder, generation::GenerationQueue, module::MIRModuleBuilder,
-    resolver::HMIRResolver, settings::HMIRSettings, symbols::HMIRSymbolEnv,
+    generation::GenerationQueue, module::MIRModuleBuilder, resolver::HMIRResolver,
+    symbols::HMIRSymbolEnv,
 };
 
 #[derive(Debug)]
 pub struct HMIREnvironment<'global, 'hmir> {
-    settings: HMIRSettings,
+    pub(crate) config: &'global CompilerConfig,
+    pub(crate) c_interface: bool,
+    recorder: Option<LspRecorder<'global>>,
+    
     module: MIRModuleBuilder,
     symbols: HMIRSymbolEnv<'global, 'hmir>,
     resolver: HMIRResolver,
-    generation: GenerationQueue,
-    recorder: Option<TypeRecorder>,
+    generation: GenerationQueue,   
 }
 
 impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
     pub fn new(
-        global: &'global ModuleData,
+        global: &'global GlobalCompilationContext,
+        source: &CompilationUnit,
         unit: &'hmir HMIRUnit,
-        settings: HMIRSettings,
     ) -> Self {
+        let config = &global.config.compiler;
         Self {
-            settings,
-
-            module: MIRModuleBuilder::new(*settings.architecture()),
-            symbols: HMIRSymbolEnv::new(&global.hmir, unit),
+            config,
+            c_interface: global.config.header_modules.contains(source.module().as_path()),
+            module: MIRModuleBuilder::new(config.architecture.clone()),
+            symbols: HMIRSymbolEnv::new(&global.module_db.hmir, unit),
             resolver: HMIRResolver::new(),
             generation: GenerationQueue::new(),
-            recorder: settings.record_types().then(TypeRecorder::default),
+            recorder: global.lsp_data.as_ref().map(LspDatabase::recorder),
         }
-    }
-
-    pub fn settings(&self) -> &HMIRSettings {
-        &self.settings
     }
 
     // Equivalent types are interchangeable views of one value, so they may differ in constness but never in the
     // ownership obligations of their move semantics, at any depth
     pub fn same_type(&self, a: HMIRTypeID, b: HMIRTypeID) -> bool {
-        if self.semantics(a).move_semantics != self.semantics(b).move_semantics {
+        if self.traits(a).move_semantics != self.traits(b).move_semantics {
             return false;
         }
 
         let (a, b) = (self.underlying(a), self.underlying(b));
-        if a == b {
+        if self.underlying(self.resolver.types.identity(a))
+            == self.underlying(self.resolver.types.identity(b))
+        {
             return true;
         }
 
-        let strong = (self.strong_identifier(a), self.strong_identifier(b));
-        if strong.0.is_some() || strong.1.is_some() {
-            return strong.0 == strong.1;
+        if self.strong_id(a).is_some() || self.strong_id(b).is_some() {
+            return false;
         }
 
         match (self.resolve_kind(a), self.resolve_kind(b)) {
-            (HMIRTypeKind::PointerTo(a), HMIRTypeKind::PointerTo(b))
-            | (HMIRTypeKind::Staged(a), HMIRTypeKind::Staged(b))
-            | (
+            (
+                HMIRTypeKind::PointerTo { inner: a, kind: ak },
+                HMIRTypeKind::PointerTo { inner: b, kind: bk },
+            ) => ak == bk && self.same_type(*a, *b),
+            (HMIRTypeKind::Staged(a, x), HMIRTypeKind::Staged(b, y)) => x == y && self.same_type(*a, *b),
+            (
                 HMIRTypeKind::Undefined(HMIRUndefined::Array { element: a }),
                 HMIRTypeKind::Undefined(HMIRUndefined::Array { element: b }),
             ) => self.same_type(*a, *b),
@@ -78,12 +80,14 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
                 HMIRTypeKind::ReferenceTo {
                     inner: a,
                     bitfield: a_bitfield,
+                    unaligned: a_unaligned,
                 },
                 HMIRTypeKind::ReferenceTo {
                     inner: b,
                     bitfield: b_bitfield,
+                    unaligned: b_unaligned,
                 },
-            ) => a_bitfield == b_bitfield && self.same_type(*a, *b),
+            ) => a_bitfield == b_bitfield && a_unaligned == b_unaligned && self.same_type(*a, *b),
 
             (
                 HMIRTypeKind::Array {
@@ -144,6 +148,14 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
         &mut self.generation
     }
 
+    pub(crate) fn lsp(&self) -> Option<&LspRecorder<'global>> {
+        self.recorder.as_ref()
+    }
+
+    pub(crate) fn lsp_mut(&mut self) -> Option<&mut LspRecorder<'global>> {
+        self.recorder.as_mut()
+    }
+
     pub fn finish(self) -> MIRUnit {
         self.module.finish()
     }
@@ -151,10 +163,10 @@ impl<'global, 'hmir> HMIREnvironment<'global, 'hmir> {
 
 impl HMIRTypeContext for HMIREnvironment<'_, '_> {
     fn architecture(&self) -> &ArchitectureConfig {
-        self.settings.architecture()
+        &self.config.architecture
     }
 
     fn resolve_type_id(&self, id: HMIRTypeID) -> &HMIRType {
-        self.resolver.realized_type(id)
+        self.resolver.types.get(id)
     }
 }

@@ -1,5 +1,5 @@
 use crate::types::{LMIRFloatType, LMIRIntegerType, LMIRType, TypeSize};
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use chl_util::{identifier::CHLIdent, unsafe_float::FloatWrapper};
 use std::collections::BTreeMap;
 
@@ -13,6 +13,7 @@ pub type LMIRFunctionMap = BTreeMap<String, LMIRFunctionPrototype>;
 #[derive(Debug, Clone)]
 pub struct LMIRUnit {
     pub architecture: ArchitectureConfig,
+
     pub fn_map: LMIRFunctionMap,
     pub fn_defs: Vec<LMIRFunction>,
 
@@ -34,6 +35,7 @@ pub struct LMIRGlobalValue {
     pub name: CHLIdent,
     pub ty: LMIRGlobalType,
     pub linkage: LinkageType,
+    pub section: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -134,8 +136,8 @@ pub struct LMIRParameter {
 #[derive(Debug, Clone)]
 pub enum LMIRParameterABI {
     Direct { slots: Vec<LMIRABISlot> },
-    Indirect { alignment: u8 },
-    ByValue { alignment: u8 },
+    Indirect { alignment: u32 },
+    ByValue { alignment: u32 },
 }
 
 #[derive(Debug, Clone)]
@@ -150,7 +152,7 @@ pub struct LMIRFunctionSignature {
 pub enum LMIRReturnABI {
     Void,
     Direct { slots: Vec<LMIRABISlot> },
-    IndirectSret { alignment: u8 },
+    IndirectSret { alignment: u32 },
 }
 
 #[derive(Debug, Clone)]
@@ -225,6 +227,7 @@ impl LMIRFunctionSignature {
 pub struct LMIRFunctionPrototype {
     pub name: CHLIdent,
     pub linkage: LinkageType,
+    pub section: Option<String>,
     pub signature: LMIRFunctionSignature,
 }
 
@@ -290,7 +293,7 @@ pub struct LMIRInstruction {
 pub enum LMIRInstructionKind {
     Allocate {
         ty: LMIRType,
-        alignment: u8,
+        alignment: u32,
     },
 
     StructAccess {
@@ -308,23 +311,27 @@ pub enum LMIRInstructionKind {
         memory: LMIRValue,
         value: LMIRValue,
         ty: LMIRType,
+        volatile: bool,
     },
 
     Memcpy {
         dest: LMIRValue,
         src: LMIRValue,
         size: LMIRValue,
-        alignment: u8,
+        alignment: u32,
+        volatile: bool,
     },
 
     Load {
         memory: LMIRValue,
         ty: LMIRType,
+        volatile: bool,
     },
 
     ZeroMemory {
         memory: LMIRValue,
         ty: LMIRType,
+        volatile: bool,
     },
 
     Coercion {
@@ -425,6 +432,8 @@ pub enum LMIRInstructionKind {
         message: LMIRValue,
     },
 
+    Trap,
+
     Unreachable,
 }
 
@@ -437,6 +446,7 @@ impl LMIRInstructionKind {
                 | LMIRInstructionKind::Branch { .. }
                 | LMIRInstructionKind::Jump { .. }
                 | LMIRInstructionKind::Return { .. }
+                | LMIRInstructionKind::Trap
                 | LMIRInstructionKind::Unreachable
         )
     }

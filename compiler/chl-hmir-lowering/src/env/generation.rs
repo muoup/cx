@@ -1,10 +1,11 @@
 use rustc_hash::FxHashMap;
-use std::collections::VecDeque;
+use std::{cell::OnceCell, collections::VecDeque, rc::Rc};
 
 use chl_hmir::{HMIRDefID, ty::HMIRTypeID};
+use chl_log::error::{CHLError, frame::CHLCallFrame};
 use chl_mir::MIRFunctionID;
 
-use crate::value::immediate::HMIRImmediate;
+use crate::value::immediate::{HMIRImmediate, ReifyBody};
 
 /// Something the unit has to generate, as whatever refers to it asks for it
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -17,7 +18,50 @@ pub enum Generation {
         comptime_bindings: Vec<HMIRImmediate>,
     },
     /// The function constructing a variant of a tagged union from its payload
-    Constructor { ty: HMIRTypeID, variant: usize },
+    Constructor {
+        ty: HMIRTypeID,
+        variant: usize,
+    },
+    Reify {
+        ty: HMIRTypeID,
+        body: ReifyBody,
+    },
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct CallTrace(Option<Rc<Call>>);
+
+#[derive(Debug)]
+pub struct Call {
+    parent: CallTrace,
+    pub frame: OnceCell<CHLCallFrame>,
+}
+
+impl CallTrace {
+    pub fn enter(&mut self) {
+        let parent = std::mem::take(self);
+        self.0 = Some(Rc::new(Call {
+            parent,
+            frame: OnceCell::new(),
+        }));
+    }
+
+    pub fn leave(&mut self) -> Option<Rc<Call>> {
+        let call = self.0.take().expect("a call was entered");
+        *self = call.parent.clone();
+        (Rc::strong_count(&call) > 1).then_some(call)
+    }
+
+    pub fn annotate(&self, mut error: CHLError) -> CHLError {
+        let mut trace = self;
+        while let Some(call) = &trace.0 {
+            if let Some(frame) = call.frame.get() {
+                error = error.with_frame(frame.clone());
+            }
+            trace = &call.parent;
+        }
+        error
+    }
 }
 
 ///
@@ -27,7 +71,8 @@ pub enum Generation {
 #[derive(Debug, Default)]
 pub struct GenerationQueue {
     requested: FxHashMap<Generation, Option<MIRFunctionID>>,
-    pending: VecDeque<Generation>,
+    pending: VecDeque<(Generation, CallTrace)>,
+    pub trace: CallTrace,
 }
 
 impl GenerationQueue {
@@ -39,7 +84,7 @@ impl GenerationQueue {
     pub fn request(&mut self, generation: Generation, function: Option<MIRFunctionID>) {
         if !self.requested.contains_key(&generation) {
             self.requested.insert(generation.clone(), function);
-            self.pending.push_back(generation);
+            self.pending.push_back((generation, self.trace.clone()));
         }
     }
 
@@ -52,6 +97,8 @@ impl GenerationQueue {
     }
 
     pub fn next(&mut self) -> Option<Generation> {
-        self.pending.pop_front()
+        let (generation, trace) = self.pending.pop_front()?;
+        self.trace = trace;
+        Some(generation)
     }
 }

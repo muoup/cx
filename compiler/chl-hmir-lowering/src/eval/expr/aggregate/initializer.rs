@@ -6,16 +6,15 @@ use chl_hmir::{
         context::HMIRTypeContext, intrinsic::HMIRIntWidth,
     },
 };
-use chl_intrinsics::AggregateIntrinsic;
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use super::variant;
 use crate::{
-    emit,
-    env::function::LocalLoweringContext,
-    eval::{EvalResult, coerce, eval_expected, eval_type, flow::Evaluation, types},
+    emit::{self, op::AggregateOp},
+    env::{function::LocalLoweringContext, resolver::demand},
+    eval::{EvalResult, coerce, eval_expected, eval_type, flow::{EvalExit, Evaluation}, types},
     log::hmir_error,
     value::HMIRValue,
 };
@@ -31,8 +30,10 @@ pub(crate) fn eval_initializer(
     let (span, fields) = (span.clone(), fields.to_vec());
     ty.and_then(context, body, move |context, body, ty| {
         let (span, fields) = (&span, fields.as_slice());
+        demand::force(context.env_mut(), ty)?;
         match context.env().resolve_kind(ty) {
-            HMIRTypeKind::Struct { fields: declared } | HMIRTypeKind::Union { fields: declared } => {
+            HMIRTypeKind::Struct { fields: declared, .. }
+            | HMIRTypeKind::Union { fields: declared, .. } => {
                 let declared = declared.clone();
                 structure(context, body, span, ty, &declared, fields)
             }
@@ -54,7 +55,64 @@ pub(crate) fn initialize(
     fields: &[(usize, HMIRValue)],
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let init = AggregateIntrinsic::Init { ty, fields: fields.to_vec() };
+    let env = context.env();
+    let error = match env.resolve_kind(ty) {
+        HMIRTypeKind::Struct { fields: declared, .. } => {
+            let require_all = env.is_nocopy(ty);
+            declared.iter().enumerate().find_map(|(index, field)| {
+                let field_ty = *field.ty();
+                if env.is_unbounded_array(field_ty) || fields.iter().any(|(i, _)| *i == index) {
+                    return None;
+                }
+                let zeroable = types::is_zero_initializable(env, field_ty);
+                if !require_all && zeroable {
+                    return None;
+                }
+                let owner = types::name(env, ty);
+                let subject = match field.name() {
+                    Some(name) => format!("field '{name}' of '{owner}'"),
+                    None => format!("field {index} of '{owner}'"),
+                };
+                let note = match zeroable {
+                    true => format!("'{owner}' cannot zero-initialize omitted fields"),
+                    false => format!(
+                        "type '{}' cannot be zero-initialized",
+                        types::name(env, field_ty)
+                    ),
+                };
+                Some((subject, note))
+            })
+        }
+        HMIRTypeKind::Union { fields: declared, .. } if fields.is_empty() => {
+            let disallowed = declared.first().is_some_and(|field| {
+                env.is_nocopy(ty) || !types::is_zero_initializable(env, *field.ty())
+            });
+            disallowed.then(|| {
+                let owner = types::name(env, ty);
+                (
+                    format!("union '{owner}'"),
+                    format!("'{owner}' cannot be zero-initialized"),
+                )
+            })
+        }
+        HMIRTypeKind::Array { element, length }
+            if *length > fields.len() as u64 && !types::is_zero_initializable(env, *element) =>
+        {
+            let element = types::name(env, *element);
+            Some((
+                format!("omitted element of type '{element}'"),
+                format!("type '{element}' cannot be zero-initialized"),
+            ))
+        }
+        _ => None,
+    };
+    if let Some((subject, note)) = error {
+        let requirement = (subject, "an explicit initializer".into(), None);
+        return Err(
+            hmir_error(span, &typecheck::TYPE_REQUIREMENT, requirement).with_note(note, None),
+        );
+    }
+    let init = AggregateOp::Init { ty, fields: fields.to_vec() };
     emit::intrinsics::aggregate(context, &init, ty, span)
 }
 
@@ -89,7 +147,14 @@ fn structure(
             return Err(hmir_error(span, &typecheck::FLEXIBLE_ARRAY_MEMBER, subject).into());
         }
         next = index + 1;
-        values.push((index, (field_value(context, body, *value, *field.ty()))?.ready()?));
+        let member = *field.ty();
+        let value = field_value(context, body, *value, member).map_err(|exit| match exit {
+            EvalExit::Diagnostic(error) => {
+                types::diagnostics::name_field_mismatch(context.env(), ty, member, index, error).into()
+            }
+            exit => exit,
+        })?;
+        values.push((index, value.ready()?));
     }
     Ok(Evaluation::Ready(initialize(context, ty, &values, span)?))
 }
@@ -124,7 +189,7 @@ fn array(
         )?;
         if fields.len() == 1
             && matches!(context.env().resolve_kind(element), HMIRTypeKind::Int(int) if int.width() == HMIRIntWidth::I8)
-            && matches!(context.env().resolve_kind(context.env().referent(value.ty())), HMIRTypeKind::Str(_))
+            && matches!(context.env().resolve_kind(context.env().pointer_inner(value.ty()).unwrap_or_else(|| context.env().referent(value.ty()))), HMIRTypeKind::Str(_))
         {
             return Ok(Evaluation::Ready(coerce::implicit::standard(context, value, ty, span)?));
         }

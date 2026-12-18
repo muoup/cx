@@ -16,9 +16,9 @@ impl GlobalPreparseRegistry {
             .write()
             .expect("GlobalPreparseRegistry write lock poisoned");
         register_namespace_path(&mut namespaces, &module.namespace);
-        let data = namespaces.entry(module.namespace).or_default();
         for symbol in module.symbols {
-            data.insert_symbol(symbol);
+            let namespace = module.namespace.clone().join(symbol.name.namespace.clone());
+            namespaces.entry(namespace).or_default().insert_symbol(symbol);
         }
     }
 

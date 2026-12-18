@@ -1,17 +1,21 @@
 use chl_hir::ast::expression::{HIRBinOp, HIRExprKind, HIRExpression, HIRUnOp};
-use chl_hmir::{HMIRControlOp, expr::{HMIRExprID, HMIRExprKind}};
-use chl_intrinsics::{Intrinsic, VAIntrinsic};
+use chl_hmir::{
+    HMIRStageOp, HMIRVAOp,
+    expr::{HMIRExprID, HMIRExprKind},
+};
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use crate::{
     body::BodyLowering,
-    expr::{lower_expr, lower_identifier},
+    expr::{lower_expr, lower_identifier, lower_quote},
     log::log_hir_error,
 };
 
 type Named<'h> = Vec<(&'h CHLIdent, &'h HIRExpression)>;
+type LoweredNamed = Vec<(CHLIdent, HMIRExprID)>;
+type LoweredArguments = (Vec<HMIRExprID>, LoweredNamed);
 
 // The positional arguments in order, apart from those that name the parameter they bind
 fn split_arguments<'h>(args: impl IntoIterator<Item = &'h HIRExpression>) -> (Vec<&'h HIRExpression>, Named<'h>) {
@@ -26,7 +30,7 @@ fn split_arguments<'h>(args: impl IntoIterator<Item = &'h HIRExpression>) -> (Ve
     (positional, named)
 }
 
-fn lower_named<'a>(context: &mut BodyLowering<'a>, named: Named<'a>) -> CHLResult<Vec<(CHLIdent, HMIRExprID)>> {
+fn lower_named<'a>(context: &mut BodyLowering<'a>, named: Named<'a>) -> CHLResult<LoweredNamed> {
     named
         .into_iter()
         .map(|(name, value)| Ok((name.clone(), lower_expr(context, value)?)))
@@ -36,7 +40,7 @@ fn lower_named<'a>(context: &mut BodyLowering<'a>, named: Named<'a>) -> CHLResul
 pub(crate) fn lower_arguments<'a>(
     context: &mut BodyLowering<'a>,
     args: impl IntoIterator<Item = &'a HIRExpression>,
-) -> CHLResult<(Vec<HMIRExprID>, Vec<(CHLIdent, HMIRExprID)>)> {
+) -> CHLResult<LoweredArguments> {
     let (positional, named) = split_arguments(args);
     let positional = lower_args(context, &positional)?;
     Ok((positional, lower_named(context, named)?))
@@ -51,7 +55,7 @@ pub(crate) fn lower_call<'a>(
 ) -> CHLResult<HMIRExprID> {
     if let HIRExprKind::UnOp { operator: HIRUnOp::Escape, operand } = &call.kind {
         let lowered = lower_call(context, operand, piped, append)?;
-        return Ok(context.control(HMIRControlOp::Escape(lowered), &call.range));
+        return Ok(context.stage(HMIRStageOp::Escape(lowered), &call.range));
     }
     match &call.kind {
         HIRExprKind::Call { callee, args } => {
@@ -75,13 +79,18 @@ pub(crate) fn lower_call<'a>(
             lower_callee_call(context, callee, args, named, &call.range)
         }
         HIRExprKind::BinOp {
-            op: HIRBinOp::Pipe(index),
+            op: HIRBinOp::Pipe { index, emit },
             lhs,
             rhs,
         } => {
-            // REVIEW: We might want to consider consolidating this into HMIR eval, i.e. have this be a standard operation
             piped.push((*index as usize, lhs.as_ref()));
-            lower_call(context, rhs, piped, append)
+            if emit.is_some() {
+                lower_quote(context, &[], *emit, &call.range, |this| {
+                    lower_call(this, rhs, piped, append)
+                })
+            } else {
+                lower_call(context, rhs, piped, append)
+            }
         }
         HIRExprKind::BinOp {
             op: HIRBinOp::BackwardPipe,
@@ -155,19 +164,16 @@ fn lower_builtin_call<'a>(
     args: &[&'a HIRExpression],
     span: &TokenRange,
 ) -> CHLResult<Option<HMIRExprID>> {
-    let intrinsic = match (name, args) {
-        ("va_start" | "__builtin_va_start", [list, last]) => VAIntrinsic::Start {
+    let op = match (name, args) {
+        ("va_start" | "__builtin_va_start", [list, last]) => HMIRVAOp::Start {
             list: lower_expr(context, list)?,
             last: lower_expr(context, last)?,
         },
-        ("va_end" | "__builtin_va_end", [list]) => VAIntrinsic::End {
+        ("va_end" | "__builtin_va_end", [list]) => HMIRVAOp::End {
             list: lower_expr(context, list)?,
         },
         _ => return Ok(None),
     };
 
-    Ok(Some(context.push(
-        HMIRExprKind::Intrinsic(Intrinsic::VA(intrinsic)),
-        span,
-    )))
+    Ok(Some(context.op(op, span)))
 }

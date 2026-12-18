@@ -20,6 +20,10 @@ pub(crate) fn same_type_inner<T: MTRegistry>(
         return false;
     };
 
+    if left.alignment != right.alignment {
+        return false;
+    }
+
     same_kind(registry, compared, &left.kind, &right.kind)
 }
 
@@ -33,9 +37,34 @@ fn same_kind<T: MTRegistry>(
         (MIRTypeKind::Void, MIRTypeKind::Void) | (MIRTypeKind::Str, MIRTypeKind::Str) => true,
         (MIRTypeKind::Integer { ty: left }, MIRTypeKind::Integer { ty: right }) => left == right,
         (MIRTypeKind::Float { ty: left }, MIRTypeKind::Float { ty: right }) => left == right,
-        (MIRTypeKind::Structured { fields: left }, MIRTypeKind::Structured { fields: right })
-        | (MIRTypeKind::Union { variants: left }, MIRTypeKind::Union { variants: right })
+        (
+            MIRTypeKind::Structured {
+                fields: left,
+                packed: left_packed,
+            },
+            MIRTypeKind::Structured {
+                fields: right,
+                packed: right_packed,
+            },
+        )
         | (
+            MIRTypeKind::Union {
+                variants: left,
+                packed: left_packed,
+            },
+            MIRTypeKind::Union {
+                variants: right,
+                packed: right_packed,
+            },
+        ) => {
+            left_packed == right_packed
+                && left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| same_field(registry, compared, left, right))
+        }
+        (
             MIRTypeKind::TaggedUnion { variants: left },
             MIRTypeKind::TaggedUnion { variants: right },
         ) => {

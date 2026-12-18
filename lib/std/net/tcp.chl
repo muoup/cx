@@ -67,7 +67,7 @@ std::result(void, std::socket_error) tcp_connection::send(tcp_connection& connec
         data.data += sent;
         data.length -= sent;
     }
-    return _::ok();
+    return _::ok(());
 }
 
 std::result(std::span(u8), std::socket_error) tcp_connection::read(tcp_connection& connection, std::span(u8) buffer)

@@ -4,7 +4,7 @@ use chl_util::{identifier::CHLIdent};
 
 use crate::ast::{
     expression::HIRExpression,
-    modifiers::{HIRSymbolNameScheme, LinkageMode},
+    modifiers::LinkageMode,
     types::HIRType,
 };
 
@@ -40,6 +40,7 @@ pub struct HIRFunctionContract {
 pub struct HIRFunctionPrototype {
     pub kind: HIRFunctionKind,
     pub comptime: bool,
+    pub constexpr: bool,
 
     pub return_type: HIRType,
     pub noreturn: bool,
@@ -48,7 +49,7 @@ pub struct HIRFunctionPrototype {
     pub contract: HIRFunctionContract,
 
     pub linkage: LinkageMode,
-    pub symbol_naming: HIRSymbolNameScheme,
+    pub section: Option<String>,
     pub range: TokenRange,
 }
 

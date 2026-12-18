@@ -35,20 +35,19 @@ impl HMIRUnit {
         for (def_id, def) in &defs {
             for (declaration_index, declaration) in def.declarations().iter().enumerate() {
                 match declaration.kind() {
-                    Some(def::HMIRDefKind::Function(function)) => {
+                    def::HMIRDefKind::Function(function) => {
                         bodies.insert(function.body().id(), (*def_id, declaration_index, false));
                         bodies.insert(
                             function.signature().contract().body().id(),
                             (*def_id, declaration_index, true),
                         );
                     }
-                    Some(def::HMIRDefKind::Global(global)) => {
+                    def::HMIRDefKind::Global(global) => {
                         bodies.insert(global.body().id(), (*def_id, declaration_index, false));
                     }
-                    Some(def::HMIRDefKind::ComptimeGlobal(global)) => {
+                    def::HMIRDefKind::ComptimeGlobal(global) => {
                         bodies.insert(global.body().id(), (*def_id, declaration_index, false));
                     }
-                    None => {}
                 }
             }
         }
@@ -82,7 +81,7 @@ impl HMIRUnit {
             .declarations()
             .get(*declaration_index)?;
 
-        match declaration.kind()? {
+        match declaration.kind() {
             def::HMIRDefKind::Function(function) if *contract => {
                 Some(function.signature().contract().body())
             }

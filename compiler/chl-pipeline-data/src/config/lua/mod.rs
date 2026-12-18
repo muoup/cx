@@ -17,7 +17,7 @@ use mlua::{
 use self::state::{FfiIncludeDraft, Shared, State};
 use self::values::{error_message, fail};
 use super::schema::{
-    FfiInclude, PackageConfig, ProfileConfig, ProjectConfig, TargetConfig, TargetKind,
+    CoreAdapter, FfiInclude, PackageConfig, ProfileConfig, ProjectConfig, TargetConfig, TargetKind,
 };
 
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
@@ -117,7 +117,7 @@ fn run_file(lua: &Lua, path: &Path) -> Result<Value> {
 
 fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
     let mut packages = Vec::new();
-    for draft in &state.packages {
+    for (package_index, draft) in state.packages.iter().enumerate() {
         let name = draft.name.clone().expect("packages declare their name before assembly");
         let root = draft.script.parent().unwrap_or(Path::new("")).to_path_buf();
         let source_root = draft.source_root.clone().unwrap_or_else(|| root.clone());
@@ -134,6 +134,11 @@ fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
                 ));
             }
         }
+        let core_adapter = draft
+            .core_adapter
+            .as_deref()
+            .map(|adapter| resolve_core_adapter(&state, package_index, adapter))
+            .transpose()?;
         packages.push(PackageConfig {
             name,
             root,
@@ -145,6 +150,8 @@ fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
             defines: draft.defines.clone(),
             objects: draft.objects.clone(),
             links: draft.links.clone(),
+            core_adapter,
+            flags: draft.flags.clone(),
         });
     }
 
@@ -161,7 +168,7 @@ fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
     let mut targets = Vec::new();
     for (index, draft) in state.targets.iter().enumerate() {
         let empty = match draft.kind {
-            TargetKind::Executable => draft.matches.is_empty(),
+            TargetKind::Executable | TargetKind::CoreAdapter => draft.matches.is_empty(),
             TargetKind::FfiLib => draft.matches.is_empty() && draft.headers.is_empty(),
         };
         if empty {
@@ -172,6 +179,11 @@ fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
             .iter()
             .map(|include| ffi_include(&state, index, include))
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let core_adapter = draft
+            .core_adapter
+            .as_deref()
+            .map(|adapter| resolve_core_adapter(&state, draft.package, adapter))
+            .transpose()?;
         targets.push(TargetConfig {
             name: draft.name.clone(),
             kind: draft.kind,
@@ -180,6 +192,8 @@ fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
             excludes: draft.excludes.clone(),
             headers: draft.headers.clone(),
             ffi_includes,
+            core_adapter,
+            flags: draft.flags.clone(),
         });
     }
     for target in 0..targets.len() {
@@ -194,6 +208,30 @@ fn assemble(state: State) -> std::result::Result<ProjectConfig, String> {
     })
 }
 
+
+fn resolve_core_adapter(
+    state: &State,
+    package: usize,
+    name: &str,
+) -> std::result::Result<CoreAdapter, String> {
+    if let Ok(builtin) = CoreAdapter::parse_builtin(name) {
+        return Ok(builtin);
+    }
+    let label = state.packages[package].label();
+    let found = state
+        .targets
+        .iter()
+        .position(|target| target.package == package && target.name == name);
+    let Some(index) = found else {
+        return Err(format!(
+            "{label} declares no core-adapter target '{name}' (built-in adapters: hosted, bare)"
+        ));
+    };
+    if state.targets[index].kind != TargetKind::CoreAdapter {
+        return Err(format!("target '{name}' of {label} is not a core-adapter"));
+    }
+    Ok(CoreAdapter::Target(index))
+}
 
 fn ffi_include(
     state: &State,

@@ -1,0 +1,4 @@
+/* CHL-ERROR: error[T0013] */
+comptime -^int constant(+^int x) => emit 0;
+comptime -^int wrap(fn f(^int) -> ^int, ^int x) => f(x);
+int main() => wrap(constant, emit 1);

@@ -1,17 +1,18 @@
 use crate::{
     assert_token_matches,
     log::{parse_point_error, parse_underline_error},
-    next_kind, parse::try_parse_qualified_name, try_next,
+    next_kind,
+    parse::try_parse_qualified_name,
+    try_next,
 };
-use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
-use chl_namespace::module::NamespacePath;
+use chl_log::catalogue::parse::*;
+use chl_namespace::module::{NamespacePath, QualifiedName};
 use chl_namespace::scope::ImportScope;
 use chl_preparse_data::{Import, ImportPath, PreparseContents};
 use chl_tokens::{
-    identifier, intrinsic, keyword, operator, punctuator, specifier,
+    TokenIter, TokenRange, identifier, intrinsic, keyword, operator, punctuator, specifier,
     token::{KeywordType, PunctuatorType, SpecifierType, Token, TokenKind},
-    TokenIter, TokenRange,
 };
 use chl_util::identifier::CHLIdent;
 
@@ -35,18 +36,20 @@ pub(crate) struct PreparseIncludeState {
 }
 
 pub(crate) fn iterate_tokens(data: &mut PreparseData) -> CHLResult<()> {
+    let mut depth = 0;
     while data.tokens.has_next() {
-        consume_token(data)?;
+        consume_token(data, &mut depth)?;
     }
 
     Ok(())
 }
 
-fn consume_token(data: &mut PreparseData) -> CHLResult<()> {
+fn consume_token(data: &mut PreparseData, depth: &mut usize) -> CHLResult<()> {
     let Some(next_token) = data.tokens.next() else {
         return Ok(());
     };
     let next_kind = next_token.kind.clone();
+    track_nesting(depth, &next_kind);
 
     match &next_kind {
         TokenKind::IncludeBegin => {
@@ -63,6 +66,35 @@ fn consume_token(data: &mut PreparseData) -> CHLResult<()> {
         }
 
         keyword!(Struct) | keyword!(Union) | keyword!(Enum) => {
+            while let Some(token) = data.tokens.peek() {
+                match &token.kind {
+                    TokenKind::Attribute(_) => {
+                        data.tokens.next();
+                    }
+                    keyword!(Alignas) => {
+                        data.tokens.next();
+                        if matches!(
+                            data.tokens.peek().map(|t| &t.kind),
+                            Some(punctuator!(OpenParen))
+                        ) {
+                            let mut paren_depth = 0usize;
+                            for token in data.tokens.by_ref() {
+                                match &token.kind {
+                                    punctuator!(OpenParen) => paren_depth += 1,
+                                    punctuator!(CloseParen) => {
+                                        paren_depth -= 1;
+                                        if paren_depth == 0 {
+                                            break;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    _ => break,
+                }
+            }
             let Some(identifier!(ident)) = next_kind!(data.tokens).ok() else {
                 data.tokens.back();
                 return Ok(());
@@ -73,31 +105,27 @@ fn consume_token(data: &mut PreparseData) -> CHLResult<()> {
             data.contents.module_symbols.add_tag(ident, visibility);
         }
 
-        keyword!(Comptime) => {
+        keyword!(Comptime) if *depth == 0 => {
             if let Some((name, kind, rhs)) = scan_comptime_type(&data.tokens) {
-                if let Some(name) = name {
-                    let symbols = &mut data.contents.module_symbols;
-                    match kind {
-                        ComptimeType::Alias => symbols.add_type(name, data.visibility_mode),
-                        ComptimeType::Generator => {
-                            symbols.add_generator(name, data.visibility_mode)
-                        }
-                    }
+                let symbols = &mut data.contents.module_symbols;
+                match kind {
+                    ComptimeType::Alias => symbols.add_type(name, data.visibility_mode),
+                    ComptimeType::Generator => symbols.add_generator(name, data.visibility_mode),
                 }
                 if let Some(rhs) = rhs {
                     while data.tokens.index < rhs {
-                        consume_token(data)?;
+                        consume_token(data, depth)?;
                     }
                     let mut end = data.tokens.with_index(rhs);
                     scan_boundary(&mut end, 0, |kind| matches!(kind, punctuator!(Semicolon)));
                     while data.tokens.index < end.index {
-                        let include_marker = matches!(
-                            data.tokens.peek().map(|token| &token.kind),
-                            Some(TokenKind::IncludeBegin | TokenKind::IncludeEnd)
-                        );
-                        if include_marker || !data.include_states.is_empty() {
-                            consume_token(data)?;
+                        let kind = &data.tokens.slice[data.tokens.index].kind;
+                        if matches!(kind, TokenKind::IncludeBegin | TokenKind::IncludeEnd)
+                            || !data.include_states.is_empty()
+                        {
+                            consume_token(data, depth)?;
                         } else {
+                            track_nesting(depth, kind);
                             data.tokens.index += 1;
                         }
                     }
@@ -111,19 +139,14 @@ fn consume_token(data: &mut PreparseData) -> CHLResult<()> {
             let mut pointer_declarator = false;
             let mut after_open_paren = false;
 
-            while let Some(token) = data.tokens.next() {
+            for token in data.tokens.by_ref() {
                 let starts_group = std::mem::replace(
                     &mut after_open_paren,
                     matches!(token.kind, punctuator!(OpenParen)),
                 );
 
+                track_nesting(&mut depth, &token.kind);
                 match &token.kind {
-                    punctuator!(OpenBrace) | punctuator!(OpenParen) | punctuator!(OpenBracket) => {
-                        depth += 1
-                    }
-                    punctuator!(CloseBrace)
-                    | punctuator!(CloseParen)
-                    | punctuator!(CloseBracket) => depth = depth.saturating_sub(1),
                     punctuator!(Semicolon) if depth == 0 => break,
                     operator!(Asterisk) if depth == 1 && starts_group => pointer_declarator = true,
                     identifier!(ident) if depth == 0 => {
@@ -142,7 +165,7 @@ fn consume_token(data: &mut PreparseData) -> CHLResult<()> {
             };
 
             let visibility = data.visibility_mode;
-            data.contents.module_symbols.add_type(ident, visibility);
+            data.contents.module_symbols.add_type(QualifiedName::root(ident), visibility);
         }
 
         keyword!(Import) => {
@@ -203,19 +226,26 @@ enum ComptimeType {
 
 fn scan_comptime_type(
     tokens: &TokenIter,
-) -> Option<(Option<CHLIdent>, ComptimeType, Option<usize>)> {
+) -> Option<(QualifiedName, ComptimeType, Option<usize>)> {
     let mut tokens = tokens.clone();
     let trailing = match &tokens.next()?.kind {
         intrinsic!(Auto) => true,
+        operator!(Plus) | operator!(Minus) if matches!(&tokens.next()?.kind, keyword!(Type)) => {
+            false
+        }
         keyword!(Type) => false,
         _ => return None,
     };
-    let name = try_parse_qualified_name(&mut tokens).ok()??.root_name();
+    let universe = |tokens: &mut TokenIter| {
+        try_next!(tokens, operator!(Plus) | operator!(Minus));
+        try_next!(tokens, keyword!(Type))
+    };
+    let name = try_parse_qualified_name(&mut tokens).ok()??;
     match &tokens.next()?.kind {
         punctuator!(OpenParen) => {}
         punctuator!(Colon)
             if trailing
-                && matches!(&tokens.next()?.kind, keyword!(Type))
+                && universe(&mut tokens)
                 && matches!(&tokens.next()?.kind, TokenKind::Assignment(None)) =>
         {
             return Some((name, ComptimeType::Alias, None));
@@ -236,9 +266,7 @@ fn scan_comptime_type(
     };
     let mut delimiter = scan_boundary(&mut tokens, 1, body_start);
     if trailing {
-        if !matches!(delimiter, Some(operator!(Arrow)))
-            || !matches!(&tokens.next()?.kind, keyword!(Type))
-        {
+        if !matches!(delimiter, Some(operator!(Arrow))) || !universe(&mut tokens) {
             return None;
         }
         delimiter = scan_boundary(&mut tokens, 0, body_start);
@@ -252,21 +280,23 @@ fn scan_boundary<'a>(
     mut depth: usize,
     stop: impl Fn(&TokenKind) -> bool,
 ) -> Option<&'a TokenKind> {
-    while let Some(token) = tokens.next() {
+    for token in tokens.by_ref() {
         if depth == 0 && stop(&token.kind) {
             return Some(&token.kind);
         }
-        match token.kind {
-            punctuator!(OpenParen) | punctuator!(OpenBrace) | punctuator!(OpenBracket) => {
-                depth += 1
-            }
-            punctuator!(CloseParen) | punctuator!(CloseBrace) | punctuator!(CloseBracket) => {
-                depth = depth.saturating_sub(1);
-            }
-            _ => {}
-        }
+        track_nesting(&mut depth, &token.kind);
     }
     None
+}
+
+fn track_nesting(depth: &mut usize, kind: &TokenKind) {
+    match kind {
+        punctuator!(OpenParen) | punctuator!(OpenBrace) | punctuator!(OpenBracket) => *depth += 1,
+        punctuator!(CloseParen) | punctuator!(CloseBrace) | punctuator!(CloseBracket) => {
+            *depth = depth.saturating_sub(1);
+        }
+        _ => {}
+    }
 }
 
 fn is_extern_c_section_after_access(data: &PreparseData) -> bool {

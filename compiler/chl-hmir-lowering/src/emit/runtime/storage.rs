@@ -1,4 +1,7 @@
-use chl_hmir::ty::{HMIRTypeID, aggregate::HMIRBitfield, context::HMIRTypeContext};
+use chl_hmir::{
+    body::HMIRLocalID,
+    ty::{HMIRTypeID, aggregate::HMIRBitfield, context::HMIRTypeContext},
+};
 use chl_log::CHLResult;
 use chl_mir::{
     MIRBindable, MIRBitfieldAccess, MIRInstructionKind, MIRInternalIntrinsic, MIRStoreBitfield,
@@ -9,9 +12,9 @@ use chl_util::identifier::CHLIdent;
 
 use crate::{
     emit::runtime,
-    env::function::LocalLoweringContext,
+    env::{function::LocalLoweringContext, resolver::demand},
     eval::types,
-    lower::{global, types::lower_type},
+    lower::{global, types::lower_access_type},
     value::{
         self, HMIRValue, HMIRValueKind,
         address::{Addressable, HMIRAddress},
@@ -27,24 +30,28 @@ fn target(
     span: &TokenRange,
 ) -> CHLResult<MIRTarget> {
     let stored = context.env().referent(reference.ty());
+    let unaligned = types::is_unaligned(context.env(), reference.ty());
     Ok(match reference.kind() {
         HMIRValueKind::Reference(address) if address.offset() == 0 => {
             MIRTarget::Place(context.runtime().place(*address.base()))
         }
         HMIRValueKind::Reference(_) => MIRTarget::Indirect {
             value: runtime::local(context, reference, span)?,
-            ty: lower_type(context.env_mut(), stored, span)?,
+            ty: lower_access_type(context.env_mut(), stored, unaligned, span)?,
         },
         HMIRValueKind::Immediate(HMIRImmValue::Address(address))
             if let Addressable::Def(def) = address.base() =>
         {
-            let global =
+            let mut global =
                 global::reference(context.env_mut(), *def, address.offset(), stored, span)?;
+            if unaligned {
+                global.ty = lower_access_type(context.env_mut(), stored, true, span)?;
+            }
             MIRTarget::Global(global)
         }
         _ => MIRTarget::Indirect {
             value: runtime::value(context, reference, span)?,
-            ty: lower_type(context.env_mut(), stored, span)?,
+            ty: lower_access_type(context.env_mut(), stored, unaligned, span)?,
         },
     })
 }
@@ -56,7 +63,8 @@ pub(crate) fn contents(
     span: &TokenRange,
 ) -> CHLResult<MIRValue> {
     let stored = context.env().referent(reference.ty());
-    let ty = lower_type(context.env_mut(), stored, span)?;
+    let unaligned = types::is_unaligned(context.env(), reference.ty());
+    let ty = lower_access_type(context.env_mut(), stored, unaligned, span)?;
     Ok(match target(context, reference, span)? {
         MIRTarget::Place(place) => MIRValue::PlaceRef { place, ty },
         MIRTarget::Global(global) => MIRValue::GlobalRef(global),
@@ -84,6 +92,7 @@ pub fn allocate(
     name: Option<CHLIdent>,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    demand::force(context.env_mut(), ty)?;
     let nodrop = context.env().is_nodrop(ty);
     let place = runtime::place(context, ty, name, nodrop, false, span)?;
     context.runtime_mut().declare(place);
@@ -108,17 +117,20 @@ pub fn adopt(
     source: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let address = runtime::value(context, source, span)?;
+    demand::force(context.env_mut(), ty)?;
     let nodrop = context.env().is_nodrop(ty);
     let place = runtime::place(context, ty, name, nodrop, true, span)?;
     context.runtime_mut().declare(place);
 
-    let adopt = MIRInternalIntrinsic::AdoptPlace {
-        place: context.runtime().place(place),
-        address,
-    };
-    context.runtime_mut().emit_intrinsic(adopt, span.clone());
-    initialize(context, place, span);
+    if context.runtime().is_emitting() {
+        let address = runtime::value(context, source, span)?;
+        let adopt = MIRInternalIntrinsic::AdoptPlace {
+            place: context.runtime().place(place),
+            address,
+        };
+        context.runtime_mut().emit_intrinsic(adopt, span.clone());
+        initialize(context, place, span);
+    }
     Ok(declared(context, place, ty, span))
 }
 
@@ -135,6 +147,19 @@ pub fn parameter(
     initialize(context, place, span);
 
     Ok(target)
+}
+
+pub fn require_live(context: &mut LocalLoweringContext, target: HMIRPlaceID, span: &TokenRange) {
+    let place = context.runtime().place(target);
+    context
+        .runtime_mut()
+        .emit(MIRInstructionKind::RequireLive { place }, span.clone());
+}
+
+pub fn bind_local(context: &mut LocalLoweringContext, local: HMIRLocalID, value: HMIRValue) {
+    let value = value.clear_effects();
+    runtime::record_local(context, local, &value);
+    context.runtime_mut().scopes_mut().bind(local, value);
 }
 
 pub fn initialize(context: &mut LocalLoweringContext, target: HMIRPlaceID, span: &TokenRange) {
@@ -162,6 +187,13 @@ pub fn lift(
     source: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
+    let inner = context.env().referent(source.ty());
+    if !context.runtime().is_emitting() {
+        return Ok(HMIRValue::new(
+            inner,
+            runtime::register(context, inner, span)?,
+        ));
+    }
     let origin = match source.kind() {
         HMIRValueKind::Reference(address) => {
             MIRBindable::Place(context.runtime().place(*address.base()))
@@ -169,11 +201,15 @@ pub fn lift(
         HMIRValueKind::Register(register) => {
             MIRBindable::Register(context.runtime().register(*register))
         }
-        HMIRValueKind::Immediate(_) | HMIRValueKind::Application(_) | HMIRValueKind::Quote(_) => {
+        HMIRValueKind::Immediate(_)
+        | HMIRValueKind::Application(_)
+        | HMIRValueKind::Quote(_)
+        | HMIRValueKind::Aggregate(_)
+        | HMIRValueKind::Union { .. }
+        | HMIRValueKind::Staged(_) => {
             unreachable!("a lift reads out of local storage")
         }
     };
-    let inner = context.env().referent(source.ty());
     let source = target(context, source, span)?;
     let (out, result) = runtime::output(context, inner, span)?;
     let MIRTarget::Register(out) = out else {
@@ -197,10 +233,17 @@ pub fn read(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let inner = context.env().referent(source.ty());
+    if !context.runtime().is_emitting() {
+        return Ok(HMIRValue::new(
+            inner,
+            runtime::register(context, inner, span)?,
+        ));
+    }
+    let unaligned = types::is_unaligned(context.env(), source.ty());
     let bitfield = types::bitfield(context.env(), source.ty())
         .map(|bitfield| MIRStoreBitfield::Source(access(context, inner, bitfield)));
     let value = contents(context, source, span)?;
-    let ty = lower_type(context.env_mut(), inner, span)?;
+    let ty = lower_access_type(context.env_mut(), inner, unaligned, span)?;
     let (target, result) = runtime::output(context, inner, span)?;
     store(context, target, value, ty, bitfield, span);
 
@@ -213,10 +256,14 @@ pub fn write(
     value: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<()> {
+    if !context.runtime().is_emitting() {
+        return Ok(());
+    }
+    let unaligned = types::is_unaligned(context.env(), target.ty());
     let bitfield = types::bitfield(context.env(), target.ty())
         .map(|bitfield| MIRStoreBitfield::Target(access(context, value.ty(), bitfield)));
     let destination = self::target(context, target, span)?;
-    let ty = lower_type(context.env_mut(), value.ty(), span)?;
+    let ty = lower_access_type(context.env_mut(), value.ty(), unaligned, span)?;
     let source = runtime::value(context, value, span)?;
     store(context, destination, source, ty, bitfield, span);
 

@@ -1,21 +1,19 @@
 use chl_hir::ast::types::HIRTagKind;
-use chl_intrinsics::Intrinsic;
 use chl_namespace::module::QualifiedName;
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use crate::{
-    HMIRDefID, HMIROp, HMIRPattern,
+    HMIRBinaryOp, HMIRDefID, HMIROp, HMIRPattern,
     body::{HMIRBodyID, HMIRHoleID, HMIRLocalID},
     expr::literal::HMIRLiteral,
     ty::HMIRExprType,
 };
 
 pub mod aggregate;
+pub mod builtin;
 pub mod literal;
 pub mod op;
-
-pub type HMIRExprIntrinsic = Intrinsic<HMIRExprID, HMIRExprID>;
 
 #[derive(Debug, Clone)]
 pub struct HMIRExpr {
@@ -48,22 +46,20 @@ pub enum HMIRExprKind {
 
     Comptime(HMIRExprID),
 
-    // REVIEW: These should be under HMIROp
-    Quote {
-        params: Vec<HMIRLocalID>,
-        body: HMIRExprID,
-    },
-    Splice {
-        quote: HMIRExprID,
-        args: Vec<HMIRExprID>,
-    },
-
-    Intrinsic(HMIRExprIntrinsic),
     Op(HMIROp),
 
     Let {
         local: HMIRLocalID,
         initializer: Option<HMIRExprID>,
+    },
+    BindType {
+        local: HMIRLocalID,
+        ty: HMIRExprID,
+    },
+    Assign {
+        target: HMIRExprID,
+        op: Option<HMIRBinaryOp>,
+        value: HMIRExprID,
     },
     Call {
         callee: HMIRExprID,

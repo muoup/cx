@@ -1,0 +1,30 @@
+struct copyable_item {
+    int value;
+};
+
+struct self_link {
+    self_link* self;
+    int value;
+};
+
+void inspect(int number, copyable_item first, copyable_item second) {}
+
+void conditional(int condition) {
+    copyable_item data;
+    if (condition) {
+        data = (copyable_item) { .value = 1 };
+    }
+    inspect(0, data, data);
+}
+
+int main() {
+    int number;
+    copyable_item data;
+    copyable_item moved = move data;
+    data = (copyable_item) { .value = 2 };
+    inspect(number, moved, data);
+    conditional(1);
+    int counter = counter + 1;
+    self_link link = (self_link) { .self = &link, .value = link.value };
+    return 0;
+}

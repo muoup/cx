@@ -1,0 +1,20 @@
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+enum union maybe_nodrop : @nodrop {
+    none,
+    some :: nodrop_struct
+};
+
+void inspect(maybe_nodrop value) {
+    match (move value) {
+        _ => ()
+    }
+}
+
+int main() {
+    maybe_nodrop value = maybe_nodrop::none();
+    inspect(move value);
+    return 0;
+}

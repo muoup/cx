@@ -1,0 +1,280 @@
+/* CHL-STDOUT: cont_blocks enter 1 call 1 leave 1 | enter 2 inner 2 leave 2 after | enter 3 leave 3 | enter 4 between 4 enter 5 sum 9 leave 5 leave 4 | done */
+/* CHL-STDOUT-NEXT: conts enter 4 leave 5 single | enter 7 return 7 leave 7 ret 8 | enter 20 enter 22 sum 42 leave 22 leave 20 ret 42 */
+/* CHL-STDOUT-NEXT: escape none 5 piped back 3 4 -1 */
+/* CHL-STDOUT-NEXT: exit_cleanup cb stage caller ret 7 | stage loop 1 stage loop 2 dropped | stage yield 9 */
+/* CHL-STDOUT-NEXT: internal_loop break body break done | cont 1 cont 2 cont done */
+/* CHL-STDOUT-NEXT: loop_ctrl cont 1 c20 c10 cont 2 c20 c10 continued | brk broken | sw_brk switched */
+/* CHL-STDOUT-NEXT: dropped_continue 1 */
+
+#include <stdio.h>
+import std::optional as std;
+
+static void trace_leave(int value) {
+    printf("leave %d ", value);
+}
+
+comptime ^void with_trace(^int& value, fn proc(^int&) -> ^void) {
+    return emit .{
+        printf("enter %d ", value);
+        defer trace_leave(value);
+        proc(value);
+    };
+}
+
+static void cont_call_form() {
+    int source = 1;
+    if (source)
+        with_trace(emit source) <| |^auto& value| then
+    printf("call %d ", value);
+}
+
+static void cont_inner_block() {
+    int source = 2;
+    {
+        with_trace(emit source) <| |^auto& value| then
+        printf("inner %d ", value);
+    }
+    printf("after ");
+}
+
+static void cont_at_block_end() {
+    int source = 3;
+    with_trace(emit source) <| |^auto& value| then
+}
+
+static void cont_sequential() {
+    int left_source = 4;
+    int right_source = 5;
+    with_trace(emit left_source) <| |^auto& left| then
+    printf("between %d ", left);
+    with_trace(emit right_source) <| |^auto& right| then
+    printf("sum %d ", left + right);
+}
+
+static void test_staged_continuation_blocks() {
+    printf("cont_blocks ");
+    cont_call_form();
+    printf("| ");
+    cont_inner_block();
+    printf("| ");
+    cont_at_block_end();
+    printf("| ");
+    cont_sequential();
+    printf("| done\n");
+}
+
+comptime ^void with_trace_escape(^int& value, fn proc(^int&) -> ^void) {
+    return emit .{
+        printf("enter %d ", value);
+        defer trace_leave(value);
+        proc(value)!;
+    };
+}
+
+static void cont_single_expr() {
+    int source = 4;
+    with_trace_escape(emit source) <| |^auto& value| => emit .{
+        value += 1;
+    };
+    printf("single ");
+}
+
+static int cont_return_from() {
+    int source = 7;
+    with_trace_escape(emit source)! <| |^auto& value| then
+    printf("return %d ", value);
+    return value + 1;
+}
+
+static int cont_nested() {
+    int left_source = 20;
+    int right_source = 22;
+    with_trace_escape(emit left_source)! <| |^auto& left| => emit $
+    with_trace_escape(emit right_source)! <| |^auto& right| then
+    printf("sum %d ", left + right);
+    return left + right;
+}
+
+static void test_staged_continuations() {
+    printf("conts ");
+    cont_single_expr();
+    printf("| ");
+    int r1 = cont_return_from();
+    printf("ret %d | ", r1);
+    int r2 = cont_nested();
+    printf("ret %d\n", r2);
+}
+
+comptime ^void with_int_value(^int value, fn proc(^int) -> ^void) => emit .{
+    proc(value);
+};
+
+static std::opt(int) tried_opt(std::opt(int) value) {
+    int inner = value |> std::opt::try()!;
+    return std::opt(int)::some(inner);
+}
+
+static int selected_escape(comptime int select_escape, int input) {
+    return comptime match (select_escape) {
+        1 => emit .{ if (input) return 7; yield 3; },
+        _ => emit input,
+    }!;
+}
+
+static int selected_closed(int input) {
+    return comptime match (0) {
+        1 => emit return 7,
+        _ => emit input,
+    };
+}
+
+static void test_staged_escape() {
+    if (selected_escape(1, 1) != 7 || selected_escape(1, 0) != 3
+        || selected_escape(0, 4) != 4 || selected_closed(4) != 4) return;
+
+    const char* tried_label = (tried_opt(std::opt(int)::none()) is none()) ? "none" : "some";
+    int fallback = std::opt(int)::none() |> std::opt::unwrap_or(emit 5)!;
+    printf("escape %s %d ", tried_label, fallback);
+    with_int_value() <| 3 <| |^auto value| => emit printf("piped back %d ", value);
+
+    fn* positive(int) -> int = @reify(fn(int) -> int, |auto x| => .{
+        if (x < 0) return -1;
+        return x;
+    });
+    printf("%d %d\n", positive(4), positive(-4));
+}
+
+static void trace_word(const char* text) { printf("%s ", text); }
+static void trace_loop(int count) { printf("loop %d ", count); }
+
+comptime ^void around_cleanup(fn proc(^int) -> ^void) {
+    return emit .{
+        defer trace_word("stage");
+        proc(emit 1)!;
+        printf("stage_suffix ");
+    };
+}
+
+static int returning_cleanup() {
+    defer trace_word("caller");
+    around_cleanup()! <| |^auto unused| => emit .{
+        defer trace_word("cb");
+        return 7;
+    };
+    return 0;
+}
+
+comptime ^void ignore_cb(fn proc(^int) -> ^void) => emit .{};
+
+static void test_staged_exit_cleanup() {
+    printf("exit_cleanup ");
+    int r = returning_cleanup();
+    printf("ret %d | ", r);
+    int count = 0;
+    while (count < 2) {
+        count += 1;
+        defer trace_loop(count);
+        around_cleanup()! <| |^auto unused| => emit .{ continue; };
+    }
+    ignore_cb() <| |^auto unused| => emit .{ return; };
+    printf("dropped | ");
+    int yielded = match (1) {
+        0 => 0,
+        _ => .{
+            around_cleanup()! <| |^auto unused| => emit yield 9;
+            yield 0;
+        }
+    };
+    printf("yield %d\n", yielded);
+}
+
+comptime ^void with_break(^unreachable stop) {
+    return emit .{
+        while (1) {
+            printf("break body ");
+            stop!;
+        }
+        printf("break done | ");
+    };
+}
+
+comptime ^void with_continue(^void next) {
+    return emit .{
+        int iteration = 0;
+        while (iteration < 2) {
+            iteration += 1;
+            printf("cont %d ", iteration);
+            next!;
+        }
+        printf("cont done\n");
+    };
+}
+
+static void test_staged_internal_loop_control() {
+    printf("internal_loop ");
+    with_break(emit .{ break; });
+    with_continue(emit .{ continue; });
+}
+
+static void trace_loop_cleanup(int value) { printf("c%d ", value); }
+
+comptime ^void with_loop_cleanup(^int& value, fn proc(^int&) -> ^void) {
+    return emit .{
+        defer trace_loop_cleanup(20);
+        proc(value)!;
+    };
+}
+
+static void test_staged_loop_control() {
+    printf("loop_ctrl ");
+    int iteration = 0;
+    while (iteration < 2) {
+        iteration += 1;
+        defer trace_loop_cleanup(10);
+        int value = iteration;
+        with_loop_cleanup(emit value)! <| |^auto& captured| => emit .{
+            printf("cont %d ", captured);
+            continue;
+        };
+    }
+    printf("continued | ");
+
+    while (1) {
+        std::opt(int) value = std::opt(int)::none();
+        int result = move value |> std::opt::unwrap_or(emit .{
+            printf("brk ");
+            break;
+        })!;
+        printf("unused %d ", result);
+    }
+    printf("broken | ");
+
+    switch (1) {
+        case 1: {
+            std::opt(int) value = std::opt(int)::none();
+            move value |> std::opt::unwrap_or(emit .{
+                printf("sw_brk ");
+                break;
+            })!;
+        }
+        default:
+            printf("unused ");
+    }
+    printf("switched\n");
+}
+
+static void test_dropped_staged_continue() {
+    ignore_cb() <| |^auto unused| => emit .{ continue; };
+    printf("dropped_continue 1\n");
+}
+
+int main() {
+    test_staged_continuation_blocks();
+    test_staged_continuations();
+    test_staged_escape();
+    test_staged_exit_cleanup();
+    test_staged_internal_loop_control();
+    test_staged_loop_control();
+    test_dropped_staged_continue();
+    return 0;
+}

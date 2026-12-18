@@ -1,0 +1,21 @@
+/* CHL-STDOUT: mutable active 8 */
+/* CHL-STDOUT-NEXT: PANIC: Cannot immutably borrow cell while it is currently mutably borrowed */
+
+import std::cell::rcell as std;
+import std::io::stdio as std;
+
+static void test_rcell_const_during_mut() {
+    std::rcell(int) cell = std::rcell::new(8);
+    std::rcell::borrow(emit cell)! <| |^auto& mutable| then
+
+    std::printf("mutable active %d\n", mutable);
+    std::rcell::borrow_const(emit cell) <| |^auto& value| => emit .{
+        std::printf("unreachable const %d\n", value);
+    };
+    std::printf("unreachable end\n");
+}
+
+int main() {
+    test_rcell_const_during_mut();
+    return 0;
+}

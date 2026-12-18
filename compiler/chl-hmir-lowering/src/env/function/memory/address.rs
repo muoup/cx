@@ -6,7 +6,7 @@ use chl_log::CHLResult;
 use chl_tokens::TokenRange;
 
 use crate::{
-    env::{HMIREnvironment, resolver::demand},
+    env::{HMIREnvironment, function::LocalLoweringContext, resolver::demand},
     eval::{symbol, types},
     lower::declaration,
     value::{
@@ -94,6 +94,39 @@ impl AddressSpace {
     }
 }
 
+fn parts(value: &HMIRValueKind, span: &TokenRange) -> CHLResult<Option<(Base, i64)>> {
+    Ok(Some(match value {
+        HMIRValueKind::Reference(address) => (Base::Local(*address.base()), address.offset()),
+        HMIRValueKind::Immediate(HMIRImmValue::Address(address)) => {
+            (Base::Symbol(address.base().clone()), address.offset())
+        }
+        HMIRValueKind::Immediate(HMIRImmValue::Int(0)) => return Ok(None),
+        HMIRValueKind::Application(_)
+        | HMIRValueKind::Immediate(
+            HMIRImmValue::Application(_)
+                | HMIRImmValue::Constructor { .. }
+                | HMIRImmValue::Reify { .. },
+        ) => (Base::Fixed(value.clone()), 0),
+        _ => return Err(Fault::InvalidAddress.error(span)),
+    }))
+}
+
+impl LocalLoweringContext<'_, '_, '_> {
+    pub(crate) fn is_aligned(
+        &mut self,
+        value: &HMIRValueKind,
+        alignment: usize,
+        span: &TokenRange,
+    ) -> CHLResult<bool> {
+        let Some((base, offset)) = parts(value, span)? else {
+            return Ok(true);
+        };
+        let extent = extent(self.env, &self.memory, &base, span)?;
+        Ok(extent.is_some_and(|(_, align)| align >= alignment)
+            && offset.rem_euclid(alignment as i64) == 0)
+    }
+}
+
 pub(super) fn encode(
     env: &mut HMIREnvironment,
     memory: &RefCell<Memory>,
@@ -101,17 +134,8 @@ pub(super) fn encode(
     span: &TokenRange,
 ) -> CHLResult<[u8; 16]> {
     let fault = |fault: Fault| fault.error(span);
-    let (mut base, mut offset) = match value {
-        HMIRValueKind::Reference(address) => (Base::Local(*address.base()), address.offset()),
-        HMIRValueKind::Immediate(HMIRImmValue::Address(address)) => {
-            (Base::Symbol(address.base().clone()), address.offset())
-        }
-        HMIRValueKind::Immediate(HMIRImmValue::Int(0)) => return Ok([0; 16]),
-        HMIRValueKind::Application(_)
-        | HMIRValueKind::Immediate(
-            HMIRImmValue::Application(_) | HMIRImmValue::Constructor { .. },
-        ) => (Base::Fixed(value.clone()), 0),
-        _ => return Err(fault(Fault::InvalidAddress)),
+    let Some((mut base, mut offset)) = parts(value, span)? else {
+        return Ok([0; 16]);
     };
     let reserved = memory.borrow().addresses.base(&base);
     let (start, size) = if let Some(range) = reserved {

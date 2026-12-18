@@ -8,7 +8,7 @@ mod ty;
 
 use std::fmt::{self, Display, Formatter};
 
-use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
+use chl_util::linkage::LinkageMode;
 
 use crate::unit::{
     HMIRUnit,
@@ -38,12 +38,9 @@ fn write_def(f: &mut Formatter<'_>, unit: &HMIRUnit, def: &HMIRDef) -> fmt::Resu
             writeln!(f)?;
         }
         match declaration.kind() {
-            Some(HMIRDefKind::Function(function)) => write_function(f, unit, def, function)?,
-            Some(HMIRDefKind::Global(global)) => write_global(f, unit, def, global)?,
-            Some(HMIRDefKind::ComptimeGlobal(global)) => {
-                write_comptime_global(f, unit, def, global)?
-            }
-            None => write!(f, "declare @{};", def.name())?,
+            HMIRDefKind::Function(function) => write_function(f, unit, def, function)?,
+            HMIRDefKind::Global(global) => write_global(f, unit, def, global)?,
+            HMIRDefKind::ComptimeGlobal(global) => write_comptime_global(f, unit, def, global)?,
         }
     }
     Ok(())
@@ -54,13 +51,6 @@ fn write_linkage(f: &mut Formatter<'_>, linkage: LinkageMode) -> fmt::Result {
         LinkageMode::Standard => Ok(()),
         other => write!(f, "{other} "),
     }
-}
-
-fn write_link_name(f: &mut Formatter<'_>, def: &HMIRDef, link_name: &CHLIdent) -> fmt::Result {
-    if *link_name == def.name().name {
-        return Ok(());
-    }
-    write!(f, " link \"{link_name}\"")
 }
 
 fn write_function(
@@ -74,10 +64,11 @@ fn write_function(
 
     write_linkage(f, function.prototype().linkage())?;
     let stage = match signature.stage() {
+        HMIRFunctionStage::Runtime if function.prototype().is_constexpr() => "constexpr",
         HMIRFunctionStage::Runtime => "runtime",
         HMIRFunctionStage::Comptime => "comptime",
     };
-    write!(f, "{stage} fn @{}(", def.name())?;
+    write!(f, "{stage} fn @{}(", def.display_name())?;
     for (index, param) in signature.params().iter().enumerate() {
         if index != 0 {
             f.write_str(", ")?;
@@ -106,7 +97,6 @@ fn write_function(
     }
     f.write_str(") -> ")?;
     f.write_str(&printer.inline(*signature.return_type()))?;
-    write_link_name(f, def, function.prototype().symbol_name())?;
 
     let contract = signature.contract();
     if !contract.is_empty() {
@@ -143,9 +133,8 @@ fn write_global(
     let printer = BodyPrinter::new(unit, global.body());
 
     write_linkage(f, global.linkage())?;
-    write!(f, "global @{}: ", def.name())?;
+    write!(f, "global @{}: ", def.display_name())?;
     f.write_str(&printer.inline(global.ty()))?;
-    write_link_name(f, def, global.symbol_name())?;
     if let Some(initializer) = global.initializer() {
         write!(f, " = {}", Emitter::new(printer).value(initializer))?;
     }
@@ -159,7 +148,7 @@ fn write_comptime_global(
     global: &HMIRComptimeGlobal,
 ) -> fmt::Result {
     let printer = BodyPrinter::new(unit, global.body());
-    write!(f, "comptime global @{}: ", def.name())?;
+    write!(f, "comptime global @{}: ", def.display_name())?;
     f.write_str(&printer.inline(global.ty()))?;
     write!(
         f,

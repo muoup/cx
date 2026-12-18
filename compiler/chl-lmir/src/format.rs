@@ -214,19 +214,41 @@ impl Display for LMIRInstruction {
             LMIRInstructionKind::Allocate { ty, .. } => {
                 write!(f, "alloca {ty}")
             }
-            LMIRInstructionKind::Store { value, memory, ty } => {
-                write!(f, "store ({ty}) {value}, {memory}")
+            LMIRInstructionKind::Store {
+                value,
+                memory,
+                ty,
+                volatile,
+            } => {
+                let vol = if *volatile { " volatile" } else { "" };
+                write!(f, "store{vol} ({ty}) {value}, {memory}")
             }
             LMIRInstructionKind::Memcpy {
-                dest, src, size, ..
+                dest,
+                src,
+                size,
+                volatile,
+                ..
             } => {
-                write!(f, "memcpy {dest}, {src}, {size}")
+                let vol = if *volatile { " volatile" } else { "" };
+                write!(f, "memcpy{vol} {dest}, {src}, {size}")
             }
-            LMIRInstructionKind::Load { memory, ty, .. } => {
-                write!(f, "load {ty}, {memory}")
+            LMIRInstructionKind::Load {
+                memory,
+                ty,
+                volatile,
+                ..
+            } => {
+                let vol = if *volatile { " volatile" } else { "" };
+                write!(f, "load{vol} {ty}, {memory}")
             }
-            LMIRInstructionKind::ZeroMemory { memory, ty: _ } => {
-                write!(f, "*{memory} := 0")
+            LMIRInstructionKind::ZeroMemory {
+                memory,
+                ty,
+                volatile,
+            } => {
+                let vol = if *volatile { " volatile" } else { "" };
+                write!(f, "zero{vol} {ty}, {memory}")
             }
             LMIRInstructionKind::StructAccess {
                 struct_,
@@ -349,6 +371,7 @@ impl Display for LMIRInstruction {
             LMIRInstructionKind::Assert { condition, message } => {
                 write!(f, "assert {condition}, {message}")
             }
+            LMIRInstructionKind::Trap => f.write_str("trap"),
             LMIRInstructionKind::Unreachable => f.write_str("unreachable"),
         }
     }
@@ -511,11 +534,15 @@ impl Display for LMIRTypeKind {
 
             LMIRTypeKind::Pointer {
                 nullable,
+                noalias,
                 dereferenceable,
                 ..
             } => {
                 if !*nullable {
                     write!(f, "nonnull ")?;
+                }
+                if *noalias {
+                    write!(f, "noalias ")?;
                 }
 
                 write!(f, "ptr")?;

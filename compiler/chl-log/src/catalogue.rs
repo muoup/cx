@@ -7,7 +7,7 @@ pub mod mir;
 pub mod parse;
 pub mod typecheck;
 
-pub const ISSUE_TRACKER: &str = "https://github.com/muoup/cx/issues";
+pub const ISSUE_TRACKER: &str = "https://github.com/muoup/chloro/issues";
 
 // Internal errors put an 'X' after their stage prefix (e.g. 'MX001'): they report a compiler bug
 // rather than a problem with the input

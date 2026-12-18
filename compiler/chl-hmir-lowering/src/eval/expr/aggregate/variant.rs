@@ -6,7 +6,6 @@ use chl_hmir::{
     },
     unit::function::HMIRFnParam,
 };
-use chl_intrinsics::AggregateIntrinsic;
 use chl_log::CHLResult;
 use chl_mir::MIRFunctionID;
 use chl_tokens::TokenRange;
@@ -14,7 +13,7 @@ use chl_util::identifier::CHLIdent;
 
 use super::initializer;
 use crate::{
-    emit,
+    emit::{self, op::AggregateOp},
     env::{
         HMIREnvironment, function::LocalLoweringContext, generation::Generation, resolver::demand,
     },
@@ -56,8 +55,8 @@ pub(crate) fn name(env: &HMIREnvironment, ty: HMIRTypeID, variant: usize) -> Str
 }
 
 pub(crate) fn payload(env: &HMIREnvironment, ty: HMIRTypeID, variant: usize) -> Option<HMIRTypeID> {
-    let payload = *field(env, ty, variant).ty();
-    (!env.is_void(payload)).then_some(payload)
+    let field = field(env, ty, variant);
+    field.has_payload().then_some(*field.ty())
 }
 
 pub(crate) fn signature(
@@ -85,8 +84,7 @@ pub(crate) fn reference(
     span: &TokenRange,
 ) -> CHLResult<Option<HMIRValue>> {
     demand::force(context.env_mut(), ty)?;
-    demand::prepare(context.env_mut(), ty)?;
-    let ty = context.env().underlying(ty);
+    let ty = types::view(context.env(), ty);
     let Some(Variant { index, .. }) = lookup(context.env(), ty, name) else {
         return Ok(None);
     };
@@ -130,11 +128,13 @@ pub(crate) fn tag(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let ty = types::int(context.env_mut(), HMIRIntWidth::I8, false, span);
-    if let HMIRValueKind::Immediate(HMIRImmValue::Union { variant, .. }) = value.kind() {
+    if let HMIRValueKind::Union { variant, .. }
+    | HMIRValueKind::Immediate(HMIRImmValue::Union { variant, .. }) = value.kind()
+    {
         return Ok(value::int(context.env(), *variant as i128, ty));
     }
     let sum = context.env().referent(value.ty());
-    let index = AggregateIntrinsic::SumIndex {
+    let index = AggregateOp::SumIndex {
         value: value.clone(),
         sum,
     };

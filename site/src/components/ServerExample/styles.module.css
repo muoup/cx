@@ -1,0 +1,121 @@
+.example {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--chl-rule);
+  border-radius: 13px;
+  background: var(--chl-sheet);
+  box-shadow: var(--chl-card-shadow);
+}
+
+.example :global(.chl-code-block-container) {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.example :global(.chl-code-block) {
+  min-height: calc(18 * 1.6em + 28px);
+  font-size: clamp(13px, 1vw, 14px);
+  line-height: 1.6;
+}
+
+.toggle {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--chl-inset);
+  border-radius: 7px;
+  font: 500 13px var(--ifm-font-family-base);
+}
+
+.toggle button {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--chl-muted);
+  cursor: pointer;
+}
+
+.toggle button:hover,
+.toggle button[aria-pressed="true"] {
+  background: var(--chl-sheet);
+  color: var(--chl-ink);
+}
+
+.toggle button[aria-pressed="true"] {
+  box-shadow: 0 0 0 1px var(--chl-rule);
+}
+
+.diagnostic {
+  --accent: var(--chl-error);
+  padding: 13px 18px 16px;
+  border-top: 1px solid var(--chl-rule);
+  background-color: color-mix(in srgb, var(--accent) 5%, var(--chl-sheet));
+  font: 13px/1.5 var(--ifm-font-family-monospace);
+  color: var(--chl-muted);
+}
+
+.diagnostic strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.diagnosticBody > span {
+  float: right;
+  font-size: 12px;
+}
+
+.diagnostic p {
+  margin: 7px 0 0;
+  text-wrap: pretty;
+  font: 15px/1.5 var(--ifm-font-family-base);
+  color: var(--chl-ink);
+}
+
+.diagnostic code {
+  padding: 1px 4px;
+  border: 0;
+  font-size: 0.9em;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+
+.ok {
+  --accent: var(--chl-moss);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes diagnosticBreeze {
+    from {
+      opacity: 0;
+      transform: translate3d(-6px, 0, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  .diagnostic {
+    transition: background-color 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .diagnosticBody {
+    animation: diagnosticBreeze 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@media (max-width: 480px) {
+  .toggle button {
+    padding-inline: 8px;
+  }
+
+  .diagnostic {
+    padding-inline: 14px;
+  }
+
+  .example :global(.chl-code-block) {
+    font-size: 12px;
+  }
+}

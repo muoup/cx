@@ -1,0 +1,145 @@
+/* CHL-STDOUT: switch_cases 1 2 3 4 5 0 6 7 8 9 0 1 2 3 4 5 0 6 7 8 9 0 */
+/* CHL-STDOUT-NEXT: switch_dispatch 12 13 21 39 11 2 12 22 39 8 6 6 */
+
+#include <stdio.h>
+
+static i32 signed_case(i32 value) {
+    switch (value) {
+        case -1: return 1;
+        case 0 - 2: return 2;
+        case -2147483647 - 1: return 3;
+        case 2147483647: return 4;
+        case 7: return 5;
+        default: return 0;
+    }
+}
+
+static i32 unsigned_case(u64 value) {
+    switch (value) {
+        case 4294967295ULL: return 6;
+        case 1ULL << 63: return 7;
+        case ~0ULL: return 8;
+        case 0: return 9;
+        default: return 0;
+    }
+}
+
+comptime i32 signed_case_ct(i32 value) {
+    switch (value) {
+        case -1: return 1;
+        case 0 - 2: return 2;
+        case -2147483647 - 1: return 3;
+        case 2147483647: return 4;
+        case 7: return 5;
+        default: return 0;
+    }
+}
+
+comptime i32 unsigned_case_ct(u64 value) {
+    switch (value) {
+        case 4294967295ULL: return 6;
+        case 1ULL << 63: return 7;
+        case ~0ULL: return 8;
+        case 0: return 9;
+        default: return 0;
+    }
+}
+
+static void test_switch_integer_cases() {
+    printf("switch_cases %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+        signed_case(-1), signed_case(-2), signed_case(-2147483647 - 1),
+        signed_case(2147483647), signed_case(7), signed_case(0),
+        unsigned_case(4294967295ULL), unsigned_case(1ULL << 63),
+        unsigned_case(~0ULL), unsigned_case(0), unsigned_case(1),
+        signed_case_ct(0 - 1), signed_case_ct(0 - 2), signed_case_ct(-2147483647 - 1),
+        signed_case_ct(2147483647), signed_case_ct(7), signed_case_ct(0),
+        unsigned_case_ct(4294967295ULL), unsigned_case_ct(1ULL << 63),
+        unsigned_case_ct(~0ULL), unsigned_case_ct(0), unsigned_case_ct(1));
+}
+
+constexpr int dispatch_signed(int value) {
+    switch (value) {
+        case -2: return 12;
+        case -2147483647 - 1: return 13;
+        case 2147483647: return 14;
+        default: return 15;
+    }
+}
+
+constexpr int dispatch_wide(u64 value) {
+    switch (value) {
+        case 1ULL << 63: return 21;
+        case ~0ULL: return 22;
+        default: return 23;
+    }
+}
+
+constexpr int dispatch_nested(int value) {
+    int total = 0;
+    for (int i = 0; i < 4; ++i) {
+        switch (i) {
+            case 0: total += 1;
+            case 1: total += 2; break;
+            case 2: continue;
+            default:
+                switch (value) {
+                    case 3: total += 4; break;
+                    default: total += 8;
+                }
+        }
+        total += 10;
+    }
+    return total;
+}
+
+constexpr int entered_loop(int choice) {
+    int value = 0;
+    switch (choice) {
+        case 0:
+            value = 1;
+            do {
+                value += 2;
+                case 1: value += 3;
+            } while (value < 8);
+            break;
+        default: value = 20;
+    }
+    return value;
+}
+
+constexpr int nested_labels(int value) {
+    switch (value) {
+        {
+            case 0: return 5;
+            case 1: return 6;
+        }
+        default: return 7;
+    }
+}
+
+static int narrow_switch(u8 value) {
+    switch (value) {
+        case 511: return 1;
+        default: return 2;
+    }
+}
+
+comptime int ct_signed = dispatch_signed(-2);
+comptime int ct_wide = dispatch_wide(~0ULL);
+comptime int ct_nested = dispatch_nested(3);
+comptime int ct_entered = entered_loop(1);
+comptime int ct_labels = nested_labels(1);
+
+static void test_switch_dispatch() {
+    printf("switch_dispatch %d %d %d %d %d %d %d %d %d %d %d %d\n",
+        dispatch_signed(-2), dispatch_signed(-2147483647 - 1), dispatch_wide(1ULL << 63),
+        dispatch_nested(3), entered_loop(0), narrow_switch(255),
+        ct_signed, ct_wide, ct_nested, ct_entered,
+        nested_labels(1), ct_labels);
+}
+
+int main() {
+    test_switch_integer_cases();
+    test_switch_dispatch();
+    return 0;
+}

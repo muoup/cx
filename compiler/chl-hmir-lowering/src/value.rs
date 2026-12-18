@@ -1,10 +1,15 @@
 pub mod address;
+pub mod format;
 pub mod immediate;
 pub mod place;
 pub mod staged;
 
+use std::{
+    hash::{Hash, Hasher},
+    rc::Rc,
+};
+
 use chl_hmir::{HMIRDefID, ty::HMIRTypeID};
-use chl_intrinsics::Intrinsic;
 use chl_util::{dense_id, unsafe_float::FloatWrapper};
 
 use crate::{
@@ -20,8 +25,6 @@ use crate::{
 };
 
 dense_id!(HMIRRegisterID, "$");
-
-pub type HMIRValIntrinsic = Intrinsic<HMIRValue, HMIRTypeID>;
 
 pub fn unit(_: &HMIREnvironment) -> HMIRValue {
     HMIRValue::new(HMIRTypeID::new(0), HMIRImmValue::Unit)
@@ -94,8 +97,15 @@ pub fn as_place(value: &HMIRValue) -> Option<HMIRPlaceID> {
     }
 }
 
-pub fn application(ty: HMIRTypeID, application: HMIRApplication<HMIRValue>) -> HMIRValue {
-    let kind = match application.clone().try_map(HMIRImmediate::try_from) {
+pub fn application(
+    env: &HMIREnvironment,
+    ty: HMIRTypeID,
+    application: HMIRApplication<HMIRValue>,
+) -> HMIRValue {
+    let kind = match application
+        .clone()
+        .try_map(|value| HMIRImmediate::independent(env, value))
+    {
         Ok(immediate) => HMIRValueKind::Immediate(HMIRImmValue::Application(immediate)),
         Err(_) => HMIRValueKind::Application(application),
     };
@@ -104,6 +114,7 @@ pub fn application(ty: HMIRTypeID, application: HMIRApplication<HMIRValue>) -> H
 
 pub fn into_application(value: HMIRValue) -> Result<HMIRApplication<HMIRValue>, HMIRValue> {
     let ty = value.ty();
+    let origin = value.origin().cloned();
     match value.take_kind() {
         HMIRValueKind::Application(application) => Ok(application),
         HMIRValueKind::Immediate(HMIRImmValue::Application(application)) => {
@@ -117,7 +128,7 @@ pub fn into_application(value: HMIRValue) -> Result<HMIRApplication<HMIRValue>, 
                 args,
             })
         }
-        kind => Err(HMIRValue::new(ty, kind)),
+        kind => Err(HMIRValue::new(ty, kind).with_origin(origin)),
     }
 }
 
@@ -145,10 +156,40 @@ impl<V> HMIRApplication<V> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone)]
+pub enum ValueOrigin {
+    Symbol(HMIRDefID),
+    Call {
+        def: HMIRDefID,
+        args: Vec<HMIRValue>,
+        defaults: Vec<usize>,
+    },
+}
+
+#[derive(Debug, Clone)]
 pub struct HMIRValue {
     ty: HMIRTypeID,
     kind: HMIRValueKind,
+    allow_escape: bool,
+    origin: Option<Rc<ValueOrigin>>,
+}
+
+impl PartialEq for HMIRValue {
+    fn eq(&self, other: &Self) -> bool {
+        self.ty == other.ty
+            && self.kind == other.kind
+            && self.allow_escape == other.allow_escape
+    }
+}
+
+impl Eq for HMIRValue {}
+
+impl Hash for HMIRValue {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.ty.hash(state);
+        self.kind.hash(state);
+        self.allow_escape.hash(state);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -156,8 +197,14 @@ pub enum HMIRValueKind {
     /// Well-formed representation of a full value in any context
     Immediate(HMIRImmValue),
 
+    Aggregate(Vec<HMIRValue>),
+    Union {
+        variant: usize,
+        payload: Box<HMIRValue>,
+    },
     Application(HMIRApplication<HMIRValue>),
     Quote(QuoteRef<HMIRValue>),
+    Staged(Box<HMIRValue>),
 
     /// An address into storage local to the function evaluating it, whether runtime or comptime; it is never
     /// well-formed outside of that function, so a comptime value holding one cannot converge
@@ -172,6 +219,8 @@ impl HMIRValue {
         Self {
             ty,
             kind: kind.into(),
+            allow_escape: false,
+            origin: None,
         }
     }
 
@@ -184,8 +233,37 @@ impl HMIRValue {
         self.ty
     }
 
+    pub fn origin(&self) -> Option<&Rc<ValueOrigin>> {
+        self.origin.as_ref()
+    }
+
+    pub fn with_origin(mut self, origin: Option<Rc<ValueOrigin>>) -> Self {
+        self.origin = origin;
+        self
+    }
+
+    pub(crate) fn clear_effects(self) -> Self {
+        self.with_escape(false)
+    }
+
+    pub(crate) fn with_escape(mut self, allowed: bool) -> Self {
+        self.allow_escape = allowed;
+        self
+    }
+
+    pub(crate) fn allows_escape(&self) -> bool {
+        self.allow_escape
+    }
+
     pub fn kind(&self) -> &HMIRValueKind {
         &self.kind
+    }
+
+    pub(crate) fn is_application(&self) -> bool {
+        matches!(
+            self.kind(),
+            HMIRValueKind::Application(_) | HMIRValueKind::Immediate(HMIRImmValue::Application(_))
+        )
     }
 
     pub fn take_kind(self) -> HMIRValueKind {

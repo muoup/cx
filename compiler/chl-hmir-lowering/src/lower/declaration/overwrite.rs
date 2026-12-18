@@ -40,12 +40,12 @@ pub(super) fn validate(def: &HMIRDef) -> CHLResult<()> {
         declaration.role() == HMIRDeclarationRole::Declaration
             && declaration.naming() == Some(HIRSymbolNameScheme::Unmangled)
             && match declaration.kind() {
-                Some(HMIRDefKind::Function(function)) => {
+                HMIRDefKind::Function(function) => {
                     super::is_redeclarable(function)
                         && function.prototype().linkage() == LinkageMode::Extern
                 }
-                Some(HMIRDefKind::Global(global)) => global.is_explicit_extern(),
-                _ => false,
+                HMIRDefKind::Global(global) => global.is_explicit_extern(),
+                HMIRDefKind::ComptimeGlobal(_) => false,
             }
     }) {
         return Err(fail(
@@ -65,13 +65,20 @@ pub(crate) fn integer_types_alike(
     if types::alike(env, original, replacement, qualified) {
         return true;
     }
-    let (mut original_sem, mut replacement_sem) =
-        (env.semantics(original), env.semantics(replacement));
+    let (mut original_q, mut replacement_q) =
+        (env.qualifiers(original), env.qualifiers(replacement));
+    let (mut original_a, mut replacement_a) = (env.alignment(original), env.alignment(replacement));
     if !qualified {
-        original_sem.constant = false;
-        replacement_sem.constant = false;
+        original_q.constant = false;
+        replacement_q.constant = false;
+        original_q.restrict = false;
+        replacement_q.restrict = false;
+        original_a = None;
+        replacement_a = None;
     }
-    original_sem == replacement_sem
+    original_q == replacement_q
+        && original_a == replacement_a
+        && env.traits(original) == env.traits(replacement)
         && matches!(
             (env.resolve_kind(original), env.resolve_kind(replacement)),
             (HMIRTypeKind::Int(a), HMIRTypeKind::Int(b)) if a == b

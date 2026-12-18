@@ -1,0 +1,11 @@
+/* CHL-ERROR: T0013 */
+struct Packed : @packed {
+    u8 a;
+    u32 arr[4];
+};
+
+int main() {
+    struct Packed p;
+    u32 nonnull* ptr = p.arr;
+    return (int)*ptr;
+}

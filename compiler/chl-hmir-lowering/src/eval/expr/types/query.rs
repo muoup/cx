@@ -1,7 +1,9 @@
 use chl_hmir::{
     HMIRBodyContext,
     expr::{HMIRExprID, op::HMIRTypeOp},
-    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth},
+    ty::{
+        HMIRTypeID, HMIRTypeKind, PointerKind, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
+    },
 };
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
@@ -11,10 +13,11 @@ use crate::{
     eval::{
         EvalResult, deduce, eval, eval_type,
         flow::Evaluation,
-        types::{self, alike, layout, qualify},
+        name::type_value,
+        types::{self, qualify},
     },
     log::hmir_error,
-    value::{self, HMIRValue, immediate::HMIRImmValue},
+    value::{self, HMIRValue},
 };
 
 pub(crate) fn eval_type_op(
@@ -24,8 +27,10 @@ pub(crate) fn eval_type_op(
     op: &HMIRTypeOp,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let value = match op {
-        HMIRTypeOp::SizeOf(_) | HMIRTypeOp::AlignOf(_) | HMIRTypeOp::OffsetOf { .. } => {
-            return layout::eval_type_op(context, body, span, op);
+        HMIRTypeOp::AsType(operand) => {
+            let described = eval_type(context, body, *operand)?;
+            let span = span.clone();
+            return described.map(context, move |context, ty| Ok(type_value(context, ty, &span)));
         }
         HMIRTypeOp::Member { .. } | HMIRTypeOp::Aggregate { .. } => {
             todo!("HMIRTypeOp: {}", op.path())
@@ -33,12 +38,6 @@ pub(crate) fn eval_type_op(
         HMIRTypeOp::TypeOf(operand) => {
             let ty = deduce::typed(context, span, true, |child| eval(child, body, *operand))?;
             type_value(context, ty.ready()?, span)
-        }
-        HMIRTypeOp::Equal(lhs, rhs) => {
-            let lhs = eval_type(context, body, *lhs)?.ready()?;
-            let rhs = eval_type(context, body, *rhs)?.ready()?;
-            let equal = alike(context.env(), lhs, rhs, true);
-            boolean(context, equal, span)
         }
         HMIRTypeOp::PointerInner(ty) => {
             let ty = subject(context, body, *ty)?;
@@ -69,7 +68,7 @@ pub(crate) fn eval_type_op(
             let holds = match op {
                 HMIRTypeOp::IsNocopy(_) => context.env().is_nocopy(ty),
                 HMIRTypeOp::IsNodrop(_) => context.env().is_nodrop(ty),
-                HMIRTypeOp::IsUnsafeMove(_) => context.env().semantics(ty).unsafe_move,
+                HMIRTypeOp::IsUnsafeMove(_) => context.env().traits(ty).unsafe_move,
 
                 _ => unreachable!()
             };
@@ -83,12 +82,6 @@ pub(crate) fn eval_type_op(
         | HMIRTypeOp::IsReference(ty)
         | HMIRTypeOp::IsConst(ty) => {
             let ty = subject(context, body, *ty)?;
-            if matches!(
-                op,
-                HMIRTypeOp::IsNodrop(_) | HMIRTypeOp::IsNocopy(_) | HMIRTypeOp::IsUnsafeMove(_)
-            ) {
-                demand::force(context.env_mut(), ty)?;
-            }
             let env = context.env();
             let holds = match op {
                 HMIRTypeOp::IsInt(_) => env.is_int(ty),
@@ -96,7 +89,7 @@ pub(crate) fn eval_type_op(
                 HMIRTypeOp::IsPointer(_) => env.is_pointer(ty),
                 HMIRTypeOp::IsReference(_) => env.is_reference(ty),
                 HMIRTypeOp::IsSigned(_) => env.is_int(ty) && types::int_type(env, ty).signed(),
-                HMIRTypeOp::IsConst(_) => env.semantics(ty).constant,
+                HMIRTypeOp::IsConst(_) => env.qualifiers(ty).constant,
 
                 _ => unreachable!()
             };
@@ -136,14 +129,9 @@ fn decay(context: &mut LocalLoweringContext, ty: HMIRTypeID, span: &TokenRange) 
         _ => env.array_inner(ty),
     };
     match pointee {
-        Some(pointee) => types::pointer(context.env_mut(), pointee, span),
+        Some(pointee) => types::pointer(context.env_mut(), pointee, PointerKind::Standard, span),
         None => ty,
     }
-}
-
-fn type_value(context: &mut LocalLoweringContext, ty: HMIRTypeID, span: &TokenRange) -> HMIRValue {
-    let universe = types::universe(context.env_mut(), span);
-    HMIRValue::new(universe, HMIRImmValue::Type(ty))
 }
 
 fn boolean(context: &mut LocalLoweringContext, holds: bool, span: &TokenRange) -> HMIRValue {

@@ -1,0 +1,13 @@
+struct Plain {
+    int value;
+};
+
+struct StaysNocopy : @nocopy, @copy_traits(Plain) {
+    int value;
+};
+
+int main() {
+    StaysNocopy a = { .value = 1 };
+    StaysNocopy b = a;
+    return b.value;
+}

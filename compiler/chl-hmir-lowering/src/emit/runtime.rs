@@ -2,19 +2,28 @@ pub mod flow;
 pub mod intrinsics;
 pub mod storage;
 
-use chl_hmir::ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext};
+use chl_hmir::{
+    body::HMIRLocalID,
+    expr::HMIRExprID,
+    ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
+};
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_mir::{
-    MIRFunctionID, MIRIntType, MIRInternalIntrinsic, MIRPlaceDecl,
-    MIRPtrIntrinsic, MIRRegisterDecl, MIRTarget, MIRValue,
+    MIRFunctionID, MIRIntType, MIRInternalIntrinsic, MIRPlaceDecl, MIRPtrIntrinsic,
+    MIRRegisterDecl, MIRTarget, MIRValue,
+    expr::instruction::MIRInvalidationKind,
     immediate::{MIRAddressable, MIRImmediate},
 };
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use crate::{
-    env::function::{LocalLoweringContext, runtime::RuntimeScope, scope::Bindings},
-    eval::{aggregate::variant, call, symbol, types},
+    env::function::{
+        LocalLoweringContext,
+        runtime::{RuntimeScope, RuntimeSink},
+        scope::Bindings,
+    },
+    eval::{aggregate::variant, call, staged, symbol, types},
     log::hmir_error,
     lower::{
         declaration, global,
@@ -33,6 +42,61 @@ pub fn open_scope(context: &mut LocalLoweringContext) -> usize {
     let parent = scopes.top();
 
     scopes.push(RuntimeScope::new(false), Some(parent), Bindings::default())
+}
+
+pub fn drop_scope(context: &mut LocalLoweringContext, index: usize, span: &TokenRange) {
+    let places = context.runtime().scopes().control(index).places().to_vec();
+    for place in places.into_iter().rev() {
+        storage::invalidate(context, place, MIRInvalidationKind::Drop, span);
+    }
+}
+
+pub fn close_scope(context: &mut LocalLoweringContext, span: &TokenRange) {
+    let index = context.runtime().scopes().top();
+    drop_scope(context, index, span);
+    context.runtime_mut().scopes_mut().pop();
+}
+
+pub(crate) fn record_expr(
+    context: &mut LocalLoweringContext,
+    id: HMIRExprID,
+    value: &HMIRValue,
+) {
+    let runtime = context.runtime();
+    if !runtime.is_emitting()
+        || runtime.is_terminated()
+        || !context
+            .env()
+            .lsp()
+            .is_some_and(|lsp| lsp.is_recording(id.body()))
+    {
+        return;
+    }
+    let ty = types::name(context.env(), context.env().referent(value.ty()));
+    if let Some(lsp) = context.env_mut().lsp_mut() {
+        lsp.record_expr(id, ty);
+    }
+}
+
+pub(crate) fn record_local(
+    context: &mut LocalLoweringContext,
+    id: HMIRLocalID,
+    value: &HMIRValue,
+) {
+    let runtime = context.runtime();
+    if !runtime.is_emitting()
+        || runtime.is_terminated()
+        || !context
+            .env()
+            .lsp()
+            .is_some_and(|lsp| lsp.is_recording(id.body()))
+    {
+        return;
+    }
+    let ty = types::name(context.env(), context.env().referent(value.ty()));
+    if let Some(lsp) = context.env_mut().lsp_mut() {
+        lsp.record_local(id, ty);
+    }
 }
 
 // The operand a value is at its own type: a reference or pointer is the address it holds, and a reference to a
@@ -56,7 +120,10 @@ pub fn value(
             )?;
             MIRValue::Immediate(self::function(function))
         }
-        HMIRValueKind::Quote(_) => {
+        HMIRValueKind::Quote(_)
+        | HMIRValueKind::Aggregate(_)
+        | HMIRValueKind::Union { .. }
+        | HMIRValueKind::Staged(_) => {
             return Err(hmir_error(
                 span,
                 &typecheck::COMPTIME_ONLY_TYPE,
@@ -118,7 +185,10 @@ pub fn immediate(
     let ty = types::storage(context.env_mut(), ty, span);
     Ok(match (immediate, context.env().resolve_kind(ty)) {
         (HMIRImmValue::Unit, _) => MIRImmediate::Unit,
-        (HMIRImmValue::Int(0), HMIRTypeKind::PointerTo(_)) => MIRImmediate::Nullptr {
+        (
+            HMIRImmValue::Int(0),
+            HMIRTypeKind::PointerTo { .. } | HMIRTypeKind::ReferenceTo { .. },
+        ) => MIRImmediate::Nullptr {
             ty: lower_type(context.env_mut(), ty, span)?,
         },
         (HMIRImmValue::Int(value), &HMIRTypeKind::Int(int)) => MIRImmediate::Integer {
@@ -158,6 +228,9 @@ pub fn immediate(
         (HMIRImmValue::Constructor { ty, variant }, _) => {
             function(variant::function(context.env_mut(), *ty, *variant, span)?)
         }
+        (HMIRImmValue::Reify { ty, body }, _) => {
+            function(staged::reify_function(context.env_mut(), *ty, body, span)?)
+        }
         (HMIRImmValue::Application(application), _) => {
             let callee = (*application.callee).clone().into();
             let args = application
@@ -169,6 +242,16 @@ pub fn immediate(
             function(call::dependent::template(
                 context, &callee, &args, ty, span,
             )?)
+        }
+        (
+            HMIRImmValue::Type(_) | HMIRImmValue::Quote(_) | HMIRImmValue::Opaque,
+            _,
+        ) => {
+            return Err(hmir_error(
+                span,
+                &typecheck::COMPTIME_ONLY_TYPE,
+                types::name(context.env(), ty),
+            ));
         }
         (immediate, _) => unreachable!("{immediate:?} has no runtime form"),
     })
@@ -217,13 +300,23 @@ pub(crate) fn register(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRRegisterID> {
-    let ty = lower_type(context.env_mut(), ty, span)?;
-    let register = context
-        .runtime_mut()
-        .builder_mut()
-        .allocate_register(MIRRegisterDecl::new(ty, None));
+    let id = match context.runtime_mut().sink_mut() {
+        RuntimeSink::Emit(_) => {
+            let ty = lower_type(context.env_mut(), ty, span)?;
+            context
+                .runtime_mut()
+                .builder_mut()
+                .allocate_register(MIRRegisterDecl::new(ty, None))
+                .0
+        }
+        RuntimeSink::Unevaluated { next_register, .. } => {
+            let id = *next_register;
+            *next_register += 1;
+            id
+        }
+    };
 
-    Ok(HMIRRegisterID::new(register.0))
+    Ok(HMIRRegisterID::new(id))
 }
 
 // A fresh register for the result of an instruction, which holds it once the instruction is emitted
@@ -246,11 +339,23 @@ pub(crate) fn place(
     adopted: bool,
     span: &TokenRange,
 ) -> CHLResult<HMIRPlaceID> {
-    let ty = lower_type(context.env_mut(), ty, span)?;
-    let place = context
-        .runtime_mut()
-        .builder_mut()
-        .allocate_place(MIRPlaceDecl::new(ty, name, nodrop, adopted));
+    let id = match context.runtime_mut().sink_mut() {
+        RuntimeSink::Emit(_) => {
+            let mir_ty = lower_type(context.env_mut(), ty, span)?;
+            context
+                .runtime_mut()
+                .builder_mut()
+                .allocate_place(MIRPlaceDecl::new(mir_ty, name, nodrop, adopted))
+                .0
+        }
+        RuntimeSink::Unevaluated { next_place, .. } => {
+            let id = *next_place;
+            *next_place += 1;
+            id
+        }
+    };
+    let place = HMIRPlaceID::new(context.runtime().brand(), id);
+    context.runtime_mut().record_place(place, ty, nodrop);
 
-    Ok(HMIRPlaceID::new(context.runtime().brand(), place.0))
+    Ok(place)
 }

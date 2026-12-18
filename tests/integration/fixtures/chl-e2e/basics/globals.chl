@@ -1,0 +1,94 @@
+/* CHL-STDOUT: comptime_init 42 */
+/* CHL-STDOUT-NEXT: fixed_globals 25 0 6 1 7 4 0 9 cx one two global 1 16777216 */
+/* CHL-STDOUT-NEXT: frozen_queries 9 6 4 0 1 1 3 16 16 8 12 4 */
+/* CHL-STDOUT-NEXT: global_ref 12 12 */
+
+#include <stdio.h>
+
+static int init_base = (3 * 7) - 4;
+static int init_derived = init_base + 25;
+
+static void test_comptime_global_initializers() {
+    printf("comptime_init %d\n", init_derived);
+}
+
+struct point {
+    int x;
+    int y;
+};
+
+int scalar = (2 + 3) * 4;
+int zero;
+static point points[2] = { { .x = 7 }, { .y = 9 } };
+const char text[5] = "cx";
+char names[2][4] = { "one", "two" };
+char* message = "global";
+int* null_pointer = 0;
+int selected = 0 ? 1 / 0 : 6;
+unsigned int unsigned_value = (unsigned int)-1 >> 31;
+float rounded = 16777217.0f + 0.0f;
+
+static void update_globals() {
+    scalar += 2;
+    points[0].y = 4;
+}
+
+static void test_fixed_type_globals() {
+    update_globals();
+    int* address = &scalar;
+    *address += 3;
+    printf("fixed_globals %d %d %d %u %d %d %d %d %s %s %s %s %d %d\n",
+        scalar, zero, selected, unsigned_value,
+        points[0].x, points[0].y, points[1].x, points[1].y,
+        text, names[0], names[1], message,
+        null_pointer == 0, (int)rounded);
+}
+
+struct char_long_pair {
+    char c;
+    long l;
+};
+
+comptime type list_node = struct { list_node* next; int value; };
+
+int q_base = 4;
+int q_derived = q_base + 2;
+int self_size = sizeof(self_size);
+char_long_pair sparse = { 'a' };
+long sparse_tail = sparse.l;
+int* first_ptr = (int*)&second_ptr;
+int* second_ptr = (int*)&first_ptr;
+list_node tail_node = { (list_node*)0, 3 };
+list_node head_node = { &tail_node, 1 };
+
+static void test_frozen_global_queries() {
+    q_base = 9;
+    int local[3];
+    printf("frozen_queries %d %d %d %ld %d %d %d %d %d %d %d %d\n",
+        q_base, q_derived, self_size, sparse_tail,
+        first_ptr == (int*)&second_ptr, second_ptr == (int*)&first_ptr,
+        head_node.next->value, (int)sizeof(list_node),
+        (int)sizeof(char_long_pair), (int)alignof(char_long_pair),
+        (int)sizeof(local), (int)sizeof(*"abc"));
+}
+
+int ref_target = 7;
+int ref* global_reference = &ref_target;
+
+static int& forward_ref(int& value) {
+    return value;
+}
+
+static void test_global_reference_slot() {
+    auto alias = &forward_ref(*global_reference);
+    *alias = 12;
+    printf("global_ref %d %d\n", ref_target, *global_reference);
+}
+
+int main() {
+    test_comptime_global_initializers();
+    test_fixed_type_globals();
+    test_frozen_global_queries();
+    test_global_reference_slot();
+    return 0;
+}

@@ -1,0 +1,8 @@
+/* CHL-ERROR: error[T0012]: type mismatch in staged parameter: expected int, found int& */
+
+comptime ^void visit(fn next(^int) -> ^void) => next(emit 0);
+
+int main() {
+    visit(|^int& state| => emit .{});
+    return 0;
+}

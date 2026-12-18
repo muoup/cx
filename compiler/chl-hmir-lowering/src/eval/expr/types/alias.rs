@@ -1,6 +1,7 @@
 use rustc_hash::FxHashSet;
 use chl_hmir::ty::{
-    HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRTypeSemantics,
+    HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+    aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
     context::HMIRTypeContext,
 };
 use chl_log::{CHLResult, catalogue::mir};
@@ -8,7 +9,7 @@ use chl_tokens::TokenRange;
 
 use crate::{
     env::{HMIREnvironment, function::LocalLoweringContext},
-    eval::name::type_value,
+    eval::{name::type_value, types},
     log::hmir_error,
     value::HMIRValue,
 };
@@ -26,12 +27,13 @@ pub(crate) fn define(
     let forward = HMIRTypeKind::Undefined(HMIRUndefined::Forward(None));
     let placeholder = HMIRType::new(
         forward,
-        HMIRTypeSemantics::default(),
+        HMIRTypeQualifiers::default(),
+        HMIRTypeTraits::default(),
         span.clone(),
         Some(name.clone()),
     );
-    let reserved = context.env_mut().resolver_mut().reserve_nominal(placeholder, None);
-    let provisional = type_value(context, reserved, span)?;
+    let reserved = types::reserve_nominal(context.env_mut(), placeholder, None);
+    let provisional = type_value(context, reserved, span);
     publish(context.env_mut(), provisional);
     let defined = evaluate(context, reserved)?;
     let built = defined == reserved
@@ -42,7 +44,24 @@ pub(crate) fn define(
     if !built && reaches(context.env(), defined, reserved, &mut FxHashSet::default()) {
         return Err(hmir_error(span, &mir::DEPENDENCY_CYCLE, format!("{name} -> {name}")));
     }
-    type_value(context, defined, span)
+    name_fresh_nominal(context.env_mut(), defined, reserved, name);
+    Ok(type_value(context, defined, span))
+}
+
+fn name_fresh_nominal(
+    env: &mut HMIREnvironment,
+    id: HMIRTypeID,
+    reserved: HMIRTypeID,
+    name: String,
+) {
+    let id = env.underlying(id);
+    let ty = env.resolver_mut().types.get_mut(id);
+    if id.index() > reserved.index()
+        && ty.debug_name().is_none()
+        && matches!(ty.kind(), HMIRTypeKind::Nominal(HMIRNominal::Strong(_)))
+    {
+        ty.set_debug_name(name);
+    }
 }
 
 fn reaches(
@@ -58,22 +77,22 @@ fn reaches(
         return false;
     }
     match env.resolve_type_id(ty).kind() {
-        HMIRTypeKind::PointerTo(inner)
+        HMIRTypeKind::PointerTo { inner, .. }
         | HMIRTypeKind::ReferenceTo { inner, .. }
-        | HMIRTypeKind::Nominal { inner, .. }
-        | HMIRTypeKind::Staged(inner)
+        | HMIRTypeKind::Staged(inner, _)
         | HMIRTypeKind::Array { element: inner, .. }
         | HMIRTypeKind::Undefined(HMIRUndefined::Array { element: inner }) => {
             reaches(env, *inner, target, seen)
         }
+        HMIRTypeKind::Nominal(nominal) => reaches(env, *nominal.inner(), target, seen),
         HMIRTypeKind::Function { signature, .. } => signature
             .params()
             .iter()
             .map(|param| *param.ty())
             .chain(std::iter::once(*signature.return_type()))
             .any(|ty| reaches(env, ty, target, seen)),
-        HMIRTypeKind::Struct { fields }
-        | HMIRTypeKind::Union { fields }
+        HMIRTypeKind::Struct { fields, .. }
+        | HMIRTypeKind::Union { fields, .. }
         | HMIRTypeKind::TaggedUnion { fields } => {
             fields.iter().any(|field| reaches(env, *field.ty(), target, seen))
         }

@@ -91,6 +91,7 @@ impl MIRFnSignature {
 pub struct MIRFnPrototype {
     pub signature: MIRFnSignature,
     pub linkage: LinkageMode,
+    pub section: Option<String>,
 
     pub symbol_name: CHLIdent,
     pub debug_name: Option<CHLIdent>,
@@ -100,12 +101,14 @@ impl MIRFnPrototype {
     pub fn new(
         signature: MIRFnSignature,
         linkage: LinkageMode,
+        section: Option<String>,
         symbol_name: CHLIdent,
         debug_name: Option<CHLIdent>,
     ) -> Self {
         Self {
             signature,
             linkage,
+            section,
             symbol_name,
             debug_name,
         }

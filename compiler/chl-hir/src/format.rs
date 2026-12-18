@@ -2,6 +2,7 @@ use chl_util::identifier::CHLIdent;
 use std::fmt::{Debug, Display, Formatter, Result};
 
 use crate::ast::{
+    HIR, HIRDefinition, HIRStmt,
     expression::{
         HIRBinOp, HIRBlockKind, HIRExprKind, HIRExpression, HIRInitIndex, HIRMemberDesignator,
     },
@@ -9,7 +10,6 @@ use crate::ast::{
     global_var::{HIREnumVariant, HIRGlobalVariable},
     pattern::{HIRBindingMode, HIRPattern},
     types::{HIRAggregateAttributes, HIRField, HIRMoveSemantics, HIRType, HIRTypeKind},
-    HIRDefinition, HIRStmt, HIR,
 };
 
 // Helper struct for indented formatting of CHLExpr
@@ -100,6 +100,7 @@ impl Display for HIRDefinition {
         if self.overwrite {
             write!(f, "@overwrite ")?;
         }
+        write!(f, "{:?} ", self.visibility)?;
         Display::fmt(&self.stmt, f)
     }
 }
@@ -126,26 +127,12 @@ impl Display for HIRFunctionBody {
 impl Display for HIRStmt {
     fn fmt(&self, f: &mut Formatter<'_>) -> Result {
         match self {
-            HIRStmt::TypeDefinition {
-                name,
-                visibility,
-                ty,
-                ..
-            } => {
-                write!(f, "{visibility:?} ")?;
+            HIRStmt::TypeDefinition { name, ty, .. } => match name {
+                Some(name) => write!(f, "type {name} = {ty};"),
+                None => write!(f, "type {ty};"),
+            },
 
-                match name {
-                    Some(name) => write!(f, "type {name} = {ty};"),
-                    None => write!(f, "type {ty};"),
-                }
-            }
-
-            HIRStmt::FunctionDefinition {
-                prototype,
-                visibility,
-                body,
-            } => {
-                write!(f, "{visibility:?} ")?;
+            HIRStmt::FunctionDefinition { prototype, body } => {
                 if prototype.comptime {
                     write!(f, "comptime ")?;
                 }
@@ -157,10 +144,7 @@ impl Display for HIRStmt {
                 }
             }
 
-            HIRStmt::GlobalVariableDefinition {
-                visibility,
-                variable,
-            } => write!(f, "{visibility:?} {variable};"),
+            HIRStmt::GlobalVariableDefinition { variable } => write!(f, "{variable};"),
         }
     }
 }
@@ -261,8 +245,12 @@ impl<'a> Display for HIRExprFormatter<'a> {
                 }
                 Ok(())
             }
-            HIRExprKind::Emit { expr } => {
-                writeln!(f, "Emit")?;
+            HIRExprKind::Emit { expr, qualifier } => {
+                writeln!(f, "{qualifier}Emit")?;
+                HIRExprFormatter::new(expr, self.depth + 1).fmt(f)
+            }
+            HIRExprKind::Comptime { expr } => {
+                writeln!(f, "Comptime")?;
                 HIRExprFormatter::new(expr, self.depth + 1).fmt(f)
             }
             HIRExprKind::BinOp { lhs, rhs, op } => {
@@ -456,7 +444,8 @@ impl Display for HIRBinOp {
             HIRBinOp::LessEqual => write!(f, "<="),
             HIRBinOp::Greater => write!(f, ">"),
             HIRBinOp::GreaterEqual => write!(f, ">="),
-            HIRBinOp::Access => write!(f, "."),
+            HIRBinOp::Access { indirect } => f.write_str(if *indirect { "->" } else { "." }),
+            HIRBinOp::As => write!(f, "as"),
             HIRBinOp::MethodCall => write!(f, "()"),
             HIRBinOp::ArrayIndex => write!(f, "[]"),
             HIRBinOp::Comma | HIRBinOp::GroupedComma => write!(f, ","),
@@ -475,7 +464,13 @@ impl Display for HIRBinOp {
             HIRBinOp::BitXor => write!(f, "^"),
             HIRBinOp::LShift => write!(f, "<<"),
             HIRBinOp::RShift => write!(f, ">>"),
-            HIRBinOp::Pipe(index) => write!(f, "|>({index})"),
+            HIRBinOp::Pipe { index, emit } => {
+                write!(f, "|>({index})")?;
+                if let Some(qualifier) = emit {
+                    write!(f, " {qualifier}emit")?;
+                }
+                Ok(())
+            }
             HIRBinOp::BackwardPipe => write!(f, "<|"),
         }
     }
@@ -528,10 +523,17 @@ impl Display for HIRTypeKind {
                 }
                 Ok(())
             }
-            HIRTypeKind::Universe => write!(f, "type"),
+            HIRTypeKind::Universe(q) => write!(f, "{q}type"),
             HIRTypeKind::Auto => write!(f, "auto"),
-            HIRTypeKind::Staged(inner) => write!(f, "^{inner}"),
+            HIRTypeKind::Computed(expr) => write!(f, "@type({expr})"),
+            HIRTypeKind::Staged(inner, qualifier) => {
+                write!(f, "{qualifier}^{inner}")
+            }
             HIRTypeKind::Strong(inner) => write!(f, "@strong {inner}"),
+            HIRTypeKind::Aligned { inner, alignment } => match alignment {
+                crate::ast::types::HIRAlignment::Expr(_) => write!(f, "alignas(...) {inner}"),
+                crate::ast::types::HIRAlignment::Type(ty) => write!(f, "alignas({ty}) {inner}"),
+            },
             HIRTypeKind::ScopedTag(_, inner) => write!(f, "{inner}"),
             HIRTypeKind::ExplicitSizedArray(inner, size) => write!(f, "[{inner}; {size}]"),
             HIRTypeKind::ImplicitSizedArray(inner) => write!(f, "[{inner}]"),
@@ -547,8 +549,8 @@ impl Display for HIRTypeKind {
                     write!(f, "&")
                 }
             },
-            HIRTypeKind::PointerTo { inner_type } => {
-                write!(f, "*{}", inner_type)
+            HIRTypeKind::PointerTo { inner_type, kind } => {
+                write!(f, "{}{}", inner_type, kind.spelling())
             }
 
             HIRTypeKind::Structured {
@@ -622,11 +624,9 @@ impl Display for HIRTypeKind {
             } => {
                 let variants_str = variants
                     .iter()
-                    .map(|field| match field {
-                        HIRField::Standard { name, ty } => {
-                            format!("{name}: {ty}")
-                        }
-                        HIRField::Bitfield { .. } => "<invalid bitfield variant>".to_string(),
+                    .map(|variant| match &variant.payload {
+                        Some(ty) => format!("{} :: {ty}", variant.name),
+                        None => variant.name.to_string(),
                     })
                     .collect::<Vec<_>>()
                     .join(", ");
@@ -682,9 +682,10 @@ impl Display for HIRFunctionPrototype {
 
         let params_str = params.join(", ");
         let noreturn = if self.noreturn { "noreturn " } else { "" };
+        let constexpr = if self.constexpr { "constexpr " } else { "" };
         write!(
             f,
-            "{noreturn}{} :: {}({params_str})",
+            "{constexpr}{noreturn}{} :: {}({params_str})",
             self.return_type, self.kind
         )
     }

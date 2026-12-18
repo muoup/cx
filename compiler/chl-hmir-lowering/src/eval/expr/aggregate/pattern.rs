@@ -3,7 +3,7 @@ use chl_hmir::{
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
-        HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, aggregate::HMIRTypeSemantics,
+        HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, aggregate::HMIRTypeQualifiers,
         context::HMIRTypeContext, intrinsic::HMIRIntWidth,
     },
 };
@@ -13,7 +13,7 @@ use chl_tokens::TokenRange;
 use super::variant::{self, Variant};
 use crate::{
     emit,
-    env::function::LocalLoweringContext,
+    env::{function::LocalLoweringContext, resolver::demand},
     eval::{
         EvalResult, arithmetic, coerce, eval, eval_type,
         flow::{self, Evaluation},
@@ -35,7 +35,7 @@ pub(crate) fn variant(
     };
     if let Some(sum) = sum {
         let qualifier = flow::top(eval_type(context, body, *sum).and_then(Evaluation::description))?;
-        if context.env().underlying(qualifier) != context.env().underlying(ty) {
+        if types::base_identity(context.env(), qualifier) != types::base_identity(context.env(), ty) {
             let mismatch = (
                 "variant pattern".into(),
                 format!("'{}'", types::name(context.env(), ty)),
@@ -44,22 +44,23 @@ pub(crate) fn variant(
             return Err(hmir_error(span, &typecheck::TYPE_MISMATCH, mismatch));
         }
     }
+    demand::force(context.env_mut(), ty)?;
     let Some(found) = variant::lookup(context.env(), ty, name) else {
         let unknown = (types::name(context.env(), ty), name.to_string());
         return Err(hmir_error(span, &typecheck::UNKNOWN_VARIANT, unknown));
     };
-    let void = context.env().is_void(found.payload);
+    let has_payload = variant::payload(context.env(), ty, found.index).is_some();
     match inner.as_deref() {
-        None if !void => {
+        None if has_payload => {
             let missing = (name.to_string(), types::name(context.env(), ty));
             return Err(hmir_error(span, &typecheck::MATCH_PAYLOAD_BINDING, missing));
         }
-        Some(HMIRPattern::Binding(_) | HMIRPattern::Wildcard) | None => {}
-        Some(_) if void => {
+        Some(_) if !has_payload => {
             let name = variant::name(context.env(), ty, found.index);
-            let invalid = (format!("the pattern of void variant '{name}'"), "payload".into());
+            let invalid = (format!("the pattern of payloadless variant '{name}'"), "payload".into());
             return Err(hmir_error(span, &typecheck::INVALID_FORM, invalid));
         }
+        Some(HMIRPattern::Binding(_) | HMIRPattern::Wildcard) | None => {}
         Some(_) => {
             let feature = "nested payload patterns".into();
             return Err(hmir_error(span, &typecheck::UNSUPPORTED_FEATURE, feature));
@@ -75,11 +76,11 @@ pub(crate) fn payload(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let semantics = context.env().semantics(context.env().referent(source.ty()));
-    let qualifiers = HMIRTypeSemantics {
-        constant: semantics.constant,
-        volatile: semantics.volatile,
-        ..Default::default()
+    let source_qualifiers = context.env().qualifiers(context.env().referent(source.ty()));
+    let qualifiers = HMIRTypeQualifiers {
+        constant: source_qualifiers.constant,
+        volatile: source_qualifiers.volatile,
+        restrict: false,
     };
     let ty = types::qualify::specify(context, ty, qualifiers, span);
     super::field(context, source, index, ty, span)
@@ -98,7 +99,7 @@ pub(crate) fn bind(
     let reference = match body.expr(local_info.ty()).kind() {
         HMIRExprKind::Type(declared) => match declared.kind() {
             HMIRExprTypeKind::ReferenceTo { inner, .. } => Some(
-                matches!(body.expr(*inner).kind(), HMIRExprKind::Type(inner) if inner.semantics().constant),
+                matches!(body.expr(*inner).kind(), HMIRExprKind::Type(inner) if inner.qualifiers().constant),
             ),
             _ => None,
         },
@@ -110,10 +111,9 @@ pub(crate) fn bind(
         return Err(hmir_error(span, &typecheck::BINDING_BEHIND_REFERENCE, name));
     }
     let (value, binding_ty) = match reference {
-        Some(_) if context.env().is_reference(ty) => (coerce::implicit::standard(context, source, ty, span)?, ty),
         Some(constant) => {
             let target = match constant {
-                true => types::qualify::specify(context, ty, HMIRTypeSemantics { constant: true, ..Default::default() }, span),
+                true => types::qualify::specify(context, ty, HMIRTypeQualifiers { constant: true, ..Default::default() }, span),
                 false => ty,
             };
             let target = types::reference(context.env_mut(), target, None, span);
@@ -149,6 +149,7 @@ pub(crate) fn eval_is(
     let subject = (eval(context, body, value))?.ready()?;
     let subject = coerce::collapse(context, subject, span)?;
     let ty = context.env().referent(subject.ty());
+    demand::force(context.env_mut(), ty)?;
     if context.env().pointer_inner(ty).is_some() {
         return Err(hmir_error(span, &typecheck::POINTER_PATTERN, ()).into());
     }

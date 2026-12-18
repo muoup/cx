@@ -1,0 +1,5 @@
+/* CHL-ERROR: cannot be used in a global variable declaration */
+int value = 0;
+int& alias = value;
+
+int main() { return alias; }

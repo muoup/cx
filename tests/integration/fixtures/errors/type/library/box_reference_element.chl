@@ -1,0 +1,8 @@
+import std::memory::box as std;
+
+int main() {
+    int value = 5;
+    auto boxed = std::box::new(.T = int&, value);
+    move boxed |> std::box::drop();
+    return 0;
+}

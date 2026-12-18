@@ -5,15 +5,16 @@ use chl_hir::ast::{
     types::{HIRTagKind, HIRType, HIRTypeKind, HIRTypeLookup},
 };
 use chl_hmir::{
-    HMIRBinaryOp, HMIRBodyContext, HMIRCoerceMode, HMIRComptimeGlobal, HMIRContract, HMIRDef,
-    HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunction, HMIRFunctionStage, HMIRGlobal, HMIROp,
+    HMIRBinaryOp, HMIRBodyContext, HMIRBuiltinOp, HMIRCoerceMode, HMIRComptimeGlobal, HMIRContract,
+    HMIRDefID, HMIRDefKind, HMIRFnSignature, HMIRFunction, HMIRFunctionStage, HMIRGlobal,
+    body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
     ty::{
         HMIRExprTypeKind, HMIRUndefined,
-        aggregate::HMIRTypeSemantics,
+        aggregate::{HMIRDeclaredTraits, HMIRTypeQualifiers},
         intrinsic::{HMIRIntType, HMIRIntWidth},
     },
-    unit::function::HMIRFnPrototype,
+    unit::function::{HMIRFnParamDecl, HMIRFnPrototype},
 };
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_namespace::module::QualifiedName;
@@ -21,49 +22,43 @@ use chl_tokens::TokenRange;
 
 use crate::{
     body::BodyLowering,
+    builder::HMIRUnitBuilder,
     expr::{lower_expr, lower_initial_value, lower_scope_statements},
     log::log_hir_error,
     plan::{DefSource, PlannedSymbol},
     ty::{lower_return_type, lower_type},
-    unit::{UnitContext, def_name},
 };
 
 pub(crate) fn lower_symbol(
-    unit: &UnitContext,
+    unit: &mut HMIRUnitBuilder,
     id: HMIRDefID,
     symbol: &PlannedSymbol,
-) -> CHLResult<HMIRDef> {
-    let tag = symbol
-        .declarations()
-        .first()
-        .and_then(|declaration| declaration.tag());
-    let name = def_name(symbol.name().clone(), tag);
+) -> CHLResult<()> {
+    let name = symbol.name();
     let mut declarations = Vec::new();
     for declaration in symbol.declarations() {
-        let namespace = declaration.namespace().clone();
-        let point = declaration.ordered().then_some(declaration.point());
-        let mut context = BodyLowering::new(unit, namespace, false)
-            .owned_by(id)
-            .at(point);
+        let mut context = BodyLowering::new(unit, declaration.point(), false).owned_by(id);
         let kind = match declaration.source() {
-            Some(source) => Some(lower_def(context, &name, source)?),
+            Some(source) => lower_def(context, name, source)?,
             None => {
                 let tag = declaration.tag().expect("a declaration without a source is a forward tag");
                 let ty = context.type_of_types(declaration.span());
                 let initializer = context.expr_type(
                     HMIRExprTypeKind::Undefined(HMIRUndefined::Forward(Some(tag))),
-                    HMIRTypeSemantics::default(),
-                    Some(&symbol.name().name),
+                    HMIRTypeQualifiers::default(),
+                    HMIRDeclaredTraits::default(),
+                    Some(&name.name),
                     declaration.span(),
                 );
                 let global = HMIRComptimeGlobal::new(context.finish(), ty, initializer);
-                Some(HMIRDefKind::ComptimeGlobal(Box::new(global)))
+                HMIRDefKind::ComptimeGlobal(Box::new(global))
             }
         };
         declarations.push(declaration.lowered(kind));
     }
 
-    Ok(HMIRDef::new(name, declarations))
+    unit.extend_def(id, declarations);
+    Ok(())
 }
 
 fn lower_def<'a>(
@@ -86,16 +81,15 @@ fn lower_def<'a>(
             let global = HMIRComptimeGlobal::new(context.finish(), ty, initializer);
             Ok(HMIRDefKind::ComptimeGlobal(Box::new(global)))
         }
-        DefSource::Function { prototype, body } => lower_function(context, name, prototype, *body),
+        DefSource::Function { prototype, body } => lower_function(context, prototype, *body),
         DefSource::Global {
             comptime,
             ty,
             initializer,
             linkage,
             explicit_extern,
-            naming,
+            section,
         } => {
-            let link_name = context.unit().link_name(name, *naming);
             let ty = lower_type(&mut context, ty)?;
             let initializer = initializer
                 .map(|initializer| lower_initial_value(&mut context, ty, initializer))
@@ -117,8 +111,8 @@ fn lower_def<'a>(
                 ty,
                 initializer,
                 *linkage,
-                link_name,
                 *explicit_extern,
+                section.map(str::to_owned),
             );
 
             Ok(HMIRDefKind::Global(Box::new(global)))
@@ -133,11 +127,10 @@ fn lower_def<'a>(
 
 fn lower_function<'a>(
     mut context: BodyLowering<'a>,
-    name: &QualifiedName,
     prototype: &'a HIRFunctionPrototype,
     body: Option<&'a HIRFunctionBody>,
 ) -> CHLResult<HMIRDefKind> {
-    let (defaults, default_exprs) = lower_defaults(&mut context, prototype)?;
+    let (defaults, decls) = lower_defaults(&mut context, prototype)?;
     let (params, holes, return_type, contract, root) =
         context.with_stage(prototype.comptime, |this| -> CHLResult<_> {
             let mut params = Vec::new();
@@ -150,7 +143,7 @@ fn lower_function<'a>(
                         .as_ref()
                         .unwrap()
                         .iter()
-                        .any(|&local| this.local(local).name() == Some(name))
+                        .any(|&(local, _)| this.local(local).name() == Some(name))
                 {
                     return log_hir_error(
                         &param.range,
@@ -164,6 +157,7 @@ fn lower_function<'a>(
                 params.push(this.declare(param.name.as_ref(), ty, param.comptime, &param.range));
             }
             let holes = this.parameter_holes.take().unwrap();
+            // REVIEW: We shouldn't be lowering a return type here, lowering in this means is HMIR-context dependent
             let return_type = lower_return_type(this, prototype)?;
             let contract = lower_contract(this, prototype, &holes)?;
             let root = body
@@ -185,15 +179,19 @@ fn lower_function<'a>(
         prototype.var_args,
         contract,
     );
-    let symbol_name = context.unit().link_name(name, prototype.symbol_naming);
-    let decls = context.fn_param_decls(&params, default_exprs);
-    let prototype =
-        HMIRFnPrototype::new(symbol_name, prototype.linkage, signature, decls, defaults);
+    let prototype = HMIRFnPrototype::new(
+        prototype.linkage,
+        prototype.constexpr,
+        prototype.section.clone(),
+        signature,
+        decls,
+        defaults,
+    );
     let transparent = matches!(body, Some(HIRFunctionBody::TypeAlias(_)));
     let def = root.map(|root| context.finish_definition(root, transparent));
 
     let mut function = HMIRFunction::new(context.finish(), prototype, params.into(), def);
-    function.prepend_inferred_parameters(&holes);
+    function.prepend_inferred_parameters(holes.into_iter().map(|(local, site)| (local, Some(site))));
     Ok(HMIRDefKind::Function(Box::new(function)))
 }
 
@@ -205,20 +203,35 @@ pub(crate) fn declared_params(prototype: &HIRFunctionPrototype) -> &[HIRParamete
     }
 }
 
-// The defaults are lowered into a body of their own, which sees none of the parameters: a default means the
-// same wherever the function is called from
 fn lower_defaults(
     context: &mut BodyLowering<'_>,
     prototype: &HIRFunctionPrototype,
-) -> CHLResult<(HMIRBodyContext, Vec<Option<HMIRExprID>>)> {
+) -> CHLResult<(HMIRBodyContext, Vec<HMIRFnParamDecl>)> {
     let mut defaults = context.detached(true);
+    let params = declared_params(prototype);
+    let last_default = params.iter().rposition(|param| {
+        param
+            .default
+            .as_ref()
+            .is_some_and(|expr| !matches!(expr.kind, HIRExprKind::Hole))
+    });
     let mut lowered = Vec::new();
-    for param in declared_params(prototype) {
-        lowered.push(match &param.default {
+    for (index, param) in params.iter().enumerate() {
+        let default = match &param.default {
             None => None,
             Some(HIRExpression { kind: HIRExprKind::Hole, range }) => Some(defaults.hole(range)),
             Some(default) => Some(lower_expr(&mut defaults, default)?),
-        });
+        };
+        let local = if last_default.is_some_and(|last| index < last)
+            && let Some(name) = &param.name
+        {
+            let placeholder = defaults.hole(&param.ty.range);
+            let comptime = param.comptime || prototype.comptime;
+            Some(defaults.declare(Some(name), placeholder, comptime, &param.range))
+        } else {
+            None
+        };
+        lowered.push(HMIRFnParamDecl::new(param.name.clone(), default, local));
     }
     Ok((defaults.finish(), lowered))
 }
@@ -269,8 +282,9 @@ fn lower_enum_variant<'a>(
                 ENUM_INT
             };
             let rhs = context.int_literal(sum_type, (index - explicit) as i128, span);
+            let ty = context.hole(span);
             let op = HMIRBinaryOp::Add;
-            context.op(HMIROp::BinOp { op, lhs, rhs }, span)
+            context.builtin(HMIRBuiltinOp::BinOp { op, ty, lhs, rhs }, span)
         }
     };
     let ty = if let Some(name) = scoped_type {
@@ -287,7 +301,7 @@ fn lower_enum_variant<'a>(
         context.type_ref(HMIRExprTypeKind::Int(ENUM_INT), span)
     };
     let initializer = if fixed {
-        context.coerce(HMIRCoerceMode::EnumMember, initializer, ty, span)
+        context.builtin(HMIRBuiltinOp::EnumMember { value: initializer, target: ty }, span)
     } else {
         initializer
     };
@@ -301,7 +315,7 @@ fn lower_enum_variant<'a>(
 fn lower_contract(
     context: &mut BodyLowering<'_>,
     prototype: &HIRFunctionPrototype,
-    holes: &[chl_hmir::body::HMIRLocalID],
+    holes: &[(HMIRLocalID, HMIRExprID)],
 ) -> CHLResult<HMIRContract> {
     let contract = &prototype.contract;
     let span = &prototype.range;
@@ -312,7 +326,7 @@ fn lower_contract(
 
     let holes = holes
         .iter()
-        .map(|&local| context.local(local).clone())
+        .map(|&(local, _)| context.local(local).clone())
         .collect::<Vec<_>>();
     let declared = declared_params(prototype);
     let mut conditions = context.detached(prototype.comptime);

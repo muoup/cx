@@ -1,4 +1,7 @@
-use chl_hmir::ty::{HMIRTypeID, context::HMIRTypeContext};
+use chl_hmir::{
+    body::HMIRLocalID,
+    ty::{HMIRTypeID, context::HMIRTypeContext},
+};
 use chl_log::{
     CHLResult,
     catalogue::{analysis, mir},
@@ -19,6 +22,11 @@ use crate::{
         place::HMIRPlaceID,
     },
 };
+
+pub fn bind_local(context: &mut LocalLoweringContext, local: HMIRLocalID, value: HMIRValue) {
+    let value = value.clear_effects();
+    context.comptime_mut().scopes_mut().bind(local, value);
+}
 
 pub fn allocate(
     context: &mut LocalLoweringContext,
@@ -115,7 +123,8 @@ pub fn contents(
     let inner = context.env().referent(reference.ty());
     let bitfield = types::bitfield(context.env(), reference.ty());
 
-    Ok(HMIRValue::new(inner, context.load(&location, inner, bitfield, span)?))
+    let (kind, origin) = context.load(&location, inner, bitfield, span)?;
+    Ok(HMIRValue::new(inner, kind).with_origin(origin))
 }
 
 // The contents of the storage a reference designates, as they are now. An aggregate is copied into storage of its
@@ -142,7 +151,9 @@ pub fn variant(
     value: &HMIRValue,
     span: &TokenRange,
 ) -> CHLResult<usize> {
-    if let HMIRValueKind::Immediate(HMIRImmValue::Union { variant, .. }) = value.kind() {
+    if let HMIRValueKind::Union { variant, .. }
+    | HMIRValueKind::Immediate(HMIRImmValue::Union { variant, .. }) = value.kind()
+    {
         return Ok(*variant);
     }
     let location = locate(context, value, false, span)?;
@@ -164,7 +175,14 @@ pub fn write(
             let source = locate(context, value, false, span)?;
             context.copy(&location, &source, ty, span)?;
         }
-        false => context.store(&location, ty, value.kind(), bitfield, span)?,
+        false => context.store(
+            &location,
+            ty,
+            value.kind(),
+            value.origin().cloned(),
+            bitfield,
+            span,
+        )?,
     }
     Ok(())
 }

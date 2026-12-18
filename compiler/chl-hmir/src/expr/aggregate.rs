@@ -7,6 +7,7 @@ pub enum HMIRAggregateOp {
     Member {
         base: HMIRExprID,
         name: CHLIdent,
+        indirect: bool,
     },
     Index {
         base: HMIRExprID,

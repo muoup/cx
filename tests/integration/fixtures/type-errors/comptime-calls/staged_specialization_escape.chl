@@ -1,8 +1,0 @@
-int run(comptime ^void action) {
-    action;
-    return 0;
-}
-
-int main() {
-    return run(emit .{ return 5; });
-}

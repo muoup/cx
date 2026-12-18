@@ -18,7 +18,7 @@ use crate::{
     eval::types,
     log::hmir_error,
     lower::types::lower_type,
-    value::{HMIRValueKind, immediate::HMIRImmValue},
+    value::{HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
 };
 
 pub(crate) fn layout(
@@ -34,7 +34,10 @@ pub(crate) fn layout(
                 .ok()
                 .and_then(|length| element.size().checked_mul(length))
                 .ok_or_else(|| hmir_error(span, &mir::SIZE_OVERFLOW, ()))?;
-            Ok(MIRTypeLayout::new(size, element.alignment()))
+            let alignment = element
+                .alignment()
+                .max(env.alignment(ty).unwrap_or(1) as usize);
+            Ok(MIRTypeLayout::new(size, alignment))
         }
         HMIRTypeKind::Undefined(_) => Err(hmir_error(
             span,
@@ -48,13 +51,21 @@ pub(crate) fn layout(
             if types::comptime_only(env, ty) =>
         {
             let (_, payload) = record_layout(env, ty, span)?;
-            Ok(
-                if matches!(env.resolve_kind(ty), HMIRTypeKind::TaggedUnion { .. }) {
-                    payload.with_tag()
-                } else {
-                    payload
-                },
-            )
+            let payload = if matches!(env.resolve_kind(ty), HMIRTypeKind::TaggedUnion { .. }) {
+                payload.with_tag()
+            } else {
+                payload
+            };
+            let alignment = payload
+                .alignment()
+                .max(env.alignment(ty).unwrap_or(1) as usize);
+            let remainder = payload.size() % alignment;
+            let size = if remainder == 0 {
+                payload.size()
+            } else {
+                payload.size() + (alignment - remainder)
+            };
+            Ok(MIRTypeLayout::new(size, alignment))
         }
         _ => {
             let lowered = lower_type(env, ty, span)?;
@@ -69,9 +80,10 @@ fn record_layout(
     span: &TokenRange,
 ) -> CHLResult<(Vec<MIRFieldLayout<HMIRTypeID>>, MIRTypeLayout)> {
     let kind = env.resolve_kind(ty).clone();
-    let (fields, is_union) = match kind {
-        HMIRTypeKind::Struct { fields } => (fields, false),
-        HMIRTypeKind::Union { fields } | HMIRTypeKind::TaggedUnion { fields } => (fields, true),
+    let (fields, is_union, packed) = match kind {
+        HMIRTypeKind::Struct { fields, packed } => (fields, false, packed),
+        HMIRTypeKind::Union { fields, packed } => (fields, true, packed),
+        HMIRTypeKind::TaggedUnion { fields } => (fields, true, false),
         _ => unreachable!("only records have field layouts"),
     };
     let mut input = Vec::with_capacity(fields.len());
@@ -83,15 +95,17 @@ fn record_layout(
             }
             _ => layout(env, ty, span)?,
         };
+        let explicit_align = env.alignment(ty).map(|a| a as usize);
         input.push((
             ty,
             storage,
+            explicit_align,
             field
                 .bit_width()
                 .map(|width| (width, field.name().is_some())),
         ));
     }
-    Ok(layout_fields(input.into_iter(), is_union))
+    Ok(layout_fields(input.into_iter(), is_union, packed))
 }
 
 pub(crate) fn member_layout(
@@ -189,6 +203,30 @@ fn set_bits(bytes: &mut [u8], value: i128, bitfield: HMIRBitfield) {
     bytes.copy_from_slice(&word.to_le_bytes()[..length]);
 }
 
+#[derive(Clone, Copy)]
+enum Item<'a> {
+    Immediate(&'a HMIRImmValue),
+    Contextual(&'a HMIRValueKind),
+}
+
+impl<'a> From<&'a HMIRValueKind> for Item<'a> {
+    fn from(value: &'a HMIRValueKind) -> Self {
+        match value {
+            HMIRValueKind::Immediate(value) => Self::Immediate(value),
+            _ => Self::Contextual(value),
+        }
+    }
+}
+
+impl Item<'_> {
+    fn owned(self) -> HMIRValueKind {
+        match self {
+            Self::Immediate(value) => value.clone().into(),
+            Self::Contextual(value) => value.clone(),
+        }
+    }
+}
+
 pub(super) struct Codec<'a, 'global, 'hmir> {
     env: &'a mut HMIREnvironment<'global, 'hmir>,
     memory: &'a RefCell<Memory>,
@@ -213,17 +251,12 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
     pub(super) fn encode(&mut self, ty: HMIRTypeID, value: &HMIRValueKind) -> CHLResult<Image> {
         let size = layout(self.env, ty, self.span)?.size();
         let mut image = Image::new(size, ByteState::Data);
-        match value {
-            HMIRValueKind::Immediate(value) => self.write(ty, value, &mut image, 0)?,
-            _ if types::opaque_slot(self.env, ty) => self.opaque(&mut image, 0, ty, value.clone()),
-            _ if self.is_pointer(ty) => self.write_pointer(&mut image, 0, value)?,
-            _ => return Err(Fault::Opaque.error(self.span)),
-        }
+        self.write(ty, value.into(), &mut image, 0)?;
         Ok(image)
     }
 
     fn opaque(&self, image: &mut Image, offset: usize, ty: HMIRTypeID, value: HMIRValueKind) {
-        let ty = self.env.underlying(ty);
+        let ty = crate::eval::types::base_identity(self.env, ty);
         image.cells.insert(offset, Cell { ty, value });
     }
 
@@ -249,44 +282,91 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
     fn write(
         &mut self,
         ty: HMIRTypeID,
-        value: &HMIRImmValue,
+        value: Item<'_>,
         image: &mut Image,
         offset: usize,
     ) -> CHLResult<()> {
         let ty = types::storage(self.env, ty, self.span);
         if types::opaque_slot(self.env, ty) {
-            self.opaque(image, offset, ty, value.clone().into());
+            self.opaque(image, offset, ty, value.owned());
             return Ok(());
         }
+        use Item::{Contextual, Immediate};
         match (self.env.resolve_kind(ty).clone(), value) {
-            (HMIRTypeKind::Int(int), HMIRImmValue::Int(value)) => {
+            (HMIRTypeKind::Int(int), Immediate(HMIRImmValue::Int(value))) => {
                 image.put(offset, &value.to_le_bytes()[..int.width().bytes()]);
             }
-            (HMIRTypeKind::Float(float), HMIRImmValue::Float(value)) => {
+            (HMIRTypeKind::Float(float), Immediate(HMIRImmValue::Float(value))) => {
                 let value = f64::from(value);
                 match float.width() {
                     HMIRFloatWidth::F32 => image.put(offset, &(value as f32).to_le_bytes()),
                     HMIRFloatWidth::F64 => image.put(offset, &value.to_le_bytes()),
                 }
             }
-            (_, HMIRImmValue::Unit) => {}
+            (_, Immediate(HMIRImmValue::Unit)) => {}
             _ if self.is_pointer(ty) => {
-                self.write_pointer(image, offset, &value.clone().into())?;
+                self.write_pointer(image, offset, &value.owned())?;
             }
-            (HMIRTypeKind::Array { element, .. }, HMIRImmValue::Aggregate { fields: items }) => {
+            (_, Immediate(HMIRImmValue::Aggregate { fields })) => {
+                self.write_fields(ty, fields.iter().map(Immediate), image, offset)?;
+            }
+            (_, Contextual(HMIRValueKind::Aggregate(fields))) => {
+                self.write_fields(ty, fields.iter().map(|item| item.kind().into()), image, offset)?;
+            }
+            (_, Immediate(HMIRImmValue::Union { variant, payload })) => {
+                self.write_variant(ty, *variant, Immediate(payload), image, offset)?;
+            }
+            (_, Contextual(HMIRValueKind::Union { variant, payload })) => {
+                self.write_variant(ty, *variant, payload.kind().into(), image, offset)?;
+            }
+            _ => return Err(Fault::Opaque.error(self.span)),
+        }
+        Ok(())
+    }
+
+    fn write_variant(
+        &mut self,
+        ty: HMIRTypeID,
+        variant: usize,
+        payload: Item<'_>,
+        image: &mut Image,
+        offset: usize,
+    ) -> CHLResult<()> {
+        let kind = self.env.resolve_kind(ty);
+        let (HMIRTypeKind::Union { fields, .. } | HMIRTypeKind::TaggedUnion { fields }) = kind else {
+            return Err(Fault::Opaque.error(self.span));
+        };
+        let tagged = matches!(kind, HMIRTypeKind::TaggedUnion { .. });
+        self.write(*fields[variant].ty(), payload, image, offset)?;
+        if tagged {
+            let tag = offset + record_layout(self.env, ty, self.span)?.1.size();
+            image.put(tag, &[variant as u8]);
+        }
+        Ok(())
+    }
+
+    fn write_fields<'v>(
+        &mut self,
+        ty: HMIRTypeID,
+        items: impl Iterator<Item = Item<'v>>,
+        image: &mut Image,
+        offset: usize,
+    ) -> CHLResult<()> {
+        match self.env.resolve_kind(ty).clone() {
+            HMIRTypeKind::Array { element, .. } => {
                 let stride = layout(self.env, element, self.span)?.size();
-                for (index, item) in items.iter().enumerate() {
+                for (index, item) in items.enumerate() {
                     self.write(element, item, image, offset + index * stride)?;
                 }
             }
-            (HMIRTypeKind::Struct { fields }, HMIRImmValue::Aggregate { fields: items }) => {
+            HMIRTypeKind::Struct { fields, .. } => {
                 let layouts = self::record_layout(self.env, ty, self.span)?.0;
                 for ((field, layout), item) in fields.iter().zip(layouts).zip(items) {
                     let Some(bitfield) = field_bitfield(layout) else {
                         self.write(*field.ty(), item, image, offset + layout.offset())?;
                         continue;
                     };
-                    let HMIRImmValue::Int(value) = item else {
+                    let Item::Immediate(HMIRImmValue::Int(value)) = item else {
                         unreachable!("a bitfield holds an integer")
                     };
                     let (window, bitfield) = bitfield_window(bitfield);
@@ -298,14 +378,6 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                     );
                 }
             }
-            (HMIRTypeKind::Union { fields }, HMIRImmValue::Union { variant, payload }) => {
-                self.write(*fields[*variant].ty(), payload, image, offset)?;
-            }
-            (HMIRTypeKind::TaggedUnion { fields }, HMIRImmValue::Union { variant, payload }) => {
-                self.write(*fields[*variant].ty(), payload, image, offset)?;
-                let tag = offset + record_layout(self.env, ty, self.span)?.1.size();
-                image.put(tag, &[*variant as u8]);
-            }
             _ => return Err(Fault::Opaque.error(self.span)),
         }
         Ok(())
@@ -314,9 +386,11 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
     pub(super) fn decode(&mut self, ty: HMIRTypeID, image: &Image) -> CHLResult<HMIRValueKind> {
         let ty = types::storage(self.env, ty, self.span);
         match self.env.resolve_kind(ty) {
-            HMIRTypeKind::PointerTo(_) | HMIRTypeKind::ReferenceTo { .. } => self.pointer(image, 0),
+            HMIRTypeKind::PointerTo { .. } | HMIRTypeKind::ReferenceTo { .. } => {
+                self.pointer(image, 0)
+            }
             _ if types::opaque_slot(self.env, ty) => self.cell(image, 0, ty).cloned(),
-            _ => self.immediate(ty, image, 0).map(HMIRValueKind::Immediate),
+            _ => self.read(ty, image, 0),
         }
     }
 
@@ -338,7 +412,9 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
         ty: HMIRTypeID,
     ) -> CHLResult<&'image HMIRValueKind> {
         let fault = match image.cells.get(&offset) {
-            Some(cell) if cell.ty == self.env.underlying(ty) => return Ok(&cell.value),
+            Some(cell) if cell.ty == crate::eval::types::base_identity(self.env, ty) => {
+                return Ok(&cell.value);
+            }
             Some(_) => Fault::Opaque,
             None if image.states[offset] == ByteState::Uninitialized => Fault::Uninitialized,
             None => Fault::Opaque,
@@ -372,12 +448,7 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
         }
     }
 
-    fn immediate(
-        &mut self,
-        ty: HMIRTypeID,
-        image: &Image,
-        offset: usize,
-    ) -> CHLResult<HMIRImmValue> {
+    fn read(&mut self, ty: HMIRTypeID, image: &Image, offset: usize) -> CHLResult<HMIRValueKind> {
         let span = self.span;
         let fault = |fault: Fault| fault.error(span);
         let ty = types::storage(self.env, ty, span);
@@ -397,29 +468,47 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
             HMIRTypeKind::Void | HMIRTypeKind::Unreachable => HMIRImmValue::Unit,
             HMIRTypeKind::Array { element, length } => {
                 let stride = layout(self.env, element, span)?.size();
-                HMIRImmValue::Aggregate {
-                    fields: (0..length as usize)
-                        .map(|index| self.immediate(element, image, offset + index * stride))
+                return Ok(aggregate(
+                    (0..length as usize)
+                        .map(|index| {
+                            self.read(element, image, offset + index * stride)
+                                .map(|kind| HMIRValue::new(element, kind))
+                        })
                         .collect::<CHLResult<_>>()?,
-                }
+                ));
             }
-            HMIRTypeKind::Struct { fields } => {
+            HMIRTypeKind::Struct { fields, .. } => {
                 let layouts = self::record_layout(self.env, ty, span)?.0;
                 let mut items = Vec::with_capacity(fields.len());
                 for (field, layout) in fields.iter().zip(layouts) {
                     let Some(bitfield) = field_bitfield(layout) else {
-                        items.push(self.immediate(*field.ty(), image, offset + layout.offset())?);
+                        let field_value = self.read(*field.ty(), image, offset + layout.offset());
+                        items.push(HMIRValue::new(
+                            *field.ty(),
+                            field_value.map_err(|error| {
+                                if let Some(name) = field.name()
+                                    && error.code() == mir::COMPTIME_INVALID_ACCESS.code
+                                {
+                                    error.with_note(format!("while reading field '{name}'"), None)
+                                } else {
+                                    error
+                                }
+                            })?,
+                        ));
                         continue;
                     };
                     let (window, bitfield) = bitfield_window(bitfield);
                     let base = offset + layout.offset();
                     let bytes = self.bytes(image, base + window.start..base + window.end)?;
                     let int = types::int_type(self.env, *field.ty());
-                    items.push(HMIRImmValue::Int(bits(bytes, int::signed(int), bitfield)));
+                    items.push(HMIRValue::new(
+                        *field.ty(),
+                        HMIRImmValue::Int(bits(bytes, int::signed(int), bitfield)),
+                    ));
                 }
-                HMIRImmValue::Aggregate { fields: items }
+                return Ok(aggregate(items));
             }
-            HMIRTypeKind::Union { fields } => {
+            HMIRTypeKind::Union { fields, .. } => {
                 let capacity = layout(self.env, ty, span)?.size();
                 let mut members = Vec::with_capacity(fields.len());
                 for (variant, field) in fields.iter().enumerate() {
@@ -437,12 +526,12 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
                         continue;
                     }
                     let preserving = std::mem::replace(&mut self.preserving_addresses, true);
-                    let result = self.immediate(*fields[variant].ty(), image, offset);
+                    let result = self.read(*fields[variant].ty(), image, offset);
                     self.preserving_addresses = preserving;
                     match result {
                         Ok(payload) => {
-                            let payload = Box::new(payload);
-                            return Ok(HMIRImmValue::Union { variant, payload });
+                            let payload = HMIRValue::new(*fields[variant].ty(), payload);
+                            return Ok(union(variant, payload));
                         }
                         Err(error) => {
                             failure.get_or_insert(error);
@@ -453,21 +542,58 @@ impl<'a, 'global, 'hmir> Codec<'a, 'global, 'hmir> {
             }
             HMIRTypeKind::TaggedUnion { fields } => {
                 let variant = self.discriminant(ty, image, offset)?;
-                let payload = Box::new(self.immediate(*fields[variant].ty(), image, offset)?);
-                HMIRImmValue::Union { variant, payload }
+                let payload = HMIRValue::new(
+                    *fields[variant].ty(),
+                    self.read(*fields[variant].ty(), image, offset)?,
+                );
+                return Ok(union(variant, payload));
             }
-            HMIRTypeKind::PointerTo(_) | HMIRTypeKind::ReferenceTo { .. } => {
+            HMIRTypeKind::PointerTo { .. } | HMIRTypeKind::ReferenceTo { .. } => {
                 match self.pointer(image, offset)? {
                     HMIRValueKind::Immediate(value) => value,
-                    _ => return Err(fault(Fault::Nested)),
+                    _ => return Err(fault(Fault::NestedAddress)),
                 }
             }
             _ if types::opaque_slot(self.env, ty) => match self.cell(image, offset, ty)? {
-                HMIRValueKind::Immediate(value) => value.clone(),
-                _ => return Err(fault(Fault::Nested)),
+                HMIRValueKind::Reference(_) | HMIRValueKind::Register(_) => {
+                    return Err(fault(Fault::NestedValue));
+                }
+                value => return Ok(value.clone()),
             },
             _ => return Err(fault(Fault::Opaque)),
+        }
+        .into())
+    }
+}
+
+fn aggregate(items: Vec<HMIRValue>) -> HMIRValueKind {
+    if items
+        .iter()
+        .any(|item| !matches!(item.kind(), HMIRValueKind::Immediate(_)))
+    {
+        return HMIRValueKind::Aggregate(items);
+    }
+    let fields = items
+        .into_iter()
+        .map(|item| match item.take_kind() {
+            HMIRValueKind::Immediate(value) => value,
+            _ => unreachable!(),
         })
+        .collect();
+    HMIRImmValue::Aggregate { fields }.into()
+}
+
+fn union(variant: usize, payload: HMIRValue) -> HMIRValueKind {
+    match payload.kind() {
+        HMIRValueKind::Immediate(value) => HMIRImmValue::Union {
+            variant,
+            payload: Box::new(value.clone()),
+        }
+        .into(),
+        _ => HMIRValueKind::Union {
+            variant,
+            payload: Box::new(payload),
+        },
     }
 }
 

@@ -1,0 +1,74 @@
+==================
+contextual str
+==================
+
+str ref* text = "hello";
+void f() { str::length(text); std::str::length(text); }
+int str;
+
+---
+
+(source_file
+  (declaration
+    (variable_declaration
+      (type
+        (qualified_name
+          (identifier)))
+      (declarator_with_initializer
+        (declarator
+          (pointer_modifier
+            (pointer_kind)
+            (operator))
+          (identifier))
+        (operator)
+        (expression
+          (primary_expression
+            (literal
+              (string_literal)))))))
+  (function_definition
+    (type
+      (builtin_type_sequence
+        (builtin_type)))
+    (function_declarator
+      (callable_name
+        (qualified_name
+          (identifier)))
+      (parameter_list))
+    (function_body
+      (compound_statement
+        (expression_statement
+          (expression
+            (postfix_expression
+              (primary_expression
+                (qualified_name
+                  (identifier)
+                  (operator)
+                  (identifier)))
+              (argument_list
+                (expression
+                  (primary_expression
+                    (qualified_name
+                      (identifier))))))))
+        (expression_statement
+          (expression
+            (postfix_expression
+              (primary_expression
+                (qualified_name
+                  (identifier)
+                  (operator)
+                  (identifier)
+                  (operator)
+                  (identifier)))
+              (argument_list
+                (expression
+                  (primary_expression
+                    (qualified_name
+                      (identifier)))))))))))
+  (declaration
+    (variable_declaration
+      (type
+        (builtin_type_sequence
+          (builtin_type)))
+      (declarator_with_initializer
+        (declarator
+          (identifier))))))

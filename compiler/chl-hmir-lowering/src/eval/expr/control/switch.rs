@@ -7,22 +7,18 @@ use chl_log::{
     CHLResult,
     catalogue::{self, typecheck},
 };
-use chl_mir::{MIRBlockTarget, MIRInstructionKind};
 use chl_tokens::TokenRange;
 
 use super::{closing, loops::eval_while};
 use crate::{
     emit::{self, comptime::int},
-    env::function::{
-        FnContext, LocalLoweringContext,
-        runtime::{Emission, Exit},
-    },
+    env::function::{FnContext, LocalLoweringContext, runtime::Exit},
     eval::{
         EvalResult,
         binding::{eval_block, eval_scoped},
         coerce, eval, eval_comptime,
         flow::{self, ComptimeStop, EvalExit, Evaluation, StopReason},
-        storage, types,
+        types,
     },
     log::hmir_error,
     value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
@@ -104,9 +100,7 @@ pub(crate) fn eval_case(
         );
         return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, invalid).into());
     }
-    if context.runtime().emission() == Emission::Enabled {
-        emit::runtime::flow::jump(context, target, span);
-    }
+    emit::runtime::flow::jump(context, target, span);
     emit::runtime::flow::switch_to(context, target);
     eval(context, body, statement)?.map(context, move |context, _| Ok(value::unit(context.env())))
 }
@@ -187,7 +181,6 @@ fn runtime_switch(
     integer: HMIRIntType,
     labels: Vec<CaseLabel>,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let condition = emit::runtime::value(context, &condition, span)?;
     let exit = emit::runtime::flow::block(context, "switch.exit");
     let mut blocks = Vec::new();
     let mut cases = Vec::new();
@@ -202,19 +195,20 @@ fn runtime_switch(
             },
         );
         match label.value {
-            Some(value) => cases.push((value, MIRBlockTarget::new(block))),
+            Some(value) => cases.push((value, block)),
             None => default = block,
         }
         blocks.push((label.id, block));
     }
     let entry = emit::runtime::flow::block(context, "switch.body");
-    let branch = MIRInstructionKind::CaseBranch {
-        value: condition,
-        signed: int::signed(integer),
+    emit::runtime::flow::case_branch(
+        context,
+        &condition,
+        int::signed(integer),
         cases,
-        default: Some(MIRBlockTarget::new(default)),
-    };
-    context.runtime_mut().emit(branch, span.clone());
+        Some(default),
+        span,
+    )?;
 
     emit::runtime::flow::switch_to(context, entry);
     let scope = emit::open_scope(context);
@@ -226,10 +220,8 @@ fn runtime_switch(
     let completion = eval_scoped(context, body, switch_body, false, None);
     let finish = span.clone();
     let completion = flow::finally(context, body, completion, move |context, _, _| {
-        storage::close_scope(context, &finish)?;
-        if context.runtime().emission() == Emission::Enabled {
-            emit::runtime::flow::jump(context, exit, &finish);
-        }
+        emit::close_scope(context, &finish);
+        emit::runtime::flow::jump(context, exit, &finish);
         emit::runtime::flow::switch_to(context, exit);
         Ok(())
     });
@@ -269,7 +261,7 @@ fn comptime_switch(
     });
     let result = flow::catch(result, move |stop| match stop {
         StopReason::Comptime(ComptimeStop::Break) => Ok(Evaluation::Ready(unit)),
-        stop => Err(EvalExit::Stop(stop)),
+        stop => Err(EvalExit::stop(stop)),
     });
     closing(context, body, result, span)
 }
@@ -344,11 +336,11 @@ fn seek_loop(
             return Ok(Evaluation::Ready(value::unit(context.env())));
         }
         Ok(Evaluation::Incomplete(incomplete)) => return Ok(Evaluation::Incomplete(incomplete)),
-        Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Break))) => {
+        Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Comptime(ComptimeStop::Break)) => {
             return Ok(Evaluation::Ready(value::unit(context.env())));
         }
-        Err(EvalExit::Stop(StopReason::Comptime(ComptimeStop::Continue)))
-        | Ok(Evaluation::Ready(_)) => {}
+        Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Comptime(ComptimeStop::Continue)) => {}
+        Ok(Evaluation::Ready(_)) => {}
         Err(exit) => return Err(exit),
     }
     if let Some(increment) = increment {

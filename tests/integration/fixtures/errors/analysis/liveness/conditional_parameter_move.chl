@@ -1,0 +1,14 @@
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+void consume(nodrop_struct value) {
+    @ownership.leak(value);
+}
+
+void bad(int condition, nodrop_struct value) {
+    if (condition) {
+        consume(move value);
+    }
+    consume(move value);
+}

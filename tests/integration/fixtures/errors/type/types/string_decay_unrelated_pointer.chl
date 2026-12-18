@@ -1,0 +1,2 @@
+const int* integers(const str ref* text) => text;
+int main() { return 0; }

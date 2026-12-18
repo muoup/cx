@@ -1,0 +1,14 @@
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+struct Container : @nodrop {
+    nodrop_struct resource;
+    int count;
+};
+
+void Container::drop(Container this) {
+    @unpack(move this) {
+        count: count,
+    };
+}

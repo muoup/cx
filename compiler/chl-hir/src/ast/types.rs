@@ -1,6 +1,6 @@
 use chl_namespace::module::QualifiedName;
 use chl_tokens::TokenRange;
-use chl_util::{identifier::CHLIdent};
+use chl_util::identifier::CHLIdent;
 
 use crate::ast::{
     expression::HIRExpression, function::HIRFunctionPrototype, modifiers::HIRTypeQualifiers,
@@ -11,6 +11,23 @@ pub struct HIRType {
     pub kind: HIRTypeKind,
     pub specifiers: HIRTypeQualifiers,
     pub range: TokenRange,
+}
+
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PointerKind {
+    Standard,
+    NonNull,
+    Ref,
+}
+
+impl PointerKind {
+    pub fn spelling(self) -> &'static str {
+        match self {
+            Self::Standard => "*",
+            Self::NonNull => " nonnull*",
+            Self::Ref => " ref*",
+        }
+    }
 }
 
 #[derive(Debug, Hash, Clone, Copy, PartialEq, Eq)]
@@ -40,12 +57,19 @@ pub enum HIRTypeLookup {
 #[derive(Debug, Default, Clone, Hash, PartialEq, Eq)]
 pub struct HIRAggregateAttributes {
     pub semantics: HIRMoveSemantics,
-    pub copy_traits: Option<String>,
+    pub copy_traits: Vec<String>,
     pub unsafe_move: bool,
     pub comptime: bool,
+    pub packed: bool,
 }
 
-#[derive(Debug, Default, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+pub enum HIRAlignment {
+    Expr(Box<HIRExpression>),
+    Type(Box<HIRType>),
+}
+
+#[derive(Debug, Default, Clone, Copy, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub enum HIRMoveSemantics {
     #[default]
     POD,
@@ -66,6 +90,30 @@ pub enum HIRField {
     },
 }
 
+#[derive(Debug, Clone, Hash, PartialEq, Eq)]
+pub struct HIRTaggedVariant {
+    pub name: CHLIdent,
+    pub payload: Option<HIRType>,
+    pub range: TokenRange,
+}
+
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq, speedy::Readable, speedy::Writable)]
+pub enum DeclaredContextuality {
+    Independent,
+    Implicit,
+    Contextual,
+}
+
+impl std::fmt::Display for DeclaredContextuality {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Independent => "-",
+            Self::Implicit => "",
+            Self::Contextual => "+",
+        })
+    }
+}
+
 pub const ANONYMOUS_MEMBER_PREFIX: &str = "__anonymous_member_";
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq)]
@@ -77,11 +125,16 @@ pub enum HIRTypeKind {
         args: Option<Vec<HIRExpression>>,
     },
     // 'type', the type of types
-    Universe,
+    Universe(DeclaredContextuality),
     Auto,
+    Computed(Box<HIRExpression>),
     // '^T', code producing a 'T'
-    Staged(Box<HIRType>),
+    Staged(Box<HIRType>, DeclaredContextuality),
     Strong(Box<HIRType>),
+    Aligned {
+        inner: Box<HIRType>,
+        alignment: HIRAlignment,
+    },
     ScopedTag(HIRTagKind, Box<HIRType>),
 
     ExplicitSizedArray(Box<HIRType>, Box<HIRExpression>),
@@ -93,6 +146,7 @@ pub enum HIRTypeKind {
     },
     PointerTo {
         inner_type: Box<HIRType>,
+        kind: PointerKind,
     },
 
     Structured {
@@ -108,7 +162,7 @@ pub enum HIRTypeKind {
     TaggedUnion {
         name: Option<CHLIdent>,
         attributes: HIRAggregateAttributes,
-        variants: Vec<HIRField>,
+        variants: Vec<HIRTaggedVariant>,
     },
 
     // 'c_form' is set for C declarator syntax, whose parameters adjust to pointers; 'fn' types do not
@@ -150,12 +204,13 @@ impl HIRType {
         }
     }
 
-    pub fn pointer_to(self, specifier: HIRTypeQualifiers) -> Self {
+    pub fn pointer_to(self, kind: PointerKind, specifier: HIRTypeQualifiers) -> Self {
         let range = self.range.clone();
         let mut ty = Self::new(
             specifier,
             HIRTypeKind::PointerTo {
                 inner_type: Box::new(self),
+                kind,
             },
         );
         ty.range = range;

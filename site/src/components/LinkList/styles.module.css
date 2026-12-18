@@ -1,0 +1,122 @@
+.list {
+  max-width: none !important;
+  margin: 0 0 var(--ifm-leading);
+  padding: 0;
+  list-style: none;
+}
+
+.list li {
+  margin: 0;
+  border-bottom: 1px solid var(--chl-rule);
+}
+
+.list li:last-child {
+  border-bottom: 0;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 16px;
+  padding: 13px 10px;
+  border-radius: 7px;
+  color: var(--chl-ink);
+  text-decoration: none !important;
+}
+
+.indexed {
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  gap: 0 12px;
+}
+
+.item:hover {
+  background: var(--chl-inset);
+  color: var(--chl-ink);
+}
+
+.index {
+  color: var(--chl-faint);
+  font: 500 14px var(--ifm-font-family-monospace);
+}
+
+.body {
+  min-width: 0;
+}
+
+.title {
+  display: block;
+  font-family: var(--ifm-heading-font-family);
+  font-size: 1.08rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.mono {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 0.98rem;
+  font-weight: 600;
+}
+
+.prefix {
+  color: var(--chl-faint);
+  font-weight: 400;
+}
+
+.description {
+  display: block;
+  margin-top: 2px;
+  color: var(--chl-muted);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.trailing {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.meta {
+  color: var(--chl-faint);
+  font: 400 12.5px var(--ifm-font-family-monospace);
+}
+
+.arrow {
+  color: var(--chl-faint);
+  font-size: 14px;
+}
+
+.item:hover .arrow {
+  color: var(--chl-moss);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .item {
+    transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+  }
+
+  .arrow {
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms ease;
+  }
+
+  .item:hover .arrow {
+    transform: translateX(4px);
+  }
+}
+
+@media (max-width: 680px) {
+  .item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .indexed {
+    grid-template-columns: 2.2rem minmax(0, 1fr);
+  }
+
+  .trailing {
+    display: none;
+  }
+}

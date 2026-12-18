@@ -1,0 +1,4 @@
+int main() {
+    ^int saved = comptime (emit return 7)!;
+    return saved;
+}

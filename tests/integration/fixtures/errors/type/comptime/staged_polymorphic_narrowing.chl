@@ -1,0 +1,7 @@
+/* CHL-ERROR: error[T0013] */
+comptime -^int wrong(^int x) {
+    ^int y = emit (x + 1);
+    return y;
+}
+
+int main() => wrong(emit 42);

@@ -62,7 +62,7 @@ fn print_general_help() {
     println!("  doc [path]           Extract documentation from the .chl files under a path as JSON");
     println!();
     println!("Legacy single-file mode:");
-    println!("  <file.chl|file.c>...  Compile source files without using chloro.lua");
+    println!("  <file.chl|file.c>...  Compile source files without using chl.lua");
     println!();
     print_common_options();
     println!("  -c                   Compile only; emit an object file.");
@@ -74,7 +74,7 @@ fn print_general_help() {
 fn print_file_help() {
     println!("Usage: {}", usage(Topic::File));
     println!();
-    println!("Compile source files without using chloro.lua.");
+    println!("Compile source files without using chl.lua.");
     println!();
     print_common_options();
     println!("  -c                   Compile only; emit an object file.");
@@ -131,13 +131,21 @@ fn print_common_options() {
     println!("  -O2                  More optimization.");
     println!("  -O3                  Aggressive optimization.");
     println!("  -Osize               Optimize for code size.");
-    println!("  -Ofast               Allow fast, but imprecise floating-point optimizations.");
+    println!("  -Ofast               Optimize for speed (same as -O3 on Cranelift).");
     println!("  --unsafe             Skip all safety checks for faster builds (use with caution).");
     println!("  --unsafe-no-assert   Skip runtime assertions (null checks, contract checks).");
     println!("  --unsafe-no-analysis Skip compile-time MIR analysis (liveness, values).");
     println!("  --dump               Write intermediate compiler representations to .internal.");
-    println!("  --allow-implicit-return  Permit missing returns in non-void functions.");
-    println!("  --require-explicit-return  Require explicit returns in non-void functions.");
+    println!("  -Wexplicit-return    Reject reachable fallthrough in non-void functions.");
+    println!("  -Wno-explicit-return Allow fallthrough (default). Overrides profile strictness.");
+    println!("  --core-adapter=<name> Select the core adapter (hosted or bare).");
+    println!("  --freestanding       Compile in freestanding mode (__STDC_HOSTED__=0, no-builtins).");
+    println!("  --nostdlib           Do not link standard system libraries or startup files.");
+    println!("  --nostdinc           Do not search host system include directories.");
+    println!("  --no-red-zone        Disable the x86-64 red zone (LLVM backend).");
+    println!("  --code-model=<model> Set code model: default, small, kernel, medium, large.");
+    println!("  --reloc-model=<mode> Set relocation model: default, static, pic, dynamic-no-pic.");
+    println!("  --target-features=<f> Comma-separated target features (e.g. -mmx,-sse,-sse2).");
     println!("  --verbose            Print each compilation step on its own line.");
     println!("  --version            Display the compiler version.");
     println!("  -h, --help, -help    Display this help message.");

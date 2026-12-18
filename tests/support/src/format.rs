@@ -40,23 +40,7 @@ pub fn parse_file(path: &Path) -> Result<TestSpec, FormatError> {
 
 pub fn expected_stdout(path: &Path) -> Result<Option<String>, FormatError> {
     let spec = parse_file(path)?;
-
-    if let Some(stdout) = spec.stdout {
-        return Ok(Some(stdout_text(&stdout)));
-    }
-
-    let sidecar = path.with_extension("chl-output");
-    if !sidecar.exists() {
-        return Ok(None);
-    }
-
-    std::fs::read_to_string(&sidecar)
-        .map(Some)
-        .map_err(|error| FormatError {
-            path: sidecar,
-            line: 0,
-            message: format!("failed to read expected output: {error}"),
-        })
+    Ok(spec.stdout.as_ref().map(stdout_text))
 }
 
 pub fn parse_source(path: &Path, source: &str) -> Result<TestSpec, FormatError> {

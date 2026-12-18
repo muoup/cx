@@ -2,7 +2,7 @@ use chl_hmir::{
     HMIRBodyContext,
     body::HMIRLocalID,
     expr::{HMIRExprID, HMIRExprKind},
-    ty::{HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
+    ty::{Contextuality, HMIRExprTypeKind, HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
 };
 use chl_log::{
     CHLResult,
@@ -20,13 +20,13 @@ use crate::{
     eval::{
         EvalResult, coerce,
         control::{self, closing},
-        deduce, eval_expected, eval_type,
+        deduce, eval_annotation, eval_expected,
         expr::place,
         flow::{self, ComptimeStop, EvalExit, Evaluation, RuntimeStop, StopReason},
         staged, storage, types,
     },
     log::hmir_error,
-    value::{self, HMIRValue},
+    value::{self, HMIRValue, HMIRValueKind, immediate::{HMIRImmValue, ReifyBody}},
 };
 
 pub(crate) fn eval_local(
@@ -39,7 +39,7 @@ pub(crate) fn eval_local(
     let value = coerce::collapse(context, value, span)?;
     let referent = context.env().referent(value.ty());
     match context.env().resolve_kind(referent) {
-        HMIRTypeKind::Staged(_) if context.is_runtime() => staged::splice(context, value, span),
+        HMIRTypeKind::Staged(..) if context.is_runtime() => staged::splice(context, value, span),
         _ => Ok(Evaluation::Ready(value)),
     }
 }
@@ -53,23 +53,27 @@ pub(crate) fn lookup(
     if let Some(value) = context.get_local(&local) {
         return Ok(value.clone());
     }
-    if context.is_runtime() {
-        todo!("local {local} has no binding in the evaluating context")
-    }
     let subject = match body.local(local).name() {
         Some(name) => format!("variable '{name}'"),
         None => "this variable".into(),
     };
-    Err(unbound(context, local, span, subject))
+    if context.is_runtime() && !context.detached_from_comptime() {
+        return Err(hmir_error(
+            span,
+            &typecheck::CANNOT_INFER,
+            format!("the type of {subject} from its initializer"),
+        ));
+    }
+    Err(unavailable(context, local, span, subject))
 }
 
-pub(crate) struct UnboundLocal {
+pub(crate) struct UnavailableLocal {
     pub(crate) local: HMIRLocalID,
     pub(crate) evaluation: EvaluationID,
     subject: String,
 }
 
-impl CHLErrorMessage for UnboundLocal {
+impl CHLErrorMessage for UnavailableLocal {
     fn code(&self) -> String {
         mir::COMPTIME_UNAVAILABLE.code.into()
     }
@@ -79,13 +83,13 @@ impl CHLErrorMessage for UnboundLocal {
     }
 }
 
-pub(crate) fn unbound(
+pub(crate) fn unavailable(
     context: &LocalLoweringContext,
     local: HMIRLocalID,
     span: &TokenRange,
     subject: String,
 ) -> CHLError {
-    let message = UnboundLocal {
+    let message = UnavailableLocal {
         local,
         evaluation: context.evaluation(),
         subject,
@@ -108,12 +112,16 @@ pub(crate) fn eval_let(
     }
 
     let adoption = initializer.and_then(|initializer| place::adoption(body, initializer));
-    let referent = auto_referent(body, local.ty()).filter(|_| adoption.is_none());
-    let declared = eval_type(context, body, referent.unwrap_or(local.ty()))?;
+    if is_auto_reference(body, local.ty()) {
+        let kind = ("a reference".into(), "a local variable declaration".into());
+        return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, kind).into());
+    }
+    let declared = eval_annotation(context, body, local.ty())?;
     if let Some(ty) = declared.known().copied()
         && context.is_runtime()
         && staged::is_code(context, ty)
     {
+        types::require_nonreference(context.env(), ty, "a local variable declaration", span)?;
         let Some(initializer) = initializer else {
             let kind = (
                 "staged local".into(),
@@ -130,7 +138,8 @@ pub(crate) fn eval_let(
     if let Some((operand, unsafe_)) = adoption {
         return place::adopt(context, body, span, local_id, declared, operand, unsafe_);
     }
-    let storage = match declared.known().copied() {
+    let infer_mode = body.is_polymorphic_type(local.ty()) && initializer.is_some();
+    let storage = match declared.known().copied().filter(|_| !infer_mode) {
         Some(ty) if demand::complete(context.env_mut(), ty)? => {
             Some(declare(context, body, local_id, ty, span)?)
         }
@@ -139,18 +148,19 @@ pub(crate) fn eval_let(
     let initialized = storage.is_some()
         && declared
             .known()
-            .is_some_and(|ty| !context.env().is_nocopy(*ty));
+            .is_some_and(|ty| live_on_declaration(context.env(), *ty));
     if initialized && let Some(storage) = &storage {
         storage::initialize(context, storage, None, span)?;
     }
 
     let Some(initializer) = initializer else {
         let ty = declared.complete(context, body, None)?;
+        let ty = types::instantiate(context.env_mut(), ty, Contextuality::Contextual, span)?;
         let storage = match storage {
             Some(storage) => storage,
             None => declare(context, body, local_id, ty, span)?,
         };
-        if !initialized && !context.env().is_nocopy(ty) {
+        if !initialized && live_on_declaration(context.env(), ty) {
             storage::initialize(context, &storage, None, span)?;
         }
         return Ok(Evaluation::Ready(value::unit(context.env())));
@@ -159,39 +169,45 @@ pub(crate) fn eval_let(
     let is_runtime = context.is_runtime();
     let expected = declared.known().copied();
     let value = eval_expected(context, body, initializer, expected)?;
-    let value = deduce::complete(context, body, value, expected, &span)?;
+    let value = deduce::complete(context, body, value, expected, span)?;
     let span = span.clone();
-    let as_is = matches!(body.expr(local.ty()).kind(), HMIRExprKind::Hole(_)) || referent.is_some();
+    let inferred_whole = matches!(body.expr(local.ty()).kind(), HMIRExprKind::Hole(_));
     value.and_then(context, body, move |context, body, value| {
+        let declared = match declared.known() {
+            Some(&ty) if infer_mode => {
+                Evaluation::Ready(types::infer(context.env_mut(), ty, value.ty(), &span)?)
+            }
+            _ => declared,
+        };
         let value = match declared.known() {
             Some(ty) => coerce::implicit::standard(context, value, *ty, &span)?,
             None => value,
         };
-        let value = match as_is {
-            true => coerce::collapse(context, value, &span)?,
-            false => value,
-        };
-        let inferred = match (as_is, referent) {
-            (true, Some(_)) => context.env().referent(value.ty()),
-            (true, None) => value.ty(),
-            (false, _) => types::qualify::value(context, value.ty(), &span),
-        };
+        let value = coerce::collapse(context, value, &span)?;
+        let closure = matches!(
+            value.kind(),
+            HMIRValueKind::Immediate(HMIRImmValue::Reify {
+                body: ReifyBody::Closure(_),
+                ..
+            })
+        );
+        let inferred = types::qualify::value(context, value.ty(), &span);
         declared
             .try_complete(context, body, Some(inferred))?
             .and_then(context, body, move |context, body, ty| {
-                let ty = match referent {
-                    Some(_) => types::reference(context.env_mut(), ty, None, &span),
-                    None => ty,
-                };
-                let value = coerce::implicit::standard(context, value, ty, &span)?;
-                let function = context.env().referent(ty);
-                if is_runtime
-                    && context.env().is_function(function)
-                    && !types::runtime_function(context.env(), function)
-                {
+                let direct_fn = context.env().is_function(ty)
+                    && ((inferred_whole && (value.is_application() || closure))
+                        || (is_runtime && !types::runtime_function(context.env(), ty)));
+                if direct_fn {
+                    let value = if closure {
+                        value
+                    } else {
+                        coerce::implicit::standard(context, value, ty, &span)?
+                    };
                     emit::storage::bind_local(context, local_id, value);
                     return Ok(Evaluation::Ready(value::unit(context.env())));
                 }
+                let value = coerce::implicit::standard(context, value, ty, &span)?;
                 let storage = match storage {
                     Some(storage) => storage,
                     None => declare(context, body, local_id, ty, &span)?,
@@ -206,18 +222,29 @@ pub(crate) fn eval_let(
     })
 }
 
-// The hole an 'auto&' declaration infers its referent through
-fn auto_referent(body: &HMIRBodyContext, declared: HMIRExprID) -> Option<HMIRExprID> {
+fn live_on_declaration(env: &crate::env::HMIREnvironment, ty: HMIRTypeID) -> bool {
+    !types::owned_traits(env, ty).move_semantics.is_nocopy()
+        && !types::contains_nonnull_pointer(env, ty)
+}
+
+fn is_auto_reference(body: &HMIRBodyContext, declared: HMIRExprID) -> bool {
     let HMIRExprKind::Type(ty) = body.expr(declared).kind() else {
-        return None;
+        return false;
     };
-    match ty.kind() {
-        HMIRExprTypeKind::ReferenceTo { inner, .. }
-            if matches!(body.expr(*inner).kind(), HMIRExprKind::Hole(_)) =>
-        {
-            Some(*inner)
+    let HMIRExprTypeKind::ReferenceTo { mut inner, .. } = *ty.kind() else {
+        return false;
+    };
+    loop {
+        match body.expr(inner).kind() {
+            HMIRExprKind::Hole(_) => return true,
+            HMIRExprKind::Type(ty) => match ty.kind() {
+                HMIRExprTypeKind::Nominal(nominal) if !nominal.is_strong() => {
+                    inner = *nominal.inner()
+                }
+                _ => return false,
+            },
+            _ => return false,
         }
-        _ => None,
     }
 }
 
@@ -229,6 +256,9 @@ fn declare(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let local = body.local(local_id);
+    types::require_nonreference(context.env(), ty, "a local variable declaration", span).map_err(
+        |error| error.with_note("use '&' to store a pointer to the referent", None),
+    )?;
     if context.is_runtime() && context.env().is_function(ty) {
         let requirement = (
             "local variable".into(),
@@ -237,6 +267,9 @@ fn declare(
         );
         let hint = "take the function's address with '&' to store it";
         return Err(hmir_error(span, &typecheck::TYPE_REQUIREMENT, requirement).with_note(hint, None));
+    }
+    if context.is_runtime() {
+        types::require_runtime(context.env(), ty, span)?;
     }
     if !demand::complete(context.env_mut(), ty)? {
         let subject = format!("variable of type '{}'", types::name(context.env(), ty));
@@ -284,7 +317,7 @@ pub(crate) fn eval_block(
     closing(context, body, result, span)
 }
 
-fn yielded(
+pub(crate) fn yielded(
     context: &mut LocalLoweringContext,
     body: &HMIRBodyContext,
     scope: usize,
@@ -294,7 +327,7 @@ fn yielded(
     if !context.is_runtime() {
         return flow::catch(result, |stop| match stop {
             StopReason::Comptime(ComptimeStop::Yield(value)) => Ok(Evaluation::Ready(value)),
-            stop => Err(EvalExit::Stop(stop)),
+            stop => Err(EvalExit::stop(stop)),
         });
     }
     let span = span.clone();
@@ -333,7 +366,8 @@ fn eval_statements(
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let mut dead = false;
     for (index, statement) in statements.iter().enumerate() {
-        let last = keep_last && index + 1 == statements.len();
+        let final_statement = index + 1 == statements.len();
+        let last = keep_last && final_statement;
         let result = eval_expected(
             context,
             body,
@@ -342,13 +376,18 @@ fn eval_statements(
         );
         if matches!(
             &result,
-            Err(EvalExit::Stop(StopReason::Runtime(RuntimeStop::Diverged)))
+            Err(EvalExit::Stop(stop)) if matches!(stop.as_ref(), StopReason::Runtime(RuntimeStop::Diverged))
         ) {
+            if final_statement {
+                // A yield can leave its block open until the enclosing expression merges its result.
+                context.runtime_mut().terminate();
+                return result;
+            }
             dead = true;
-            unreachable(context);
+            emit::runtime::flow::enter_unreachable(context);
             continue;
         }
-        if last && dead && !reachable(context) {
+        if last && dead && !emit::runtime::flow::is_reachable(context) {
             result?;
             return flow::diverged();
         }
@@ -366,6 +405,17 @@ fn eval_statements(
             }
             result => {
                 let value = (result)?.ready()?;
+                if context.is_runtime()
+                    && !context.expectations().is_unevaluated()
+                    && let Some(ty) = value::as_type(&value)
+                {
+                    let subject = (
+                        format!("type '{}'", types::name(context.env(), ty)),
+                        "a runtime expression".into(),
+                    );
+                    let span = body.expr(*statement).span();
+                    return Err(hmir_error(span, &typecheck::INVALID_CONTEXT, subject).into());
+                }
                 if !context.env().is_reference(value.ty()) && context.env().is_nodrop(value.ty()) {
                     let ty = types::name(context.env(), value.ty());
                     let span = body.expr(*statement).span();
@@ -374,22 +424,10 @@ fn eval_statements(
             }
         };
     }
-    if dead && !reachable(context) {
+    if dead && !emit::runtime::flow::is_reachable(context) {
         return flow::diverged();
     }
     Ok(Evaluation::Ready(value::unit(context.env())))
-}
-
-// Code after a divergence is still checked, in a block nothing jumps to unless a label or case inside it is entered
-fn unreachable(context: &mut LocalLoweringContext) {
-    if !context.is_unevaluated() {
-        let block = emit::runtime::flow::block(context, "unreachable");
-        emit::runtime::flow::switch_to(context, block);
-    }
-}
-
-fn reachable(context: &LocalLoweringContext) -> bool {
-    !context.is_unevaluated() && context.runtime().builder().current_block_reachable()
 }
 
 // Evaluates an expression in a scope of its own; a 'place' result is kept as the place it designates, unless the

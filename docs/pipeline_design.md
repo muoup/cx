@@ -84,7 +84,7 @@ Library targets use `ld -r --gc-sections` to produce a single merged relocatable
 
 ### C Header Generation
 
-After library linking, a C header is generated from the entry file's LMIR unit. The header contains type definitions and function declarations for all exported symbols, wrapped in `extern "C"` guards. See [build_system.md](build_system.md) for the full type mapping and header structure.
+After library linking, a C header is generated from the entry file's LMIR unit. The header contains type definitions and function declarations for all exported symbols, wrapped in `extern "C"` guards. See [the build system specification](../site/docs/spec/build-system.md) and [C interop guide](../site/docs/getting-started/c-interop.md) for header generation details.
 
 ## IR Roles
 
@@ -92,5 +92,3 @@ After library linking, a C header is generated from the entry file's LMIR unit. 
 - **HMIR**: resolved names with type expressions and staging constructs
 - **MIR**: typed, semantically resolved frontend IR
 - **LMIR**: lowered SSA-style IR for code generation
-
-The legacy THIR, typechecker, THIR lowering, and MIR comptime evaluator sources are retained for parity comparisons but are not part of the active workspace. THIR-specific MIR definitions are archived in [the legacy MIR reference](../compiler/chl-mir-comptime/legacy-mir/README.md).

@@ -10,9 +10,8 @@ const repositoryDirectory = path.resolve(siteDirectory, "..");
 const libraryDirectory = path.join(repositoryDirectory, "lib", "std");
 const outputDirectory = path.join(siteDirectory, "docs", "stdlib");
 const sourceBase = "https://github.com/muoup/cx/blob/main/lib/std";
-const undocumented = "*No documentation provided.*";
+const excludedPrefixes = ["std::intrinsic"];
 
-// CHL_BIN names a built compiler; otherwise cargo builds one from this checkout.
 function readDocumentation() {
     const options = {cwd: repositoryDirectory, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "inherit"]};
     const output = process.env.CHL_BIN
@@ -21,8 +20,12 @@ function readDocumentation() {
     return JSON.parse(output);
 }
 
+function isExcluded(moduleName) {
+    return excludedPrefixes.some((prefix) => moduleName === prefix || moduleName.startsWith(`${prefix}::`));
+}
+
 function moduleSlug(moduleName) {
-    return moduleName.replace(/^std::/, "").replaceAll("::", "/");
+    return moduleName.replaceAll("::", "/");
 }
 
 function sourceLink(module, line) {
@@ -47,12 +50,10 @@ function htmlText(value) {
         .replaceAll("'", "&#39;");
 }
 
-// Text inside MDX markup is still parsed as markdown and expressions, so those characters become references too.
 function mdxText(value) {
     return htmlText(value).replace(/[{}*_`[\]\\]/g, (character) => `&#${character.charCodeAt(0)};`);
 }
 
-// Doc comments are markdown, but MDX would read their braces and angle brackets as code; code keeps them as written.
 function mdxMarkdown(markdown) {
     return markdown
         .split(/(^(?:```|~~~)[^\n]*\n[\s\S]*?^(?:```|~~~)[ \t]*$)/m)
@@ -67,7 +68,6 @@ function mdxMarkdown(markdown) {
         .join("");
 }
 
-// Highlights code[start, end), tokenizing all of code so the slice keeps its context.
 function tokens(code, start, end) {
     let offset = 0;
     return tokenizeChl(code)
@@ -79,23 +79,27 @@ function tokens(code, start, end) {
         .join("");
 }
 
-// A documented type links to its docs.
-function reference(qualified, {slug, id}, from) {
+function reference(qualified, {file, id}, fromFile) {
     const parts = qualified.split("::");
     const name = parts.pop();
-    const target = `${path.posix.relative(path.posix.dirname(from), slug)}.md#${id}`;
-    const href = target.startsWith(".") ? target : `./${target}`;
+    let href;
+    if (file === fromFile) {
+        href = `#${id}`;
+    } else {
+        const target = `${path.posix.relative(path.posix.dirname(fromFile), file)}.md#${id}`;
+        href = target.startsWith(".") ? target : `./${target}`;
+    }
     return `[<span className="chl-stdlib-ref">${parts.map(mdxText).join("::")}::<span className="chl-token-type">${mdxText(name)}</span></span>](${href})`;
 }
 
-function highlighted(code, start, end, from) {
+function highlighted(code, start, end, fromFile) {
     const pieces = [];
     let cursor = start;
     for (const match of code.slice(start, end).matchAll(/\bstd(?:::\w+)+/g)) {
         const target = typeIndex.get(match[0]);
         if (target) {
             const at = start + match.index;
-            pieces.push(tokens(code, cursor, at), reference(match[0], target, from));
+            pieces.push(tokens(code, cursor, at), reference(match[0], target, fromFile));
             cursor = at + match[0].length;
         }
     }
@@ -106,7 +110,6 @@ function span(className, content) {
     return `<span className="${className}">${content}</span>`;
 }
 
-// A qualified name may break after its ::, never inside a word; lines can wrap between inline blocks.
 function qualifiedName(name) {
     return name.split(/(?<=::)/).map((part) => `<span className="chl-stdlib-segment">${mdxText(part)}</span>`).join("");
 }
@@ -115,10 +118,8 @@ function itemId(item) {
     return item.name.replaceAll("::", "-").toLowerCase();
 }
 
-// Longer signatures put one parameter per line, as rustdoc does.
 const signatureWidth = 64;
 
-// The [start, end) ranges of the parameters between the parentheses at open and close, split at top-level commas.
 function parameterRanges(signature, open, close) {
     const ranges = [];
     let depth = 0;
@@ -141,8 +142,7 @@ function parameterRanges(signature, open, close) {
     return ranges;
 }
 
-// The signature is the heading, with the name picked out; the contents list shows only the name.
-function renderSignature(signature, name, from) {
+function renderSignature(signature, name, fromFile) {
     const at = signature.indexOf(name);
     if (at < 0) {
         return span("chl-stdlib-name", qualifiedName(name));
@@ -153,17 +153,17 @@ function renderSignature(signature, name, from) {
     const close = signature.lastIndexOf(")");
     const parameters = open < 0 || close < open || signature.length <= signatureWidth ? [] : parameterRanges(signature, open, close);
     const rest = parameters.length === 0
-        ? highlighted(signature, end, signature.length, from)
+        ? highlighted(signature, end, signature.length, fromFile)
         : [
-            highlighted(signature, end, open + 1, from),
+            highlighted(signature, end, open + 1, fromFile),
             ...parameters.map(([start, stop], index) =>
-                span("chl-stdlib-parameter", highlighted(signature, start, stop, from) + (index < parameters.length - 1 ? "," : "")),
+                span("chl-stdlib-parameter", highlighted(signature, start, stop, fromFile) + (index < parameters.length - 1 ? "," : "")),
             ),
-            highlighted(signature, close, signature.length, from),
+            highlighted(signature, close, signature.length, fromFile),
         ].join("");
 
     return [
-        span("chl-stdlib-signature", highlighted(signature, 0, at, from)),
+        span("chl-stdlib-signature", highlighted(signature, 0, at, fromFile)),
         span("chl-stdlib-name", qualifiedName(name)),
         span("chl-stdlib-signature", rest),
     ].join("");
@@ -171,7 +171,7 @@ function renderSignature(signature, name, from) {
 
 function renderDoc(doc) {
     if (!doc) {
-        return [undocumented];
+        return [];
     }
     const blocks = [doc.summary, doc.body].filter(Boolean).map(mdxMarkdown);
     if (doc.parameters.length > 0) {
@@ -184,16 +184,19 @@ function renderDoc(doc) {
     if (doc.examples) {
         blocks.push(`#### Examples\n\n${mdxMarkdown(doc.examples)}`);
     }
-    return blocks.length > 0 ? blocks : [undocumented];
+    return blocks;
 }
 
-// An item's declaration heads it; its docs sit indented below.
-function renderItem(item, from) {
+function renderItem(item, fromFile) {
     const heading = item.kind === "type"
         ? `### <code>${span("chl-stdlib-name", qualifiedName(item.name))}</code> \\{#${itemId(item)}}`
-        : `### <code>${renderSignature(item.declaration, item.name, from)}</code> \\{#${itemId(item)}}`;
+        : `### <code>${renderSignature(item.declaration, item.name, fromFile)}</code> \\{#${itemId(item)}}`;
     const declaration = item.kind === "type" ? [["~~~chl", item.declaration, "~~~"].join("\n")] : [];
-    return [heading, "", `<div className="chl-stdlib-item">`, "", ...[...declaration, ...renderDoc(item.doc)].flatMap((block) => [block, ""]), "</div>"].join("\n");
+    const blocks = [...declaration, ...renderDoc(item.doc)];
+    if (!blocks.length) {
+        return heading;
+    }
+    return [heading, "", `<div className="chl-stdlib-item">`, "", ...blocks.flatMap((block) => [block, ""]), "</div>"].join("\n");
 }
 
 const sections = [
@@ -202,97 +205,267 @@ const sections = [
     ["global", "Globals"],
 ];
 
-function renderModule(module, position) {
-    const from = moduleSlug(module.module);
-    const body = sections.flatMap(([kind, title]) => {
-        const items = module.items.filter((item) => item.kind === kind);
-        return items.length > 0 ? [`## ${title}\n\n${items.map((item) => renderItem(item, from)).join("\n\n")}`] : [];
-    });
-
-    return [
-        "---",
-        `title: ${yamlString(module.module)}`,
-        `sidebar_position: ${position}`,
-        `description: ${yamlString(module.doc?.summary || "Standard-library module.")}`,
-        "---",
-        "",
-        `<div className="chl-stdlib-page">`,
-        "",
-        `# ${module.module}`,
-        "",
-        `<div className="chl-stdlib-meta">`,
-        "",
-        `Source: ${sourceLink(module)}`,
-        "",
-        "</div>",
-        "",
-        ...renderDoc(module.doc).flatMap((block) => [block, ""]),
-        body.join("\n\n"),
-        "",
-        "</div>",
-        "",
-    ].join("\n");
+function plural(count, noun) {
+    return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-function renderIndex(modules) {
-    const list = modules
-        .map((module) => `- [${module.module}](./${moduleSlug(module.module)}.md) — ${module.doc ? mdxMarkdown(module.doc.summary) : undocumented}`)
-        .join("\n");
+function itemSummary(module) {
+    if (!module || module.items.length === 0) {
+        return "";
+    }
+    const counts = sections
+        .map(([kind]) => [kind, module.items.filter((item) => item.kind === kind).length])
+        .filter(([, count]) => count > 0);
+    if (counts.length === 1) {
+        return plural(counts[0][1], counts[0][0]);
+    }
+    return counts.map(([kind, count]) => plural(count, kind)).join(" · ");
+}
+
+function nodeMeta(node) {
+    const parts = [];
+    if (node.children.length > 0) {
+        parts.push(plural(node.children.length, "submodule"));
+    }
+    if (node.module) {
+        if (node.children.length > 0 && node.module.items.length > 0) {
+            parts.push(plural(node.module.items.length, "item"));
+        } else if (node.children.length === 0) {
+            const summary = itemSummary(node.module);
+            if (summary) {
+                parts.push(summary);
+            }
+        }
+    }
+    return parts.join(" · ");
+}
+
+function exportPreview(module, nodeName) {
+    if (!module || module.items.length === 0) {
+        return "No public items yet.";
+    }
+    const types = module.items.filter((item) => item.kind === "type" && !item.name.includes("::")).map((item) => item.name);
+    const preferred = types.length > 0 ? types : module.items.map((item) => item.name);
+    const unique = [...new Set(preferred)];
+    if (unique.length === 1 && unique[0] === nodeName) {
+        return undefined;
+    }
+    const shown = unique.slice(0, 4).join(", ");
+    return unique.length > 4 ? `${shown}, …` : shown;
+}
+
+function nodeSummary(node) {
+    if (node.module?.doc?.summary) {
+        return node.module.doc.summary;
+    }
+    if (node.children.length > 0) {
+        return node.children.map((child) => child.name).join(", ");
+    }
+    return exportPreview(node.module, node.name);
+}
+
+function buildTree(modules) {
+    const root = {name: "std", fullName: "std", slug: "std", depth: 0, module: null, childMap: new Map(), children: []};
+
+    for (const module of modules) {
+        const parts = moduleSlug(module.module).split("/");
+        let cursor = root;
+        for (let i = 1; i < parts.length; i++) {
+            const segment = parts[i];
+            let next = cursor.childMap.get(segment);
+            if (!next) {
+                const slug = parts.slice(0, i + 1).join("/");
+                next = {
+                    name: segment,
+                    fullName: parts.slice(0, i + 1).join("::"),
+                    slug,
+                    depth: i,
+                    module: null,
+                    childMap: new Map(),
+                    children: [],
+                };
+                cursor.childMap.set(segment, next);
+            }
+            cursor = next;
+        }
+        cursor.module = module;
+    }
+
+    function finalize(node) {
+        node.children = [...node.childMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+        node.file = node.children.length > 0 ? `${node.slug}/index` : node.slug;
+        node.children.forEach(finalize);
+    }
+    finalize(root);
+    return root;
+}
+
+function linkListItems(nodes, prefix) {
+    return nodes.map((child) => {
+        const description = nodeSummary(child);
+        const meta = nodeMeta(child);
+        return {
+            to: `/docs/stdlib/${child.slug}`,
+            prefix,
+            title: child.name,
+            ...(description ? {description} : {}),
+            ...(meta ? {meta} : {}),
+        };
+    });
+}
+
+function renderLinkList(nodes, prefix) {
+    return `<LinkList mono items={${JSON.stringify(linkListItems(nodes, prefix), null, 2)}} />`;
+}
+
+function renderNode(node, position) {
+    const isDir = node.children.length > 0;
+    const module = node.module;
+    const body = module
+        ? sections.flatMap(([kind, title]) => {
+            const items = module.items.filter((item) => item.kind === kind);
+            return items.length > 0 ? [`## ${title}\n\n${items.map((item) => renderItem(item, node.file)).join("\n\n")}`] : [];
+        })
+        : [];
+
+    const hasSections = body.length > 0 || (isDir && Boolean(module));
+    const description = node.depth === 0
+        ? "Top-level modules of the Chloro standard library."
+        : module?.doc?.summary;
+    const frontmatter = [
+        "---",
+        `title: ${yamlString(node.fullName)}`,
+        !isDir ? `sidebar_label: ${yamlString(node.name)}` : null,
+        !isDir ? `sidebar_position: ${position}` : null,
+        "pagination_prev: null",
+        "pagination_next: null",
+        hasSections ? "toc_max_heading_level: 2" : "hide_table_of_contents: true",
+        description ? `description: ${yamlString(description)}` : null,
+        "---",
+    ].filter(Boolean);
+
+    const blocks = [];
+    if (isDir) {
+        blocks.push(`import LinkList from "@site/src/components/LinkList";`, "");
+    }
+    blocks.push(`<div className="chl-stdlib-page">`, "", `# ${node.fullName}`, "");
+
+    if (module) {
+        blocks.push(`<div className="chl-stdlib-meta">`, "", `Source: ${sourceLink(module)}`, "", "</div>", "");
+        blocks.push(...renderDoc(module.doc).flatMap((block) => [block, ""]));
+    }
+
+    if (isDir) {
+        if (module) {
+            blocks.push("## Submodules", "");
+        }
+        blocks.push(renderLinkList(node.children, `${node.fullName}::`), "");
+    }
+
+    if (body.length > 0) {
+        blocks.push(body.join("\n\n"), "");
+    } else if (module && !isDir && !module.doc?.summary && !module.doc?.body) {
+        blocks.push(`<p className="chl-stdlib-empty">This module currently defines no public items.</p>`, "");
+    }
+
+    blocks.push("</div>", "");
+    return [...frontmatter, "", ...blocks].join("\n");
+}
+
+function renderIndex(stdRoot) {
+    const stdEntry = [
+        {
+            to: "/docs/stdlib/std",
+            title: "std",
+            description: stdRoot.children.map((child) => child.name).join(", "),
+            meta: plural(stdRoot.children.length, "module"),
+        },
+    ];
 
     return [
         "---",
         "title: Standard Library",
         "sidebar_position: 1",
-        "description: Reference for the Chloro standard library, generated from its doc comments.",
+        "pagination_prev: null",
+        "pagination_next: null",
+        "hide_table_of_contents: true",
+        "description: Reference for the Chloro standard library, generated from lib/std.",
         "---",
         "",
-        "<div className=\"chl-stdlib-page\">",
+        `import LinkList from "@site/src/components/LinkList";`,
+        "",
+        `<div className="chl-stdlib-page">`,
         "",
         "# Standard Library",
         "",
-        "This reference is generated by `chl doc` from the public declarations and doc comments in `lib/std`.",
+        "The Chloro standard library provides foundational types, memory allocators, collections, I/O, networking, streams, and threading primitives.",
         "",
-        "## Modules",
+        "Mount it in `chl.lua` with `stdlib(\"std\")` and import modules from `std::*`:",
         "",
-        list,
+        "```chl",
+        "import std::{collections::string, io::stdio, result} as std;",
+        "```",
+        "",
+        "This reference is generated by `chloro doc` from the public declarations and doc comments in `lib/std`.",
+        "",
+        `<LinkList mono items={${JSON.stringify(stdEntry, null, 2)}} />`,
         "",
         "</div>",
         "",
     ].join("\n");
 }
 
-function writeModule(module, position) {
-    const slug = moduleSlug(module.module);
-    const outputPath = path.join(outputDirectory, `${slug}.md`);
+function writeTree(node, position) {
+    const outputPath = path.join(outputDirectory, `${node.file}.md`);
     fs.mkdirSync(path.dirname(outputPath), {recursive: true});
-    fs.writeFileSync(outputPath, renderModule(module, position));
+    fs.writeFileSync(outputPath, renderNode(node, position));
 
-    const group = path.dirname(slug);
-    if (group !== ".") {
-        const label = `std::${group.replaceAll("/", "::")}`;
-        fs.writeFileSync(path.join(outputDirectory, group, "_category_.json"), JSON.stringify({label}));
+    if (node.children.length > 0) {
+        const category = {
+            label: node.name,
+            position,
+            collapsible: true,
+            collapsed: node.depth > 0,
+            link: {
+                type: "doc",
+                id: `stdlib/${node.file}`,
+            },
+        };
+        fs.writeFileSync(path.join(outputDirectory, node.slug, "_category_.json"), JSON.stringify(category, null, 2) + "\n");
+        node.children.forEach((child, index) => writeTree(child, index + 1));
     }
 }
 
-const {modules} = readDocumentation();
+const raw = readDocumentation();
+const modules = raw.modules.filter((module) => !isExcluded(module.module));
 
 if (modules.length === 0) {
-    throw new Error(`chl doc found no modules in ${libraryDirectory}`);
+    throw new Error(`chloro doc found no modules in ${libraryDirectory}`);
 }
 
-// Documented types by fully qualified name, so signatures can link to them.
+const tree = buildTree(modules);
+
+const moduleFiles = new Map();
+function indexFiles(node) {
+    if (node.module) {
+        moduleFiles.set(node.module.module, node.file);
+    }
+    node.children.forEach(indexFiles);
+}
+indexFiles(tree);
+
 const typeIndex = new Map(
     modules.flatMap((module) =>
         module.items
             .filter((item) => item.kind === "type")
-            .map((item) => [`${module.module}::${item.name}`, {slug: moduleSlug(module.module), id: itemId(item)}]),
+            .map((item) => [`${module.module}::${item.name}`, {file: moduleFiles.get(module.module), id: itemId(item)}]),
     ),
 );
 
 fs.rmSync(outputDirectory, {recursive: true, force: true});
 fs.mkdirSync(outputDirectory, {recursive: true});
-fs.writeFileSync(path.join(outputDirectory, "index.md"), renderIndex(modules));
+fs.writeFileSync(path.join(outputDirectory, "index.md"), renderIndex(tree));
 
-modules.forEach((module, index) => writeModule(module, index + 2));
+writeTree(tree, 1);
 
 console.log(`Generated ${modules.length} standard-library module pages.`);

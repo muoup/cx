@@ -13,7 +13,7 @@ use chl_mir::{
     },
 };
 use chl_mir::{MIRValue, expr::visit::successors, immediate::MIRImmediate};
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 use index_vec::IndexVec;
@@ -35,7 +35,7 @@ pub struct MIRModuleBuilder {
     debug_names: FxHashMap<MIRTypeID, String>,
     symbol_names: FxHashMap<MIRTypeID, CHLIdent>,
     pub c_interface: MIRCInterface,
-    qualified: FxHashMap<MIRTypeID, Vec<(MIRTypeMetadata, MIRTypeID)>>,
+    qualified: FxHashMap<MIRTypeID, Vec<(MIRTypeMetadata, Option<u32>, MIRTypeID)>>,
     functions: BTreeMap<MIRFunctionID, MIRFunction>,
     globals: BTreeMap<MIRGlobalID, MIRGlobalVariable>,
     global_order: Vec<MIRGlobalID>,
@@ -100,22 +100,36 @@ impl MIRModuleBuilder {
         self.symbol_names.insert(id, name);
     }
 
-    pub fn qualified(&self, base: MIRTypeID, metadata: MIRTypeMetadata) -> Option<MIRTypeID> {
+    pub fn qualified(
+        &self,
+        base: MIRTypeID,
+        metadata: MIRTypeMetadata,
+        alignment: Option<u32>,
+    ) -> Option<MIRTypeID> {
         self.qualifications(base)
             .iter()
-            .find(|(qualifiers, _)| *qualifiers == metadata)
-            .map(|(_, id)| *id)
+            .find(|(qualifiers, align, _)| *qualifiers == metadata && *align == alignment)
+            .map(|(_, _, id)| *id)
     }
 
-    pub fn qualifications(&self, base: MIRTypeID) -> &[(MIRTypeMetadata, MIRTypeID)] {
+    pub fn qualifications(&self, base: MIRTypeID) -> &[(MIRTypeMetadata, Option<u32>, MIRTypeID)] {
         self.qualified
             .get(&base)
             .map(Vec::as_slice)
             .unwrap_or_default()
     }
 
-    pub fn cache_qualified(&mut self, base: MIRTypeID, metadata: MIRTypeMetadata, id: MIRTypeID) {
-        self.qualified.entry(base).or_default().push((metadata, id));
+    pub fn cache_qualified(
+        &mut self,
+        base: MIRTypeID,
+        metadata: MIRTypeMetadata,
+        alignment: Option<u32>,
+        id: MIRTypeID,
+    ) {
+        self.qualified
+            .entry(base)
+            .or_default()
+            .push((metadata, alignment, id));
     }
 
     pub fn declare_function(&mut self, prototype: MIRFnPrototype) -> MIRFunctionID {
@@ -163,6 +177,7 @@ impl MIRModuleBuilder {
         *global = MIRGlobalVariable::new(
             global.name().clone(),
             global.linkage(),
+            global.section().map(str::to_owned),
             global.ty(),
             state,
             global.is_mutable(),
@@ -359,10 +374,6 @@ impl MIRFunctionBuilder {
 
     pub fn allocate_place(&mut self, place: MIRPlaceDecl) -> MIRPlaceID {
         self.places.push(place)
-    }
-
-    pub fn place(&self, id: MIRPlaceID) -> &MIRPlaceDecl {
-        &self.places[id]
     }
 
     pub fn allocate_register(&mut self, register: MIRRegisterDecl) -> MIRRegister {

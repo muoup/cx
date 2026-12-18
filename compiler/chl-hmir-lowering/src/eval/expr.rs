@@ -17,7 +17,7 @@ use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 
 use crate::{
-    env::function::{LocalLoweringContext, Permission},
+    env::function::LocalLoweringContext,
     log::hmir_error,
     value::{self, HMIRValue},
 };
@@ -29,9 +29,13 @@ pub(crate) fn eval_literal(
 ) -> HMIRValue {
     match literal {
         HMIRLiteral::Unit => value::unit(context.env()),
-        HMIRLiteral::Str(value) => {
+        HMIRLiteral::Str(value, c_mode) => {
             let ty = types::realize(context.env_mut(), HMIRTypeKind::Str(Some(value.len() as u64 + 1)), span);
-            let ty = types::reference(context.env_mut(), ty, None, span);
+            let ty = if *c_mode {
+                types::reference(context.env_mut(), ty, None, span)
+            } else {
+                types::pointer(context.env_mut(), ty, chl_hmir::ty::PointerKind::Ref, span)
+            };
             value::string(ty, value.clone())
         }
         HMIRLiteral::Int { value, ty } => {
@@ -50,7 +54,7 @@ pub(crate) fn require_nonsafe(
     span: &TokenRange,
     operation: &str,
 ) -> CHLResult<()> {
-    if !context.is_unevaluated() && context.permission() < Permission::Nonsafe {
+    if !context.expectations().allows_nonsafe() {
         return Err(hmir_error(
             span,
             &typecheck::UNSAFE_OPERATION,
@@ -65,7 +69,7 @@ pub(crate) fn require_impure(
     span: &TokenRange,
     operation: &str,
 ) -> CHLResult<()> {
-    if !context.is_unevaluated() && !context.expectations().allows_impure() {
+    if !context.expectations().allows_impure() {
         return Err(hmir_error(
             span,
             &typecheck::IMPURE_OPERATION,

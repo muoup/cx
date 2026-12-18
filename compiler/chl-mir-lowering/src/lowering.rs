@@ -16,10 +16,10 @@ pub(crate) mod memory;
 pub(crate) mod typing;
 pub(crate) mod values;
 
-pub(crate) fn lower_unit(unit: &MIRUnit) -> CHLResult<LMIRUnit> {
-    let mut context = GlobalContext::new(unit);
+pub(crate) fn lower_unit(unit: &MIRUnit, sse_enabled: bool) -> CHLResult<LMIRUnit> {
+    let mut context = GlobalContext::new(unit, sse_enabled);
     for (_, function) in unit.functions() {
-        let mut prototype = typing::convert_prototype(function.prototype(), unit.types());
+        let mut prototype = typing::convert_prototype(function.prototype(), &context);
         if function.body().is_none() {
             prototype.linkage = LinkageType::External;
         }
@@ -31,7 +31,7 @@ pub(crate) fn lower_unit(unit: &MIRUnit) -> CHLResult<LMIRUnit> {
         context
             .prototypes
             .entry(builtin.symbol_name())
-            .or_insert_with(|| (builtin.prototype_factory)(*unit.types().architecture()));
+            .or_insert_with(|| (builtin.prototype_factory)(unit.types().architecture().clone()));
     }
     globals::lower_globals(&mut context);
     for (_, function) in unit.functions() {

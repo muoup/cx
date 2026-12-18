@@ -1,3 +1,4 @@
+use chl_hir::ast::types::DeclaredContextuality;
 pub(crate) mod call;
 pub(crate) mod control;
 pub(crate) mod intrinsic;
@@ -5,21 +6,16 @@ pub(crate) mod literal;
 pub(crate) mod op;
 pub(crate) mod pattern;
 
-
 use chl_hir::ast::expression::{
     HIRBinOp, HIRBlockKind, HIRClosureParam, HIRExprKind, HIRExpression, HIRInitIndex,
     HIRMemberDesignator, HIRUnpackBinding,
 };
 use chl_hir::ast::types::HIRType;
 use chl_hmir::{
-    HMIRAggregateOp, HMIRControlOp,
-    expr::{
-        HMIRExprID, HMIRExprKind, literal::HMIRLiteral,
-        op::{HMIRMemberStep, HMIRTypeOp},
-    },
+    HMIRAggregateOp, HMIRBuiltinOp, HMIRControlOp, HMIRMemberStep, HMIRStageOp, HMIRVAOp,
+    expr::{HMIRExprID, HMIRExprKind, literal::HMIRLiteral},
     ty::intrinsic::{HMIRIntType, HMIRIntWidth},
 };
-use chl_intrinsics::{Intrinsic, VAIntrinsic};
 use chl_log::{
     CHLResult,
     catalogue::{mir, typecheck},
@@ -29,7 +25,7 @@ use chl_tokens::TokenRange;
 use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
 
 use crate::{
-    body::{BodyLowering, ScopeKind, Symbol, lower_reify, lower_static},
+    body::{BodyLowering, ScopeKind, Symbol, lower_static},
     expr::call::lower_call,
     expr::intrinsic::lower_intrinsic,
     expr::control::{lower_case, lower_for, lower_if, lower_match, lower_switch, lower_while},
@@ -48,19 +44,17 @@ pub(crate) fn lower_expr<'a>(
         HIRExprKind::Taken => {
             return log_hir_error(span, &mir::MALFORMED_HIR, "expression was taken".into());
         }
-        HIRExprKind::Then if !context.in_block() => {
-            return log_hir_error(
-                span,
-                &typecheck::INVALID_CONTEXT,
-                (
-                    "then expression".into(),
-                    "a scope that is not a block".into(),
-                ),
-            );
-        }
         HIRExprKind::Then => {
             let statements = context.lower_block_statements()?;
-            context.block(statements, false, false, span)
+            let body = context.block(statements, false, false, span);
+            context.stage(
+                HMIRStageOp::Quote {
+                    params: Vec::new(),
+                    body,
+                    qualifier: None,
+                },
+                span,
+            )
         }
         HIRExprKind::Void => context.push(HMIRExprKind::Literal(HMIRLiteral::Unit), span),
 
@@ -85,8 +79,8 @@ pub(crate) fn lower_expr<'a>(
         HIRExprKind::FloatLiteral { val, suffix } => {
             lower_float_literal(context, *val, *suffix, span)?
         }
-        HIRExprKind::StringLiteral { val } => {
-            context.push(HMIRExprKind::Literal(HMIRLiteral::Str(val.clone())), span)
+        HIRExprKind::StringLiteral { val, c_mode } => {
+            context.push(HMIRExprKind::Literal(HMIRLiteral::Str(val.clone(), *c_mode)), span)
         }
 
         HIRExprKind::If {
@@ -132,19 +126,19 @@ pub(crate) fn lower_expr<'a>(
 
         HIRExprKind::SizeOfExpr { expr: operand } => {
             let operand = lower_expr(context, operand)?;
-            context.type_op(HMIRTypeOp::SizeOf(operand), span)
+            context.builtin(HMIRBuiltinOp::SizeOf(operand), span)
         }
         HIRExprKind::SizeOfType { ty } => {
             let ty = lower_type(context, ty)?;
-            context.type_op(HMIRTypeOp::SizeOf(ty), span)
+            context.builtin(HMIRBuiltinOp::SizeOf(ty), span)
         }
         HIRExprKind::AlignOfExpr { expr: operand } => {
             let operand = lower_expr(context, operand)?;
-            context.type_op(HMIRTypeOp::AlignOf(operand), span)
+            context.builtin(HMIRBuiltinOp::AlignOf(operand), span)
         }
         HIRExprKind::AlignOfType { ty } => {
             let ty = lower_type(context, ty)?;
-            context.type_op(HMIRTypeOp::AlignOf(ty), span)
+            context.builtin(HMIRBuiltinOp::AlignOf(ty), span)
         }
         HIRExprKind::OffsetOf { ty, member } => {
             let ty = lower_type(context, ty)?;
@@ -157,7 +151,7 @@ pub(crate) fn lower_expr<'a>(
                     }
                 })
                 .collect::<CHLResult<_>>()?;
-            context.type_op(HMIRTypeOp::OffsetOf { ty, member }, span)
+            context.builtin(HMIRBuiltinOp::OffsetOf { ty, member }, span)
         }
 
         HIRExprKind::VarDeclaration {
@@ -165,8 +159,17 @@ pub(crate) fn lower_expr<'a>(
             name,
             initial_value,
             linkage: linkage @ (LinkageMode::Static | LinkageMode::Extern),
+            section,
         } if !context.comptime() => {
-            lower_static(context, name, ty, initial_value.as_deref(), *linkage, span)?;
+            lower_static(
+                context,
+                name,
+                ty,
+                initial_value.as_deref(),
+                *linkage,
+                section.clone(),
+                span,
+            )?;
             context.push(HMIRExprKind::Literal(HMIRLiteral::Unit), span)
         }
         HIRExprKind::VarDeclaration {
@@ -177,11 +180,9 @@ pub(crate) fn lower_expr<'a>(
         } => lower_declaration(context, ty, name, initial_value.as_deref(), span)?,
         HIRExprKind::Call { .. }
         | HIRExprKind::BinOp {
-            op: HIRBinOp::Pipe(_) | HIRBinOp::BackwardPipe,
+            op: HIRBinOp::Pipe { .. } | HIRBinOp::BackwardPipe,
             ..
-        } => context.scoped_as(ScopeKind::Arguments, |this| {
-            lower_call(this, expr, Vec::new(), Vec::new())
-        })?,
+        } => context.scoped(|this| lower_call(this, expr, Vec::new(), Vec::new()))?,
         HIRExprKind::BinOp { lhs, rhs, op } => lower_binop(context, op, lhs, rhs, span)?,
         HIRExprKind::UnOp { operand, operator } => lower_unop(context, operator, operand, span)?,
 
@@ -195,8 +196,19 @@ pub(crate) fn lower_expr<'a>(
             let inner = lower_expr(context, inner)?;
             context.control(HMIRControlOp::Unsafe(inner), span)
         }
-        HIRExprKind::Closure { params, body } => lower_quote(context, params, body, span)?,
-        HIRExprKind::Emit { expr: inner } => lower_quote(context, &[], inner, span)?,
+        HIRExprKind::Closure { params, body } => {
+            lower_quote(context, params, None, span, |this| lower_expr(this, body))?
+        }
+        HIRExprKind::Emit {
+            expr: inner,
+            qualifier,
+        } => lower_quote(context, &[], Some(*qualifier), span, |this| {
+            lower_expr(this, inner)
+        })?,
+        HIRExprKind::Comptime { expr: inner } => {
+            let inner = context.with_stage(true, |context| lower_expr(context, inner))?;
+            context.push(HMIRExprKind::Comptime(inner), span)
+        }
 
         HIRExprKind::Break => context.control(HMIRControlOp::Break, span),
         HIRExprKind::Continue => context.control(HMIRControlOp::Continue, span),
@@ -220,7 +232,11 @@ pub(crate) fn lower_expr<'a>(
             context.control(HMIRControlOp::Yield(value), span)
         }
 
-        HIRExprKind::Reify { signature, value } => lower_reify(context, signature, value, span)?,
+        HIRExprKind::Reify { signature, value } => {
+            let signature = context.with_stage(true, |this| lower_expr(this, signature))?;
+            let value = context.with_stage(true, |this| lower_expr(this, value))?;
+            context.stage(HMIRStageOp::Reify { signature, value }, span)
+        }
         HIRExprKind::Intrinsic { path, args } => lower_intrinsic(context, path, args, span)?,
         HIRExprKind::NamedArgument { .. } => {
             return log_hir_error(
@@ -241,10 +257,7 @@ pub(crate) fn lower_expr<'a>(
         HIRExprKind::VaArg { list, ty } => {
             let list = lower_expr(context, list)?;
             let ty = lower_type(context, ty)?;
-            context.push(
-                HMIRExprKind::Intrinsic(Intrinsic::VA(VAIntrinsic::Arg { list, ty })),
-                span,
-            )
+            context.op(HMIRVAOp::Arg { list, ty }, span)
         }
     })
 }
@@ -396,8 +409,9 @@ fn lower_unpack<'a>(
 pub(crate) fn lower_quote<'a>(
     context: &mut BodyLowering<'a>,
     params: &'a [HIRClosureParam],
-    body: &'a HIRExpression,
+    qualifier: Option<DeclaredContextuality>,
     span: &TokenRange,
+    lower_body: impl FnOnce(&mut BodyLowering<'a>) -> CHLResult<HMIRExprID>,
 ) -> CHLResult<HMIRExprID> {
     let types = params
         .iter()
@@ -411,9 +425,16 @@ pub(crate) fn lower_quote<'a>(
                 .zip(types)
                 .map(|(param, ty)| this.declare(Some(&param.name), ty, false, &param.range))
                 .collect();
-            let body = lower_expr(this, body)?;
+            let body = lower_body(this)?;
 
-            Ok(this.push(HMIRExprKind::Quote { params, body }, span))
+            Ok(this.stage(
+                HMIRStageOp::Quote {
+                    params,
+                    body,
+                    qualifier,
+                },
+                span,
+            ))
         })
     })
 }

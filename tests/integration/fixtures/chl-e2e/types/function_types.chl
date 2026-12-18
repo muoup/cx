@@ -1,0 +1,76 @@
+/* CHL-STDOUT: declarators 6 9 12 7 6 */
+/* CHL-STDOUT-NEXT: indirection 6 4 12 4 7 */
+/* CHL-STDOUT-NEXT: void_return called 3 */
+/* CHL-STDOUT-NEXT: c_fn 6 12 3 */
+
+#include <stdio.h>
+
+static int add_one(int x) { return x + 1; }
+static int triple(int x) { return x * 3; }
+
+struct fn_vtable {
+    fn* op(int) -> int;
+};
+
+static fn*(int) -> int pick_fn(int which) {
+    if (which == 0) return add_one;
+    return triple;
+}
+
+static int apply_fn(fn* f(int) -> int, int x) { return f(x); }
+
+static void test_fn_type_declarators() {
+    fn* cb(int) -> int = add_one;
+    fn* table[2](int) -> int = { add_one, triple };
+    fn** pp(int) -> int = &cb;
+    fn_vtable v = { .op = triple };
+    int (*old)(int) = cb;
+    printf("declarators %d %d %d %d %d\n",
+        cb(5), table[1](3), v.op(4), (*pp)(old(5)), apply_fn(pick_fn(1), 2));
+}
+
+static int through_reference(fn& f(int) -> int, int x) { return f(x); }
+
+static void test_fn_indirection_declarators() {
+    fn* const fixed(int) -> int = add_one;
+    fn* cb(int) -> int = triple;
+    fn** pp(int) -> int = &cb;
+    auto alias = &cb;
+    *alias = add_one;
+    printf("indirection %d %d %d %d %d\n",
+        fixed(5), (*pp)(3), through_reference(triple, 4), cb(3), (fn*(int) -> int)add_one(6));
+}
+
+static int report_value(int value) {
+    printf("void_return called %d\n", value);
+    return value;
+}
+
+static void run_void_cb(fn* callback(int) -> void, int value) {
+    callback(value);
+}
+
+static void test_fn_pointer_void_return() {
+    run_void_cb(report_value, 3);
+}
+
+typedef int int_handler(int);
+
+static int apply_handler(int_handler h, int x) { return h(x); }
+static int apply_c_ptr(int (*h)(int), int x) { return h(x); }
+static int accepts_callback(int_handler* callback) { return callback(2); }
+
+static void test_c_function_type_parameter() {
+    fn* chl_pointer(int) -> int = triple;
+    int_handler* callback = add_one;
+    printf("c_fn %d %d %d\n",
+        apply_handler(add_one, 5), apply_c_ptr(chl_pointer, 4), accepts_callback(callback));
+}
+
+int main() {
+    test_fn_type_declarators();
+    test_fn_indirection_declarators();
+    test_fn_pointer_void_return();
+    test_c_function_type_parameter();
+    return 0;
+}

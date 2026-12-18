@@ -72,13 +72,19 @@ pub fn calculate_field_layouts<Registry: MTRegistry>(
     registry: &Registry,
     ty: MIRTypeID,
 ) -> Option<Vec<MIRFieldLayout>> {
-    let (fields, is_union) = match registry.definition(ty)?.kind() {
-        MIRTypeKind::Structured { fields } => (fields, false),
-        MIRTypeKind::Union { variants } | MIRTypeKind::TaggedUnion { variants } => (variants, true),
+    let (fields, is_union, packed) = match registry.definition(ty)?.kind() {
+        MIRTypeKind::Structured { fields, packed } => (fields, false, *packed),
+        MIRTypeKind::Union { variants, packed } => (variants, true, *packed),
+        MIRTypeKind::TaggedUnion { variants } => (variants, true, false),
         _ => return None,
     };
-    let (layouts, _) =
-        layout_mir_fields(fields, is_union, |ty| calculate_type_layout(registry, ty));
+    let (layouts, _) = layout_mir_fields(
+        registry,
+        fields,
+        is_union,
+        packed,
+        |ty| calculate_type_layout(registry, ty),
+    );
     Some(layouts)
 }
 
@@ -135,10 +141,16 @@ pub(crate) fn compute_layout<Registry: MTRegistry>(
                 element.alignment,
             )
         }
-        MIRTypeKind::Structured { fields } => layout_mir_fields(fields, false, &mut *child).1,
-        MIRTypeKind::Union { variants } => layout_mir_fields(variants, true, &mut *child).1,
+        MIRTypeKind::Structured { fields, packed } => {
+            layout_mir_fields(registry, fields, false, *packed, &mut *child).1
+        }
+        MIRTypeKind::Union { variants, packed } => {
+            layout_mir_fields(registry, variants, true, *packed, &mut *child).1
+        }
         MIRTypeKind::TaggedUnion { variants } => {
-            layout_mir_fields(variants, true, &mut *child).1.with_tag()
+            layout_mir_fields(registry, variants, true, false, &mut *child)
+                .1
+                .with_tag()
         }
         MIRTypeKind::Builtin { layout, .. } => *layout,
         MIRTypeKind::Undefined(MIRUndefined::Array { element, flexible: true }) => {
@@ -148,13 +160,22 @@ pub(crate) fn compute_layout<Registry: MTRegistry>(
         MIRTypeKind::Str => MIRTypeLayout::new(1, 1),
     };
 
-    let alignment = layout.alignment.max(1);
-    MIRTypeLayout::new(align_to(layout.size, alignment), alignment)
+    let explicit = definition.alignment().map(|a| a as usize);
+    let alignment = layout.alignment.max(explicit.unwrap_or(1)).max(1);
+    let size = match definition.kind() {
+        MIRTypeKind::Structured { .. }
+        | MIRTypeKind::Union { .. }
+        | MIRTypeKind::TaggedUnion { .. } => align_to(layout.size, alignment),
+        _ => layout.size,
+    };
+    MIRTypeLayout::new(size, alignment)
 }
 
-fn layout_mir_fields(
+fn layout_mir_fields<Registry: MTRegistry>(
+    registry: &Registry,
     fields: &[MIRField],
     is_union: bool,
+    packed: bool,
     mut storage_layout: impl FnMut(MIRTypeID) -> MIRTypeLayout,
 ) -> (Vec<MIRFieldLayout>, MIRTypeLayout) {
     let fields = fields.iter().map(|field| {
@@ -163,30 +184,40 @@ fn layout_mir_fields(
             MIRField::Bitfield { width, name, .. } => Some((*width, name.is_some())),
             MIRField::Standard { .. } => None,
         };
-        (ty, storage_layout(ty), bitfield)
+        let explicit_align = registry
+            .definition(ty)
+            .and_then(|def| def.alignment())
+            .map(|a| a as usize);
+        (ty, storage_layout(ty), explicit_align, bitfield)
     });
-    layout_fields(fields, is_union)
+    layout_fields(fields, is_union, packed)
 }
 
 /// System V bitfield layout: a bitfield takes the next free bit unless it would cross an alignment
 /// boundary of its type, and is accessed as a word of its type at the aligned offset containing it.
 pub fn layout_fields<T: Copy>(
-    fields: impl ExactSizeIterator<Item = (T, MIRTypeLayout, Option<(usize, bool)>)>,
+    fields: impl ExactSizeIterator<Item = (T, MIRTypeLayout, Option<usize>, Option<(usize, bool)>)>,
     is_union: bool,
+    packed: bool,
 ) -> (Vec<MIRFieldLayout<T>>, MIRTypeLayout) {
     let mut layouts = Vec::with_capacity(fields.len());
     let mut bits = 0usize;
     let mut size = 0usize;
     let mut alignment = 1usize;
 
-    for (ty, storage, bitfield) in fields {
+    for (ty, storage, explicit_align, bitfield) in fields {
         let layout = match bitfield {
             None => {
-                alignment = alignment.max(storage.alignment);
+                let field_align = if packed {
+                    explicit_align.unwrap_or(1)
+                } else {
+                    storage.alignment
+                };
+                alignment = alignment.max(field_align);
                 let offset = if is_union {
                     0
                 } else {
-                    align_to(bits.div_ceil(8), storage.alignment)
+                    align_to(bits.div_ceil(8), field_align)
                 };
                 let end = offset
                     .checked_add(storage.size)
@@ -198,21 +229,40 @@ pub fn layout_fields<T: Copy>(
             Some((width, named)) => {
                 let capacity = storage.size * 8;
                 assert!(width <= capacity, "bitfield exceeds its storage type");
-                let boundary = storage.alignment * 8;
-
-                let start = if is_union {
-                    0
-                } else if width == 0 || bits % boundary + width > capacity {
-                    align_to(bits, boundary)
+                let (start, offset) = if packed {
+                    let start = if is_union {
+                        0
+                    } else if width == 0 {
+                        align_to(bits, 8)
+                    } else {
+                        bits
+                    };
+                    let offset = start / 8;
+                    let (start, offset) = if !is_union && (start - offset * 8) + width > capacity {
+                        let aligned = align_to(bits, 8);
+                        (aligned, aligned / 8)
+                    } else {
+                        (start, offset)
+                    };
+                    (start, offset)
                 } else {
-                    bits
+                    let boundary = storage.alignment * 8;
+                    let start = if is_union {
+                        0
+                    } else if width == 0 || bits % boundary + width > capacity {
+                        align_to(bits, boundary)
+                    } else {
+                        bits
+                    };
+                    (start, start / boundary * storage.alignment)
                 };
-                let offset = start / boundary * storage.alignment;
                 if width != 0 {
                     bits = start + width;
                     size = size.max(bits.div_ceil(8));
                     if named {
-                        alignment = alignment.max(storage.alignment);
+                        if !packed {
+                            alignment = alignment.max(storage.alignment);
+                        }
                         size = size.max(offset + storage.size);
                     }
                 } else {

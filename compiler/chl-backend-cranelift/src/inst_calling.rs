@@ -1,4 +1,5 @@
 use crate::value_type::get_cranelift_abi_type;
+use crate::varargs;
 use crate::{CodegenValue, FunctionState};
 use cranelift::codegen::ir;
 use cranelift::codegen::ir::{ArgumentPurpose, FuncRef, Inst};
@@ -110,7 +111,7 @@ pub(crate) fn get_func_ref(
     signature: &LMIRFunctionSignature,
     args: &[Value],
 ) -> CHLRawResult<FuncRef> {
-    if !signature.var_args || args.len() == signature.expanded_param_count() {
+    if !signature.var_args {
         return Ok(context
             .object_module
             .declare_func_in_func(func_id, context.builder.func));
@@ -118,27 +119,16 @@ pub(crate) fn get_func_ref(
 
     let mut sig = prepare_function_sig(context.object_module, signature)?;
 
-    for i in signature.expanded_param_count()..args.len() {
-        let arg_type = context.builder.func.dfg.value_type(args[i]);
-
+    for arg in &args[signature.expanded_param_count()..] {
+        let arg_type = context.builder.func.dfg.value_type(*arg);
         sig.params.push(ir::AbiParam::new(arg_type));
     }
 
-    // S/O the rustc codegen team for this, see: https://github.com/rust-lang/rustc_codegen_cranelift/blob/master/src/abi/mod.rs
-    let func_ref = context
-        .object_module
-        .declare_func_in_func(func_id, context.builder.func);
+    let target = if varargs::needs_sysv_al_stub(context.object_module) {
+        varargs::direct_stub(context, func_id, &sig)?
+    } else {
+        func_id
+    };
 
-    let sig_ref = context
-        .builder
-        .func
-        .dfg
-        .ext_funcs
-        .get(func_ref)
-        .unwrap()
-        .signature;
-
-    context.builder.func.dfg.signatures[sig_ref] = sig;
-
-    Ok(func_ref)
+    Ok(varargs::import_with_sig(context, target, sig))
 }

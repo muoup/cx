@@ -1,12 +1,9 @@
-use crate::backends::{cranelift_compile, llvm_compile};
+use crate::backends;
 use crate::pipeline::{FailurePolicy, PipelineFailure};
 use crate::{COMPILER_STACK_SIZE, pipeline_error};
 use chl_hir::intrinsic_types::INTRINSIC_IMPORTS;
 use chl_hir_lowering::generate_hmir;
-use chl_hmir_lowering::{
-    env::{HMIREnvironment, settings::HMIRSettings},
-    generate_mir,
-};
+use chl_hmir_lowering::{env::HMIREnvironment, generate_mir};
 use chl_log::{
     CHLResult,
     catalogue::driver as catalogue,
@@ -22,7 +19,7 @@ use chl_pipeline_data::internal_storage::resource_path;
 use chl_pipeline_data::jobs::{
     CompilationJob, CompilationJobRequirement, CompilationStep, JobQueue,
 };
-use chl_pipeline_data::{CompilationUnit, CompilerBackend, GlobalCompilationContext};
+use chl_pipeline_data::{CompilationUnit, GlobalCompilationContext};
 use chl_preparse_data::{Import, ImportPath};
 use chl_tokens::{TokenIter, TokenRange};
 use chl_util::format::{dump_data, dumps_enabled, with_dump_directory, with_dump_file};
@@ -128,7 +125,7 @@ fn resolve_import(
     };
     let packages = &context.config.packages;
     let imported = packages.locate(&path.resolved).ok_or_else(unknown_module)?;
-    if !context.config.module_mode && !imported.is_std_lib() {
+    if !context.config.module_mode && !imported.is_builtin_lib() {
         return Err(CHLError::new(
             catalogue::SINGLE_FILE_IMPORT.bind(path.written.to_string()),
             from_token_range(&path.span),
@@ -283,16 +280,6 @@ pub(crate) enum JobResult {
     UnchangedSinceLastCompilation,
 }
 
-fn require_explicit_return(context: &GlobalCompilationContext, unit: &CompilationUnit) -> bool {
-    context.config.require_explicit_return.unwrap_or_else(|| {
-        unit.module()
-            .as_path()
-            .extension()
-            .and_then(|extension| extension.to_str())
-            != Some("c")
-    })
-}
-
 fn perform_job_with_dump(
     context: &GlobalCompilationContext,
     job: &CompilationJob,
@@ -362,11 +349,16 @@ pub(crate) fn perform_job(
             // store_text(context, &job.unit, ".hash", &current_hash);
 
             let package = context.config.packages.get(job.unit.package());
+            let lexer_options = chl_lexer::LexerOptions {
+                freestanding: context.config.compiler.flags.freestanding,
+                nostdinc: context.config.compiler.flags.nostdinc,
+            };
             let tokens = chl_lexer::lex_with_context(
                 file_contents.as_str(),
                 &file_path,
                 &package.lexer_includes(&file_path),
                 &package.defines,
+                lexer_options,
             )?;
 
             let preparse_config = PreparseConfig {
@@ -380,7 +372,7 @@ pub(crate) fn perform_job(
                 job.unit.namespace().clone(),
             )?;
 
-            if !job.unit.is_std_lib() {
+            if !job.unit.is_core_lib() {
                 output.imports.extend(
                     INTRINSIC_IMPORTS
                         .iter()
@@ -421,7 +413,7 @@ pub(crate) fn perform_job(
                 &context.module_db.preparse_registry,
             )?;
 
-            if !job.unit.is_std_lib() || context.config.verbose {
+            if !job.unit.is_builtin_lib() || context.config.verbose {
                 dump_data(&parsed_ast);
             }
 
@@ -440,7 +432,7 @@ pub(crate) fn perform_job(
                 job.unit.namespace().clone(),
             )?;
 
-            if !job.unit.is_std_lib() || context.config.verbose {
+            if !job.unit.is_builtin_lib() || context.config.verbose {
                 dump_data(&hmir);
             }
 
@@ -453,31 +445,15 @@ pub(crate) fn perform_job(
                 .hmir
                 .get(job.unit.namespace())
                 .expect("HMIR unit not found for its compilation unit");
-            let mut settings = HMIRSettings::new(context.config.architecture)
-                .with_explicit_return(require_explicit_return(context, &job.unit))
-                .with_assertions(!context.config.unsafe_flags.no_assert)
-                .with_type_recording(context.config.record_types);
-            settings.c_interface = context
-                .config
-                .header_modules
-                .contains(job.unit.module().as_path());
-
-            let mut env = HMIREnvironment::new(&context.module_db, hmir.as_ref(), settings);
-            let lowered = generate_mir(hmir.as_ref(), &mut env);
-            if let Some(facts) = env.take_type_facts() {
-                context
-                    .module_db
-                    .type_facts
-                    .insert(job.unit.namespace().clone(), facts);
-            }
-            lowered?;
+            let mut env = HMIREnvironment::new(context, &job.unit, &hmir);
+            generate_mir(hmir.as_ref(), &mut env)?;
             let mir = env.finish();
 
-            if !job.unit.is_std_lib() || context.config.verbose {
+            if !job.unit.is_builtin_lib() || context.config.verbose {
                 dump_data(&mir);
             }
 
-            if !context.config.unsafe_flags.no_analysis {
+            if !context.config.compiler.unsafe_flags.no_analysis {
                 analyze(&mir, MIRAnalysisOptions::default())?;
             }
 
@@ -498,9 +474,9 @@ pub(crate) fn perform_job(
                     .expect("Deadlock on headers mutex")
                     .insert(module.to_path_buf(), header);
             }
-            let lmir = generate_lmir(&mir)?;
+            let lmir = generate_lmir(&mir, &context.config.compiler.flags)?;
 
-            if !job.unit.is_std_lib() || context.config.verbose {
+            if !job.unit.is_builtin_lib() || context.config.verbose {
                 dump_data(&lmir);
             }
 
@@ -531,14 +507,7 @@ pub(crate) fn perform_job(
                 "internal directory".into(),
             ))?;
 
-            let buffer = match context.config.backend {
-                CompilerBackend::LLVM => llvm_compile(
-                    &lmir,
-                    internal_directory_str,
-                    context.config.optimization_level,
-                ),
-                CompilerBackend::Cranelift => cranelift_compile(&lmir, internal_directory_str),
-            }?;
+            let buffer = backends::compile(&lmir, internal_directory_str, &context.config.compiler)?;
 
             let mut file =
                 std::fs::File::create(&internal_directory).expect("Failed to create object file");

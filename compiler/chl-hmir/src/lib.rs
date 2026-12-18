@@ -7,8 +7,12 @@ mod format;
 
 pub use body::HMIRBodyContext;
 pub use expr::aggregate::{HMIRAggregateOp, HMIRPattern};
+pub use expr::builtin::{
+    HMIRBinaryOp, HMIRBuiltinOp, HMIRCoerceMode, HMIRMemberStep, HMIRUnaryOp,
+};
 pub use expr::op::{
-    HMIRBinaryOp, HMIRCoerceMode, HMIRControlOp, HMIROp, HMIROwnershipOp, HMIRUnaryOp,
+    HMIRControlOp, HMIRInternalOp, HMIROp, HMIROwnershipOp, HMIRStageOp, HMIRTempOp, HMIRTypeOp,
+    HMIRVAOp,
 };
 pub use unit::HMIRUnit;
 pub use unit::def::{HMIRDeclaration, HMIRDeclarationRole, HMIRDef, HMIRDefID, HMIRDefKind};

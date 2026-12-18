@@ -1,0 +1,196 @@
+/* CHL-STDOUT: basic 15 16.00 */
+/* CHL-STDOUT-NEXT: double 8.14 */
+/* CHL-STDOUT-NEXT: dbl_member 42 43 */
+/* CHL-STDOUT-NEXT: global_tmpl 1 2 */
+/* CHL-STDOUT-NEXT: tmpl_inc 10 */
+/* CHL-STDOUT-NEXT: tmpl_recv 1 */
+/* CHL-STDOUT-NEXT: rt_spec applied 42 | values 1 2 3.5 7 | recursion 120 1 24 | offsets 13 23 24 | effects 2 2 updated 9 */
+/* CHL-STDOUT-NEXT: dep_calls 42 17 5 | aliases 5 5 | bounds 3 | recursive 9 4 | agg 6 | eff 12 wide 42 */
+
+#include <stdio.h>
+import _includes::template_include;
+import _includes::template_include_internal;
+
+static T add_tmpl(comptime type T, T a, T b) => a + b;
+
+static void test_basic_template() {
+    printf("basic %d %.2f\n", add_tmpl(int, 5, 10), add_tmpl(float, 5.5, 10.5));
+}
+
+static void mix_two(comptime type T, comptime type U, T a, U b) {
+    printf("double %.2f\n", (U)a + b);
+}
+
+static void test_double_template() {
+    mix_two(int, float, 5, 3.14);
+}
+
+comptime type cell_box(comptime type T) => struct { T i; };
+
+cell_box(U) cell_box::map_fn(comptime type T, comptime type U, cell_box(T)& this, U (*func)(T)) {
+    return (cell_box(U)) { .i = func(this.i) };
+}
+
+static float bump_to_float(int x) => (float)(x + 1);
+
+static void test_double_template_member() {
+    cell_box(int) a = (cell_box(int)) { .i = 42 };
+    cell_box(float) b = a |>(2) cell_box::map_fn(int, float, bump_to_float);
+    printf("dbl_member %d %.0f\n", a.i, b.i);
+}
+
+int global_counter;
+static T inc_global(comptime type T) {
+    global_counter++;
+    return global_counter;
+}
+
+static void test_global_in_template() {
+    int a = inc_global(int);
+    int b = inc_global(int);
+    printf("global_tmpl %d %d\n", a, b);
+}
+
+static void test_template_include() {
+    printf("tmpl_inc %d\n", _includes::template_include::template_return());
+}
+
+comptime type templated_nodrop(comptime type T) =>
+    struct : @nodrop {
+        T value;
+    };
+
+int templated_nodrop::consume(comptime type T, templated_nodrop(T) this) {
+    int v = (int)this.value;
+    @ownership.leak(this);
+    return v == 3;
+}
+
+static void test_templated_consuming_receiver() {
+    templated_nodrop(int) object = (templated_nodrop(int)) { .value = 3 };
+    int ok = move object |>(1) templated_nodrop::consume(int);
+    printf("tmpl_recv %d\n", ok);
+}
+
+typedef int int_alias;
+typedef -type type_alias;
+
+static U rt_identity(comptime type U, U input) => input;
+static T rt_alias_identity(comptime type_alias T, T value) => value;
+static T rt_forward(comptime type T, T value) => rt_identity(T, value);
+constexpr T rt_factorial(comptime type T, T value) {
+    if (value <= 1) return 1;
+    return value * rt_factorial(T, value - 1);
+}
+static T rt_odd(comptime type T, T value) {
+    if (value == 0) return 0;
+    return rt_even(T, value - 1);
+}
+static T rt_even(comptime type T, T value) {
+    if (value == 0) return 1;
+    return rt_odd(T, value - 1);
+}
+static int rt_offset(comptime int amount, int value) => value + amount;
+static void rt_update(comptime type T, T& target, T value) { target = value; }
+static int rt_increment(int value) => value + 1;
+static int rt_apply(comptime int (*function)(int), int value) => function(value);
+
+int rt_counter;
+static T rt_tick(comptime type T, T value) {
+    rt_counter++;
+    return value;
+}
+
+comptime int rt_compiletime_result = rt_factorial(int, 4);
+
+static void test_runtime_specialization() {
+    int effects = 0;
+    int first = rt_identity(int, ++effects);
+    int_alias second = rt_identity(int_alias, ++effects);
+    float fraction = rt_identity(float, 3.5);
+    int forwarded = rt_alias_identity(int, rt_forward(int, 7));
+    int recursive = rt_factorial(int, 5);
+    int mutual = rt_even(int, 6);
+    int three = rt_offset(1 + 2, 10);
+    int same = rt_offset(3u, 20);
+    int different = rt_offset(4, 20);
+    int updated = 0;
+    rt_update(int, updated, 9);
+    rt_tick(int, 1);
+    rt_tick(int_alias, 2);
+    int applied = rt_apply(rt_increment, 41);
+    printf("rt_spec applied %d | values %d %d %.1f %d | recursion %d %d %d | offsets %d %d %d | effects %d %d updated %d\n",
+        applied, first, second, fraction, forwarded,
+        recursive, mutual, rt_compiletime_result,
+        three, same, different,
+        effects, rt_counter, updated);
+}
+
+comptime type dep_box(comptime type T) => struct { T value; };
+comptime T dep_identity(comptime type T, T value) => value;
+comptime dep_box(T) dep_make_box(comptime type T, T value) => { .value = value };
+
+typedef dep_box(int) int_dep_box;
+typedef int dep_integer;
+typedef type dep_type_alias;
+comptime T dep_alias_identity(comptime dep_type_alias T, T value) => value;
+comptime type dep_buffer(comptime type T, int length) => struct { T data[length]; };
+comptime type dep_node(comptime type T) => struct { T value; dep_node(T)* next; };
+typedef dep_buffer(int, 3) dep_three;
+typedef dep_box(dep_integer*) dep_ptr_box;
+struct dep_dims { int unused; int length; };
+comptime type dep_sized(dep_dims dimensions) => struct { int data[dimensions.length]; };
+typedef dep_sized({ .unused = 0, .length = 3 }) dep_sized_three;
+
+comptime int dep_single_eval() {
+    int calls = 0;
+    int first = dep_identity(int, calls++);
+    int second = dep_alias_identity(int, calls++);
+    return first * 100 + second * 10 + calls;
+}
+
+comptime type dep_forwarded(comptime type T) => dep_box(T);
+comptime int dep_recursive(comptime type T, T value) {
+    if (value == 0) return 0;
+    return dep_identity(int, 1) + dep_recursive(T, value - 1);
+}
+comptime long dep_wide = dep_identity(long, 42);
+comptime int dep_effects = dep_single_eval();
+comptime int dep_depth = dep_recursive(int, 4);
+comptime int dep_answer = dep_identity(int, 42);
+comptime int_dep_box dep_frozen = dep_make_box(int, 17);
+
+static void test_dependent_calls() {
+    dep_box(int) first = { .value = 5 };
+    int_dep_box second = first;
+    dep_box(dep_integer) alias = second;
+    dep_forwarded(int) forwarded_value = alias;
+    dep_box(int*) pointer_box = { .value = 0 };
+    dep_ptr_box pointer_copy = pointer_box;
+    dep_three three = { .data = { 1, 2, 3 } };
+    dep_buffer(dep_integer, 1 + 2) same_bound = three;
+    dep_buffer(int, 3u) unsigned_bound = same_bound;
+    dep_node(int) tail = { .value = 9, .next = 0 };
+    dep_node(dep_integer) head = { .value = 8, .next = &tail };
+    dep_sized({ .length = 3u }) sized = { .data = { 4, 5, 6 } };
+    dep_sized_three sized_copy = sized;
+    printf("dep_calls %d %d %d | aliases %d %d | bounds %d | recursive %d %d | agg %d | eff %d wide %ld\n",
+        dep_answer, dep_frozen.value, second.value,
+        alias.value, forwarded_value.value,
+        unsigned_bound.data[2],
+        head.next->value, dep_depth,
+        sized_copy.data[2],
+        dep_effects, dep_wide);
+}
+
+int main() {
+    test_basic_template();
+    test_double_template();
+    test_double_template_member();
+    test_global_in_template();
+    test_template_include();
+    test_templated_consuming_receiver();
+    test_runtime_specialization();
+    test_dependent_calls();
+    return 0;
+}

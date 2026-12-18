@@ -1,0 +1,16 @@
+/* CHL-STDOUT: stack 1 1 123 99 */
+#include <stdio.h>
+
+static void test_overaligned_stack() {
+    alignas(64) u32 s64 = 123;
+    alignas(256) u8 buf[256];
+    buf[0] = 99;
+    int ok64 = (((usize)&s64) % 64) == 0;
+    int ok256 = (((usize)&buf) % 256) == 0;
+    printf("stack %d %d %u %u\n", ok64, ok256, s64, (u32)buf[0]);
+}
+
+int main() {
+    test_overaligned_stack();
+    return 0;
+}

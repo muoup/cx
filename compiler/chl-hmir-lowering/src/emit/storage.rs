@@ -1,7 +1,6 @@
 use chl_hmir::{body::HMIRLocalID, ty::HMIRTypeID};
 use chl_log::CHLResult;
-use chl_mir::expr::instruction::{MIRInstructionKind, MIRInvalidationKind};
-use chl_pipeline_data::hmir::facts::HMIRTypeSubject;
+use chl_mir::expr::instruction::MIRInvalidationKind;
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
@@ -20,14 +19,13 @@ pub fn require_live(
         return Ok(());
     };
     let place = *address.base();
-    if context.is_comptime() {
-        return comptime::storage::require_live(context, place, "was used", span);
+    match context.context() {
+        FnContext::Runtime(_) => {
+            runtime::storage::require_live(context, place, span);
+            Ok(())
+        }
+        FnContext::Comptime(_) => comptime::storage::require_live(context, place, "was used", span),
     }
-    let place = context.runtime().place(place);
-    context
-        .runtime_mut()
-        .emit(MIRInstructionKind::RequireLive { place }, span.clone());
-    Ok(())
 }
 
 // Fresh, uninitialized storage of type 'ty' declared in the current scope, referenced as 'ty&'; it carries the drop
@@ -68,20 +66,15 @@ pub fn adopt(
 ) -> CHLResult<HMIRValue> {
     match context.context() {
         FnContext::Runtime(_) => runtime::storage::adopt(context, ty, name, source, span),
-        FnContext::Comptime(_) => unsupported(span, "'@adopt'"),
+        FnContext::Comptime(_) => unsupported(span, "'@ownership.adopt'"),
     }
 }
 
 // Binds a local to an existing value; the value is not copied, moved or consumed, and the local is not marked
 pub fn bind_local(context: &mut LocalLoweringContext, local: HMIRLocalID, value: HMIRValue) {
-    if context.is_runtime() {
-        context
-            .env_mut()
-            .record_type(HMIRTypeSubject::Local(local), &value);
-    }
-    match context.context_mut() {
-        FnContext::Runtime(context) => context.scopes_mut().bind(local, value),
-        FnContext::Comptime(context) => context.scopes_mut().bind(local, value),
+    match context.context() {
+        FnContext::Runtime(_) => runtime::storage::bind_local(context, local, value),
+        FnContext::Comptime(_) => comptime::storage::bind_local(context, local, value),
     }
 }
 

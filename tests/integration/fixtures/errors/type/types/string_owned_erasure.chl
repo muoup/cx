@@ -1,0 +1,4 @@
+int main() {
+    str erased = @ownership.copy("hello");
+    return 0;
+}

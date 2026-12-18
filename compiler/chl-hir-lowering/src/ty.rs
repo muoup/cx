@@ -1,17 +1,20 @@
+use chl_hir::ast::types::DeclaredContextuality;
 use chl_hir::ast::{
     function::HIRFunctionPrototype,
-    modifiers::{HIR_CONST, HIR_VOLATILE},
+    modifiers::{HIR_CONST, HIR_RESTRICT, HIR_VOLATILE},
     types::{
-        ANONYMOUS_MEMBER_PREFIX, HIRAggregateAttributes, HIRField, HIRMoveSemantics, HIRTagKind,
-        HIRType, HIRTypeKind,
+        ANONYMOUS_MEMBER_PREFIX, HIRAggregateAttributes, HIRAlignment, HIRField, HIRMoveSemantics,
+        HIRTagKind, HIRType, HIRTypeKind,
     },
 };
 use chl_hmir::{
     HMIRContract, HMIRFnSignature, HMIRFunctionStage,
-    expr::{HMIRExprID, HMIRExprKind, literal::HMIRLiteral},
+    expr::{HMIRExprID, HMIRExprKind, literal::HMIRLiteral, op::HMIRTypeOp},
     ty::{
-        HMIRExprTypeKind,
-        aggregate::{HMIRDeclaredMove, HMIRFieldDef, HMIRMoveSemantics, HMIRTypeSemantics},
+        HMIRExprTypeKind, HMIRNominal,
+        aggregate::{
+            HMIRDeclaredTraits, HMIRFieldDef, HMIRMoveSemantics, HMIRTypeQualifiers, HMIRTypeTraits,
+        },
     },
     unit::function::HMIRFnParam,
 };
@@ -33,16 +36,24 @@ pub(crate) fn lower_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) ->
         return Ok(lowered);
     }
 
-    let semantics = HMIRTypeSemantics {
+    let qualifiers = HMIRTypeQualifiers {
         constant: ty.specifiers & HIR_CONST != 0,
         volatile: ty.specifiers & HIR_VOLATILE != 0,
-        ..HMIRTypeSemantics::default()
+        restrict: ty.specifiers & HIR_RESTRICT != 0,
     };
-    if !semantics.constant && !semantics.volatile {
+
+    if qualifiers.is_empty() {
         return Ok(lowered);
     }
-    let kind = HMIRExprTypeKind::Nominal { inner: lowered, strong_identifier: None };
-    Ok(context.expr_type(kind, semantics, None, &ty.range))
+    
+    let kind = HMIRExprTypeKind::Nominal(HMIRNominal::Qualified(lowered));
+    Ok(context.expr_type(
+        kind,
+        qualifiers,
+        HMIRDeclaredTraits::default(),
+        None,
+        &ty.range,
+    ))
 }
 
 pub(crate) fn lower_return_type<'a>(
@@ -57,8 +68,8 @@ pub(crate) fn lower_return_type<'a>(
 
 fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -> CHLResult<HMIRExprID> {
     let span = &ty.range;
-    if let Some((params, result)) = staged_signature(ty) {
-        return lower_staged_type(context, params, result, span);
+    if let Some((params, result, qualifier)) = staged_signature(ty) {
+        return lower_staged_type(context, params, result, qualifier, span);
     }
 
     let kind = match &ty.kind {
@@ -71,24 +82,26 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
             let (args, named) = lower_arguments(context, args)?;
             return Ok(context.push(HMIRExprKind::Call { callee, args, named }, span));
         }
-        HIRTypeKind::Universe => return Ok(context.type_of_types(span)),
+        HIRTypeKind::Universe(q) => HMIRExprTypeKind::Type(*q),
         HIRTypeKind::Auto => return Ok(context.hole(span)),
-        HIRTypeKind::Strong(inner) => HMIRExprTypeKind::Strong {
-            inner: lower_type(context, inner)?,
-            binding: None,
-        },
+        HIRTypeKind::Computed(expr) => {
+            let operand = lower_expr(context, expr)?;
+            return Ok(context.type_op(HMIRTypeOp::AsType(operand), span));
+        }
+        HIRTypeKind::Strong(inner) => {
+            HMIRExprTypeKind::Nominal(HMIRNominal::Strong(lower_type(context, inner)?))
+        }
         HIRTypeKind::ScopedTag(tag, ty) => {
             let name = ty.get_name().expect("a scoped tag has a name");
             let (local, new) = context.declare_tag(*tag, name, &ty.range)?;
             if !new {
                 return Ok(context.push(HMIRExprKind::Local(local), span));
             }
-            HMIRExprTypeKind::Strong {
-                inner: lower_type(context, ty)?,
-                binding: Some(local),
-            }
+            let inner = lower_type(context, ty)?;
+            let strong = context.type_ref(HMIRExprTypeKind::Nominal(HMIRNominal::Strong(inner)), span);
+            return Ok(context.push(HMIRExprKind::BindType { local, ty: strong }, span));
         }
-        HIRTypeKind::Staged(_) => unreachable!("handled as a staged signature above"),
+        HIRTypeKind::Staged(..) => unreachable!("handled as a staged signature above"),
         HIRTypeKind::ExplicitSizedArray(element, length) => {
             let element = lower_type(context, element)?;
             let length = lower_expr(context, length)?;
@@ -102,17 +115,30 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
         HIRTypeKind::MemoryReference { inner_type, .. } => HMIRExprTypeKind::ReferenceTo {
             inner: lower_type(context, inner_type)?,
             bitfield: None,
+            unaligned: false,
         },
-        HIRTypeKind::PointerTo { inner_type } => {
-            HMIRExprTypeKind::PointerTo(lower_type(context, inner_type)?)
+        HIRTypeKind::Aligned { inner, alignment } => {
+            let inner = lower_type(context, inner)?;
+            let alignment = match alignment {
+                HIRAlignment::Expr(expr) => lower_expr(context, expr)?,
+                HIRAlignment::Type(ty) => lower_type(context, ty)?,
+            };
+            HMIRExprTypeKind::Nominal(HMIRNominal::Aligned { inner, alignment })
         }
+        HIRTypeKind::PointerTo { inner_type, kind } => HMIRExprTypeKind::PointerTo {
+            inner: lower_type(context, inner_type)?,
+            kind: *kind,
+        },
         HIRTypeKind::Structured {
             name,
             attributes,
             fields,
         } => {
             let fields = lower_fields(context, fields)?;
-            let kind = HMIRExprTypeKind::Struct { fields };
+            let kind = HMIRExprTypeKind::Struct {
+                fields,
+                packed: attributes.packed,
+            };
             return lower_aggregate_type(context, name.as_ref(), kind, attributes, span);
         }
         HIRTypeKind::Union {
@@ -121,7 +147,10 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
             attributes,
         } => {
             let fields = lower_fields(context, fields)?;
-            let kind = HMIRExprTypeKind::Union { fields };
+            let kind = HMIRExprTypeKind::Union {
+                fields,
+                packed: attributes.packed,
+            };
             return lower_aggregate_type(context, name.as_ref(), kind, attributes, span);
         }
         HIRTypeKind::TaggedUnion {
@@ -129,7 +158,19 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
             attributes,
             variants,
         } => {
-            let fields = lower_fields(context, variants)?;
+            let fields = variants
+                .iter()
+                .map(|variant| {
+                    let name = variant.name.clone();
+                    Ok(match &variant.payload {
+                        Some(ty) => HMIRFieldDef::new(Some(name), lower_type(context, ty)?, None),
+                        None => {
+                            let void = context.type_ref(HMIRExprTypeKind::Void, &variant.range);
+                            HMIRFieldDef::payloadless(name, void)
+                        }
+                    })
+                })
+                .collect::<CHLResult<_>>()?;
             let kind = HMIRExprTypeKind::TaggedUnion { fields };
             return lower_aggregate_type(context, name.as_ref(), kind, attributes, span);
         }
@@ -139,7 +180,7 @@ fn lower_unqualified_type<'a>(context: &mut BodyLowering<'a>, ty: &'a HIRType) -
         },
     };
 
-    Ok(context.expr_type(kind, HMIRTypeSemantics::default(), None, span))
+    Ok(context.type_ref(kind, span))
 }
 
 fn lower_type_name(
@@ -163,14 +204,18 @@ fn lower_type_name(
 
 // The shape of a staged value: '^T', or a comptime function over code such as 'fn(^A) -> ^T'.
 // The result is listed by the type of code it carries; parameters are as declared.
-fn staged_signature(ty: &HIRType) -> Option<(Vec<&HIRType>, &HIRType)> {
+fn staged_signature(ty: &HIRType) -> Option<(Vec<&HIRType>, &HIRType, DeclaredContextuality)> {
     match &ty.kind {
-        HIRTypeKind::Staged(result) => Some((Vec::new(), result)),
+        HIRTypeKind::Staged(result, qualifier) => Some((Vec::new(), result, *qualifier)),
         HIRTypeKind::Function { prototype, .. } if !prototype.noreturn => {
-            let HIRTypeKind::Staged(result) = &prototype.return_type.kind else {
+            let HIRTypeKind::Staged(result, qualifier) = &prototype.return_type.kind else {
                 return None;
             };
-            Some((prototype.params.iter().map(|param| &param.ty).collect(), result))
+            Some((
+                prototype.params.iter().map(|param| &param.ty).collect(),
+                result,
+                *qualifier,
+            ))
         }
         _ => None,
     }
@@ -180,10 +225,11 @@ fn lower_staged_type<'a>(
     context: &mut BodyLowering<'a>,
     params: Vec<&'a HIRType>,
     result: &'a HIRType,
+    qualifier: DeclaredContextuality,
     span: &TokenRange,
 ) -> CHLResult<HMIRExprID> {
-    let kind = HMIRExprTypeKind::Staged(lower_type(context, result)?);
-    let result = context.expr_type(kind, HMIRTypeSemantics::default(), None, span);
+    let kind = HMIRExprTypeKind::Staged(lower_type(context, result)?, qualifier);
+    let result = context.type_ref(kind, span);
     if params.is_empty() {
         return Ok(result);
     }
@@ -195,7 +241,7 @@ fn lower_staged_type<'a>(
     let signature = HMIRFnSignature::new(stage, params, result, false, HMIRContract::default());
 
     let kind = HMIRExprTypeKind::Function { signature, decays: false };
-    Ok(context.expr_type(kind, HMIRTypeSemantics::default(), None, span))
+    Ok(context.type_ref(kind, span))
 }
 
 fn lower_function_type<'a>(
@@ -269,24 +315,34 @@ fn lower_aggregate_type(
     attributes: &HIRAggregateAttributes,
     span: &TokenRange,
 ) -> CHLResult<HMIRExprID> {
-    let move_semantics = match &attributes.copy_traits {
-        Some(source) => {
+    let copy_from = attributes
+        .copy_traits
+        .iter()
+        .map(|source| {
             let source = QualifiedName::new_raw(CHLIdent::from(source.as_str()));
-            HMIRDeclaredMove::CopyTraits(lower_type_name(context, &source, None, span)?)
-        }
-        None => HMIRDeclaredMove::Explicit(match attributes.semantics {
+            lower_type_name(context, &source, None, span)
+        })
+        .collect::<CHLResult<Vec<_>>>()?;
+    let explicit = HMIRTypeTraits {
+        move_semantics: match attributes.semantics {
             HIRMoveSemantics::POD => HMIRMoveSemantics::POD,
             HIRMoveSemantics::Nocopy => HMIRMoveSemantics::Nocopy,
             HIRMoveSemantics::Nodrop => HMIRMoveSemantics::Nodrop,
-        }),
-    };
-    let semantics = HMIRTypeSemantics {
-        constant: false,
-        volatile: false,
+        },
         unsafe_move: attributes.unsafe_move,
         comptime: attributes.comptime,
-        move_semantics,
+        contextual: Default::default(),
+    };
+    let traits = HMIRDeclaredTraits {
+        explicit,
+        copy_from,
     };
 
-    Ok(context.expr_type(kind, semantics, name, span))
+    Ok(context.expr_type(
+        kind,
+        HMIRTypeQualifiers::default(),
+        traits,
+        name,
+        span,
+    ))
 }

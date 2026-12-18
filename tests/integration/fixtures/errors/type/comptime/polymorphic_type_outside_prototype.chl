@@ -1,0 +1,4 @@
+comptime type State = struct : @comptime { ^int initial; };
+comptime -type Invalid = State;
+
+int main() => 0;

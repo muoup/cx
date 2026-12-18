@@ -1,0 +1,21 @@
+/* CHL-ERROR: error[T0013]: cannot convert '+type' to 'type' */
+/* CHL-ERROR: field 'initial' has contextual type */
+
+comptime type Carrier(type S) = @strong struct : @comptime { ^S initial; };
+
+comptime auto pack(type S = _, ^S value) -> Carrier(S) {
+    return { .initial = value };
+}
+
+comptime auto wrap(^int value) -> Carrier(int) => pack(value);
+
+comptime ^void visit(^int value) => emit .{
+    comptime wrap(value);
+};
+
+int read(int n) {
+    visit(emit n);
+    return 0;
+}
+
+int main() { return read(1); }

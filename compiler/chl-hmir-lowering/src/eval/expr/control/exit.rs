@@ -7,22 +7,18 @@ use chl_log::{
     CHLResult,
     catalogue::{self, typecheck},
 };
-use chl_mir::MIRInstructionKind;
 use chl_tokens::TokenRange;
 
 use super::defer;
 use crate::{
     emit,
-    env::function::{
-        FnContext, LocalLoweringContext,
-        runtime::{Emission, Exit},
-    },
+    env::function::{FnContext, LocalLoweringContext, runtime::Exit},
     eval::{
         EvalResult,
         call::contract,
         coerce, deduce, eval_expected, eval_type,
         flow::{self, ComptimeStop, EvalExit, Evaluation},
-        types,
+        staged, types,
     },
     log::hmir_error,
     value::{self, HMIRValue},
@@ -37,10 +33,34 @@ pub(super) fn eval_return(
     if deferred(context) {
         return Err(hmir_error(span, &typecheck::DEFER_JUMP, "return".into()).into());
     }
-    if context.is_unevaluated() {
+    let inline = match context.context() {
+        FnContext::Runtime(runtime) => runtime.inline_target(body.id())
+            .map(|depth| (Some(depth), runtime.scopes().control(depth).yield_type())),
+        FnContext::Comptime(frame) => frame.inline_result(body.id()).map(|ty| (None, Some(ty))),
+    };
+    if let Some((depth, expected)) = inline {
+        let value = match value {
+            Some(value) => eval_expected(context, body, value, expected)?.complete(context, body, expected)?,
+            None => value::unit(context.env()),
+        };
+        let value = match expected {
+            Some(ty) => coerce::implicit::standard(context, value, ty, span)?,
+            None => value,
+        };
+        return match depth {
+            Some(depth) => yield_value(context, depth, value, span),
+            None => Err(EvalExit::stop(ComptimeStop::Return { value, span: span.clone() })),
+        };
+    }
+    check_jump(context, 0, span, "return")?;
+    if context.expectations().is_unevaluated() {
+        if let Some(value) = value
+            && context.expectations().requires_constexpr()
+        {
+            eval_return_operand(context, body, value)?;
+        }
         return flow::diverged();
     }
-    contained(context, 0, span, "return")?;
     let value = value.map(|value| eval_return_operand(context, body, value)).transpose()?;
     return_value(context, body, value, true, span)
 }
@@ -73,10 +93,13 @@ pub(super) fn eval_yield(
         FnContext::Comptime(comptime) => comptime.yield_target(),
     };
     let Some(expected) = target else {
+        staged::record_escape(context, 0, "yield", span);
         return untargeted(context, span, "yield", "a yielding expression");
     };
     let value = match value {
-        Some(value) => match eval_expected(context, body, value, expected)? {
+        Some(value) => match eval_expected(context, body, value, expected)?
+            .try_complete(context, body, expected)?
+        {
             Evaluation::Incomplete(pending) => Evaluation::Incomplete(pending.yielding()),
             value => value,
         },
@@ -86,18 +109,28 @@ pub(super) fn eval_yield(
     value.and_then(context, body, move |context, _, value| {
         let value = coerce::promotion::std_rvalue(context, value, &span)?;
         if !context.is_runtime() {
-            return Err(EvalExit::Stop(ComptimeStop::Yield(value).into()));
+            return Err(EvalExit::stop(ComptimeStop::Yield(value)));
         }
         let depth = context
             .runtime()
             .yield_target(origin)
             .expect("yield has a target");
-        defer::leave(context, depth + 1, &span)?;
-        let runtime = context.runtime_mut();
-        runtime.yield_value(depth, value);
-        runtime.set_emission(Emission::Suppressed);
-        flow::diverged()
+        staged::record_escape(context, depth, "yield", &span);
+        yield_value(context, depth, value, &span)
     })
+}
+
+fn yield_value(
+    context: &mut LocalLoweringContext,
+    depth: usize,
+    value: HMIRValue,
+    span: &TokenRange,
+) -> EvalResult<Evaluation<HMIRValue>> {
+    defer::leave(context, depth + 1, span)?;
+    let runtime = context.runtime_mut();
+    runtime.yield_value(depth, value);
+    runtime.terminate();
+    flow::diverged()
 }
 
 pub(super) fn eval_loop_exit(
@@ -106,35 +139,39 @@ pub(super) fn eval_loop_exit(
     stop: ComptimeStop,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     if !context.is_runtime() {
-        return Err(EvalExit::Stop(stop.into()));
+        return Err(EvalExit::stop(stop));
     }
     let breaks = matches!(stop, ComptimeStop::Break);
     let exit = context.runtime().target(|scope| match breaks {
         true => scope.exit().map(Exit::break_block),
         false => scope.exit().and_then(Exit::continue_block),
     });
+    let jump = if breaks { "break" } else { "continue" };
     let Some((depth, target)) = exit else {
+        staged::record_escape(context, 0, jump, span);
         return match breaks {
             true => untargeted(context, span, "break", "a loop or switch"),
             false => untargeted(context, span, "continue", "a loop"),
         };
     };
-    contained(context, depth, span, if breaks { "break" } else { "continue" })?;
-    defer::leave(context, depth, span)?;
+    check_jump(context, depth, span, jump)?;
+    if !context.expectations().is_unevaluated() {
+        defer::leave(context, depth, span)?;
+    }
     emit::runtime::flow::jump(context, target, span);
     flow::diverged()
 }
 
-// A jump to the scope at 'depth' may not leave a quote that was spliced without '!'
-pub(super) fn contained(
-    context: &LocalLoweringContext,
+pub(super) fn check_jump(
+    context: &mut LocalLoweringContext,
     depth: usize,
     span: &TokenRange,
-    jump: &str,
+    jump: &'static str,
 ) -> CHLResult<()> {
     match context.context() {
-        FnContext::Runtime(runtime) if !context.is_unevaluated() && runtime.sealed_past(depth) => {
-            Err(hmir_error(span, &typecheck::ESCAPING_SPLICE, jump.into()))
+        FnContext::Runtime(_) => {
+            staged::record_escape(context, depth, jump, span);
+            Ok(())
         }
         FnContext::Comptime(comptime) if comptime.quoting() => {
             Err(hmir_error(span, &catalogue::mir::COMPTIME_CONTROL_ESCAPE, ()))
@@ -147,14 +184,14 @@ fn deferred(context: &LocalLoweringContext) -> bool {
     matches!(context.context(), FnContext::Runtime(runtime) if runtime.deferred())
 }
 
-// A dry run has no targets to leave to, so an exit only marks its code as diverging
+// An unevaluated operand has no targets to leave to, so an exit only marks its code as diverging
 fn untargeted(
     context: &LocalLoweringContext,
     span: &TokenRange,
     jump: &str,
     required: &str,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    if context.is_unevaluated() {
+    if context.expectations().is_unevaluated() {
         return flow::diverged();
     }
     if deferred(context) {
@@ -173,13 +210,13 @@ fn return_type(
     body: &HMIRBodyContext,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRTypeID>> {
+    if let Some(ty) = context.return_type() {
+        return Ok(Evaluation::Ready(ty));
+    }
     let Some(signature) = context.signature() else {
         return Err(hmir_error(span, &catalogue::mir::COMPTIME_CONTROL_ESCAPE, ()).into());
     };
-    match context.return_type() {
-        Some(ty) => Ok(Evaluation::Ready(ty)),
-        None => eval_type(context, body, *signature.return_type()),
-    }
+    eval_type(context, body, *signature.return_type())
 }
 
 // Always stops evaluation: a runtime return diverges, and a comptime return carries its value to the caller
@@ -210,16 +247,11 @@ pub(crate) fn return_value(
 
     if !context.is_runtime() {
         let value = value.unwrap_or_else(|| value::unit(context.env()).with_ty(ty));
-        return Err(EvalExit::Stop(ComptimeStop::Return(value).into()));
+        return Err(EvalExit::stop(ComptimeStop::Return { value, span: span.clone() }));
     }
     contract::exit(context, value.as_ref(), span)?;
     defer::leave(context, 0, span)?;
-    let value = value
-        .map(|value| emit::runtime::value(context, &value, span))
-        .transpose()?;
-    context
-        .runtime_mut()
-        .emit(MIRInstructionKind::Return { value }, span.clone());
+    emit::runtime::flow::ret(context, value.as_ref(), span)?;
     flow::diverged()
 }
 
@@ -237,8 +269,8 @@ pub(crate) fn fallthrough(
             return_value(context, body, Some(Evaluation::Ready(zero)), false, span)
         }
         kind if !matches!(kind, HMIRTypeKind::Unreachable)
-            && context.env().settings().require_explicit_return()
-            && context.runtime().builder().current_block_reachable() =>
+            && context.env().config.strict_flags.explicit_return
+            && emit::runtime::flow::is_reachable(context) =>
         {
             let name = context
                 .runtime()
@@ -249,9 +281,7 @@ pub(crate) fn fallthrough(
             Err(hmir_error(span, &catalogue::mir::FUNCTION_RETURN, name).into())
         }
         _ => {
-            context
-                .runtime_mut()
-                .emit(MIRInstructionKind::Unreachable, span.clone());
+            emit::runtime::flow::unreachable(context, span);
             flow::diverged()
         }
     }

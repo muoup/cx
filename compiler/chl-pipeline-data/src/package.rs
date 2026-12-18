@@ -17,6 +17,8 @@ pub struct PackageId(u32);
 
 impl PackageId {
     pub const STD: Self = Self(0);
+    pub const CORE: Self = Self(1);
+    pub const CORE_ADAPTER: Self = Self(2);
 }
 
 #[derive(Debug, Clone)]
@@ -60,14 +62,39 @@ pub struct Packages {
 }
 
 impl Packages {
-    pub fn new(defines: Vec<(String, String)>) -> Self {
+    pub fn new(defines: Vec<(String, String)>, core_adapter: Option<PathBuf>) -> Self {
         let std = CHLIdent::new("std");
+        let core = CHLIdent::new("core");
+        let adapter = CHLIdent::new("core_adapter");
+        let adapter_root = core_adapter
+            .unwrap_or_else(|| PathBuf::from(chl_library_directory("core/adapters/hosted")));
         Self {
-            packages: vec![Package {
-                mounts: vec![(std.clone(), PackageId::STD)],
-                defines,
-                ..Package::new(Some(std), PathBuf::from(chl_library_directory("std")))
-            }],
+            packages: vec![
+                Package {
+                    mounts: vec![
+                        (std.clone(), PackageId::STD),
+                        (core.clone(), PackageId::CORE),
+                    ],
+                    defines: defines.clone(),
+                    ..Package::new(Some(std), PathBuf::from(chl_library_directory("std")))
+                },
+                Package {
+                    mounts: vec![
+                        (core.clone(), PackageId::CORE),
+                        (adapter.clone(), PackageId::CORE_ADAPTER),
+                    ],
+                    defines: defines.clone(),
+                    ..Package::new(Some(core.clone()), PathBuf::from(chl_library_directory("core")))
+                },
+                Package {
+                    mounts: vec![
+                        (adapter.clone(), PackageId::CORE_ADAPTER),
+                        (core, PackageId::CORE),
+                    ],
+                    defines,
+                    ..Package::new(Some(adapter), adapter_root)
+                },
+            ],
         }
     }
 
@@ -75,10 +102,14 @@ impl Packages {
         source_root: PathBuf,
         includes: Vec<IncludeRoot>,
         defines: Vec<(String, String)>,
+        core_adapter: Option<PathBuf>,
     ) -> (Self, PackageId) {
-        let mut packages = Self::new(defines.clone());
+        let mut packages = Self::new(defines.clone(), core_adapter);
         let root = packages.push(Package {
-            mounts: vec![(CHLIdent::new("std"), PackageId::STD)],
+            mounts: vec![
+                (CHLIdent::new("std"), PackageId::STD),
+                (CHLIdent::new("core"), PackageId::CORE),
+            ],
             includes,
             defines,
             ..Package::new(None, source_root)

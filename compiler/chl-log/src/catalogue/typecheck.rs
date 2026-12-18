@@ -49,7 +49,7 @@ define_errors! {
     LOCAL_VARIABLE_REQUIRED: String = "T0027" => |feature| format!("{feature} only accepts locally defined variables");
     UNSAFE_OPERATION: String = "T0028" => |feature| format!("{feature} is unsafe and so cannot be used in safe contexts, wrap this expression in an `@unsafe` block to bypass this restriction");
     FIELD_TRAIT: (String, String, String) = "T0029" => |(field, field_trait, required)| format!("aggregate containing {field_trait} field '{field}' must also be marked as {required}");
-    ADOPT_DECLARATION: () = "T0030" => |()| "@adopt can only initialize a variable declaration".into();
+    ADOPT_DECLARATION: () = "T0030" => |()| "@ownership.adopt can only initialize a variable declaration".into();
     UNPACK_REQUIRED_FIELD: (String, String) = "T0031" => |(owner, field)| format!("@unpack of '{owner}' must bind @nodrop field '{field}'");
     UNREACHABLE_MATCH_ARM: () = "T0032" => |_| "unreachable match arm: this pattern is already covered by a previous arm".into();
     NONEXHAUSTIVE_MATCH: Option<String> = "T0033" => |missing| {
@@ -60,7 +60,7 @@ define_errors! {
         message.push_str("; add the missing arms or a catch-all binding such as '_ => ...'");
         message
     };
-    MATCH_PAYLOAD_BINDING: (String, String) = "T0034" => |(variant, owner)| format!("variant '{variant}' of tagged union '{owner}' has a non-void type, but no inner name was provided in the pattern");
+    MATCH_PAYLOAD_BINDING: (String, String) = "T0034" => |(variant, owner)| format!("variant '{variant}' of tagged union '{owner}' requires a payload pattern");
     INVALID_PATTERN: () = "T0035" => |()| "pattern does not fit the matched value".into();
     MISSING_YIELD: String = "T0036" => |subject| format!("{subject} must yield a value on every path");
     MIXED_YIELDS: (Option<String>, Option<String>) = "T0037" => |(expected, found)| {
@@ -118,6 +118,13 @@ define_errors! {
     FLEXIBLE_ARRAY_NESTING: (String, String) = "T0078" => |(ty, position)| format!("'{ty}' has a flexible array member and cannot be {position}");
     UNTRACKED_NODROP_DROP: String = "T0079" => |ty| format!("cannot drop or replace a value of @nodrop type '{ty}' without tracked liveness");
     ENUM_MEMBER_RANGE: String = "T0080" => |value| format!("enum member value {value} does not fit its underlying type");
+    CONTEXTUAL_CODE: String = "T0082" => |ty| format!("comptime-only type '{ty}' cannot be used in contextual code");
+    DIRECT_EMIT: () = "T0081" => |()| "an 'emit' expression is used directly as a runtime value".into();
+    INVALID_ALIGNMENT: String = "T0083" => |reason| format!("invalid alignment: {reason}");
+    WEAKER_ALIGNMENT: (usize, usize) = "T0084" => |(requested, natural)| format!("requested alignment {requested} is less than natural alignment {natural}");
+    OVERALIGNED_ARRAY_ELEMENT: (usize, usize) = "T0085" => |(size, alignment)| format!("array element size ({size}) is not a multiple of its alignment ({alignment})");
+    PACKED_FIELD_REFERENCE: String = "T0086" => |usage| format!("cannot {usage} a field of a packed aggregate");
+    BITFIELD_ALIGNMENT: () = "T0087" => |()| "alignas cannot be applied to a bitfield".into();
 
     COMPTIME_INTERPRETATION: String = "T0074" => |action| format!("failure during comptime evaluation: {action}");
 

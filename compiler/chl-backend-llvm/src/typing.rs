@@ -6,7 +6,7 @@ use chl_lmir::{
     LMIRFunctionPrototype, LMIRFunctionSignature, LMIRParameterABI, LMIRReturnABI, LinkageType,
 };
 use chl_log::catalogue::backend as catalogue;
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use inkwell::AddressSpace;
 use inkwell::attributes::AttributeLoc;
 use inkwell::context::Context;
@@ -119,28 +119,21 @@ pub(crate) fn bc_llvm_type<'a>(context: &'a Context, ty: &LMIRType) -> LLVMResul
             }
 
             let struct_def = context.opaque_struct_type(struct_name.as_str());
-            struct_def.set_body(type_s.as_slice(), false);
+            struct_def.set_body(type_s.as_slice(), true);
 
             return Ok(struct_def.as_any_type_enum());
         }
 
         LMIRTypeKind::Opaque { bytes }
             if *bytes == ArchitectureConfig::native().pointer_size()
-                && usize::from(ty.alignment)
-                    == ArchitectureConfig::native().pointer_alignment() =>
+                && ty.alignment as usize == ArchitectureConfig::native().pointer_alignment() =>
         {
             context.ptr_type(AddressSpace::from(0)).as_any_type_enum()
         }
-        LMIRTypeKind::Opaque { bytes } => {
-            // Made of integers as wide as its alignment, so that LLVM places it where LMIR does.
-            let (unit, width) = match usize::from(ty.alignment) {
-                2 if bytes.is_multiple_of(2) => (context.i16_type(), 2),
-                4 if bytes.is_multiple_of(4) => (context.i32_type(), 4),
-                8 if bytes.is_multiple_of(8) => (context.i64_type(), 8),
-                _ => (context.i8_type(), 1),
-            };
-            unit.array_type((*bytes / width) as u32).as_any_type_enum()
-        }
+        LMIRTypeKind::Opaque { bytes } => context
+            .i8_type()
+            .array_type(*bytes as u32)
+            .as_any_type_enum(),
     })
 }
 
@@ -276,7 +269,6 @@ pub(crate) fn convert_linkage(linkage: LinkageType) -> Linkage {
     match linkage {
         LinkageType::ODR => Linkage::LinkOnceODR,
         LinkageType::Static => Linkage::Internal,
-        LinkageType::Standard => Linkage::External,
-        LinkageType::External => Linkage::ExternalWeak,
+        LinkageType::Standard | LinkageType::External => Linkage::External,
     }
 }

@@ -1,7 +1,5 @@
 use crate::{
-    MIRIntType,
-    ty::{MIRFloatType, MIRTypeID},
-    value::{MIRGlobalRef, MIRPlaceID, MIRTarget, MIRValue},
+    MIRIntType, ty::{MIRFloatType, MIRTypeID}, value::{MIRGlobalRef, MIRPlaceID, MIRTarget, MIRValue},
 };
 
 #[derive(Debug, Clone)]
@@ -385,6 +383,7 @@ pub enum MIRInternalIntrinsic {
     Assume {
         condition: MIRValue,
     },
+    Trap,
 }
 
 #[derive(Debug, Clone)]
@@ -518,7 +517,9 @@ impl MIRIntrinsic {
                 | MIRInternalIntrinsic::ArrayAddress { out, .. }
                 | MIRInternalIntrinsic::StringAddress { out, .. }
                 | MIRInternalIntrinsic::Bitcast { out, .. } => Some(out),
-                MIRInternalIntrinsic::Assert { .. } | MIRInternalIntrinsic::Assume { .. } => None,
+                MIRInternalIntrinsic::Assert { .. }
+                | MIRInternalIntrinsic::Assume { .. }
+                | MIRInternalIntrinsic::Trap => None,
             },
             Self::VA(op) => match op {
                 MIRVAIntrinsic::VaArg { out, .. } => Some(out),

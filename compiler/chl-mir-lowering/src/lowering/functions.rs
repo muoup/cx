@@ -5,7 +5,8 @@ use chl_lmir::{
 };
 use chl_log::CHLResult;
 use chl_mir::ty::layout::calculate_type_layout;
-use chl_mir::{MIRBody, MIRFunction};
+use chl_mir::{MIRBody, MIRFunction, MIRInstructionKind, MIRInternalIntrinsic, MIRIntrinsic};
+use rustc_hash::FxHashSet;
 
 use crate::context::{FunctionContext, GlobalContext, block_id};
 
@@ -17,7 +18,7 @@ pub(super) fn lower_function<'mir>(
     function: &'mir MIRFunction,
     body: &'mir MIRBody,
 ) -> CHLResult<LMIRFunction> {
-    let prototype = convert_prototype(function.prototype(), global.unit.types());
+    let prototype = convert_prototype(function.prototype(), global);
     let mut context = FunctionContext::new(global, function, body, prototype);
     
     for (id, block) in body.blocks() {
@@ -31,6 +32,17 @@ pub(super) fn lower_function<'mir>(
         });
     }
     
+    let addressed_places: FxHashSet<_> = body
+        .blocks()
+        .flat_map(|(_, block)| block.instructions())
+        .filter_map(|instruction| match &instruction.kind {
+            MIRInstructionKind::IntrinsicOp(MIRIntrinsic::Internal(
+                MIRInternalIntrinsic::PlaceAddress { place, .. },
+            )) => Some(*place),
+            _ => None,
+        })
+        .collect();
+
     context.current_block = context.block_indices[&body.entry()];
     for (id, place) in body.places() {
         let address = if place.adopted() {
@@ -38,6 +50,8 @@ pub(super) fn lower_function<'mir>(
                 register: LMIRRegister::new(format!("mir.place.{}", id.index())),
                 ty: context.pointer(),
             }
+        } else if context.ty(place.ty()).is_void() && !addressed_places.contains(&id) {
+            LMIRValue::NULL
         } else {
             memory::allocate(&mut context, place.ty())
         };
@@ -72,6 +86,7 @@ fn lower_parameters(context: &mut FunctionContext<'_, '_>) {
                             memory: destination,
                             value: LMIRValue::ParameterRef(abi_index),
                             ty: slot.ty,
+                            volatile: false,
                         },
                     );
                     abi_index += 1;
@@ -87,6 +102,7 @@ fn lower_parameters(context: &mut FunctionContext<'_, '_>) {
                         src: LMIRValue::ParameterRef(abi_index),
                         size: context.integer(size as i128, LMIRIntegerType::I64),
                         alignment,
+                        volatile: false,
                     },
                 );
                 abi_index += 1;

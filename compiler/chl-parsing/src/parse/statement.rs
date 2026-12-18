@@ -65,6 +65,10 @@ fn parse_item(data: &mut ParserData, allow_declaration: bool) -> CHLResult<HIREx
         keyword!(If) => return parse_if(data, start),
         keyword!(Switch) => return parse_switch(data, start),
         keyword!(Match) => return parse_keyword_expr(data, KeywordType::Match),
+        keyword!(Comptime) if peek_kind!(data.tokens, keyword!(If) | keyword!(Match)) => {
+            let expr = Box::new(parse_item(data, false)?);
+            return Ok(data.expr_from(start, HIRExprKind::Comptime { expr }));
+        }
         keyword!(While) => return data.with_name_scope(|data| parse_while(data, start)),
         keyword!(Do) => return data.with_name_scope(|data| parse_do_while(data, start)),
         keyword!(For) => return data.with_name_scope(|data| parse_for(data, start)),
@@ -256,16 +260,21 @@ fn parse_declaration(data: &mut ParserData) -> CHLResult<HIRExpression> {
                     ty.clone(),
                     name.clone(),
                     false,
-                    super::types::ParsedSpecifiers { linkage, ..specifiers },
-                    data.symbol_naming,
+                    super::types::ParsedSpecifiers {
+                        linkage,
+                        ..specifiers.clone()
+                    },
                 )? {
                     data.note_local_name(name, LocalName::Value);
-                    super::functions::linkage::resolve(data, &mut prototype, false);
-                    data.add_stmt(HIRStmt::FunctionDefinition {
-                        prototype,
-                        visibility: data.visibility,
-                        body: None,
-                    });
+                    let naming = super::functions::linkage::resolve(data, &mut prototype, false);
+                    data.add_declaration(
+                        HIRStmt::FunctionDefinition {
+                            prototype: Box::new(prototype),
+                            body: None,
+                        },
+                        naming,
+                        false,
+                    );
                     data.pop_comma_mode();
                     return Ok(HIRExprKind::Void.into_expr(
                         start_index,
@@ -275,6 +284,24 @@ fn parse_declaration(data: &mut ParserData) -> CHLResult<HIRExpression> {
                 }
             }
 
+            let mut noreturn = specifiers.noreturn;
+            let mut section = specifiers.section.clone();
+            let mut trailing_alignments = Vec::new();
+            super::types::parse_trailing_decl_attrs(
+                data,
+                &mut noreturn,
+                &mut section,
+                &mut trailing_alignments,
+            )?;
+            let ty = super::types::apply_alignments(ty, &trailing_alignments);
+            if section.is_some() && specifiers.linkage != LinkageMode::Static {
+                let range = data.token_range(start_index, data.tokens.index);
+                return crate::log::parse_underline_error(
+                    &INVALID_CONTEXT,
+                    ("section attribute".into(), "a non-static local variable".into()),
+                    &range,
+                );
+            }
             data.note_local_name(name.clone(), LocalName::Value);
             let initial_value = parse_variable_initializer(data)?.map(Box::new);
 
@@ -284,6 +311,7 @@ fn parse_declaration(data: &mut ParserData) -> CHLResult<HIRExpression> {
                     name,
                     initial_value,
                     linkage: specifiers.linkage,
+                    section,
                 }
                 .into_expr(
                     start_index,

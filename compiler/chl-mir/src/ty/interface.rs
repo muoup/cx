@@ -1,6 +1,6 @@
 use rustc_hash::FxHashSet;
 
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 
 use crate::ty::{
     MIRType, MIRTypeID, MIRTypeKind,

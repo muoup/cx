@@ -2,7 +2,7 @@
 
 The test workspace is split into separate crates so fast correctness tests and deliberate benchmark workloads have independent entry points.
 
-`integration` owns the generated Cargo test suite. Its fixtures retain the existing compile-only, diagnostic, and end-to-end categories under `integration/fixtures`.
+`integration` owns the generated Cargo test suite. Its fixtures live under `integration/fixtures` split into `c-parity`, `chl-e2e`, `compile-only`, `errors/{parse,type,analysis,runtime}`, and `projects`.
 
 `benchmarks` owns the custom two-stage benchmark runner. It measures each build in a fresh temporary directory, then measures repeated runs of the last of those builds. Run it with:
 
@@ -34,4 +34,4 @@ Short output expectations can live beside the source. `CHL-STDOUT` starts an exa
 /* CHL-STDOUT-NEXT: A second line */
 ```
 
-The legacy `.chl-output` sidecar remains supported for fixtures that have not been migrated. Non-empty inline sequences add a final newline by default; append `[no-final-newline]` to the final directive when the program intentionally leaves stdout unterminated. An empty `CHL-STDOUT:` directive expects no stdout.
+Non-empty inline sequences add a final newline by default; append `[no-final-newline]` to the final directive when the program intentionally leaves stdout unterminated. An empty `CHL-STDOUT:` directive expects no stdout.

@@ -9,5 +9,5 @@ index_vec = { workspace = true }
 speedy = { workspace = true }
 
 chl-util = { path = "../chl-util" }
-chl-target = { path = "../chl-target" }
+chl-compile-config = { path = "../chl-compile-config" }
 chl-tokens = { path = "../chl-tokens" }

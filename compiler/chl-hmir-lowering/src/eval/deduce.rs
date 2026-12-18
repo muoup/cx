@@ -5,19 +5,25 @@ pub(crate) mod signature;
 pub(crate) use super::flow::{Incomplete, IncompleteReason};
 pub(crate) use super::subject::{detached, placeholder, shadowed, subject, typed};
 pub(crate) use arguments::{
-    Deduction, Pending, blocking, generated, generates_type, infer, infer_from_types, undeduced,
+    Deduction, Pending, bind, blocking, generated, generates_type, infer, infer_from_types,
+    undeduced,
 };
 
 use chl_hmir::{
     HMIRBodyContext,
     expr::HMIRExprID,
-    ty::{HMIRExprType, HMIRTypeID, HMIRTypeKind, HMIRUndefined, context::HMIRTypeContext},
+    ty::{
+        Contextuality, HMIRExprType, HMIRNominal, HMIRType, HMIRTypeID, HMIRTypeKind,
+        HMIRUndefined,
+        aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
+        context::HMIRTypeContext,
+    },
 };
 use chl_log::catalogue::typecheck;
 use chl_tokens::TokenRange;
 
 use crate::{
-    env::{function::LocalLoweringContext, resolver::demand},
+    env::function::LocalLoweringContext,
     eval::{EvalResult, call, coerce, flow::Evaluation, name::type_value, types},
     log::hmir_error,
     value::{self, HMIRValue, immediate::HMIRImmValue},
@@ -28,7 +34,7 @@ pub(crate) fn type_result(
     ty: HMIRTypeID,
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let value = type_value(context, ty, span)?;
+    let value = type_value(context, ty, span);
     Ok(match array_bound(context, ty, span) {
         Some(bound) => Evaluation::Incomplete(
             bound.project(move |ty| HMIRValue::new(value.ty(), HMIRImmValue::Type(ty))),
@@ -91,7 +97,7 @@ pub(crate) fn hole_bound(
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let undefined = types::undefined_array(context, body, ty, element)?;
-    let universe = type_value(context, undefined, span)?.ty();
+    let universe = type_value(context, undefined, span).ty();
     let pending =
         array_bound(context, undefined, span).expect("an undefined array has a bound to infer");
     Ok(Evaluation::Incomplete(pending.without_fallback().project(
@@ -109,18 +115,9 @@ pub(crate) fn eval_hole(
         span,
         IncompleteReason::ExpectedType,
         None,
-        move |context, _, expected| Ok(Evaluation::Ready(type_constant(context, expected, &hole))),
+        move |context, _, expected| Ok(Evaluation::Ready(type_value(context, expected, &hole))),
     );
     Ok(Evaluation::Incomplete(incomplete))
-}
-
-pub(super) fn type_constant(
-    context: &mut LocalLoweringContext,
-    ty: HMIRTypeID,
-    span: &TokenRange,
-) -> HMIRValue {
-    let universe = types::universe(context.env_mut(), span);
-    HMIRValue::new(universe, HMIRImmValue::Type(ty))
 }
 
 // Completes an evaluation from the type expected of it, unless a type is expected and the evaluation describes one
@@ -132,7 +129,7 @@ pub(crate) fn complete(
     span: &TokenRange,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     match expected {
-        Some(expected) if matches!(context.env().resolve_kind(expected), HMIRTypeKind::Type) => {
+        Some(expected) if matches!(context.env().resolve_kind(expected), HMIRTypeKind::Type(_)) => {
             apply_type(context, body, evaluation, span)
         }
         _ => evaluation.try_complete(context, body, expected),
@@ -170,13 +167,21 @@ pub(crate) fn described_type(
         None,
         value::as_type,
         move |context, _, value, _| {
+            let value = match *context.env().resolve_kind(context.env().referent(value.ty())) {
+                HMIRTypeKind::Staged(inner, Contextuality::Independent)
+                    if matches!(context.env().resolve_kind(inner), HMIRTypeKind::Type(_)) =>
+                {
+                    coerce::implicit::standard(context, value, inner, &span)?
+                }
+                _ => value,
+            };
             let subject = context.env().referent(value.ty());
             let described = match context.env().resolve_kind(subject) {
-                HMIRTypeKind::Type if subject != value.ty() => {
+                HMIRTypeKind::Type(_) if subject != value.ty() => {
                     let value = coerce::promotion::reference_load(context, value, subject, &span)?;
                     value::as_type(&value)
                 }
-                HMIRTypeKind::Type => value::as_type(&value),
+                HMIRTypeKind::Type(_) => value::as_type(&value),
                 _ => None,
             };
             let Some(ty) = described else {
@@ -186,7 +191,26 @@ pub(crate) fn described_type(
                 );
                 return Err(hmir_error(&span, &typecheck::EXPECTED_TYPE, found).into());
             };
-            demand::prepare(context.env_mut(), ty)?;
+            let ty = if let HMIRTypeKind::Type(mode) = *context.env().resolve_kind(subject)
+                && mode == Contextuality::Contextual
+                && !types::contextual(context.env(), ty)
+            {
+                types::realize_type(
+                    context.env_mut(),
+                    HMIRType::new(
+                        HMIRTypeKind::Nominal(HMIRNominal::Qualified(ty)),
+                        HMIRTypeQualifiers::default(),
+                        HMIRTypeTraits {
+                            contextual: mode,
+                            ..Default::default()
+                        },
+                        span.clone(),
+                        None,
+                    ),
+                )
+            } else {
+                ty
+            };
             Ok(match array_bound(context, ty, &span) {
                 Some(bound) => Evaluation::Incomplete(bound),
                 None => Evaluation::Ready(ty),

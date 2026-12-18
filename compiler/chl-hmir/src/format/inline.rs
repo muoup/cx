@@ -3,7 +3,8 @@ use std::fmt;
 use crate::expr::{
     HMIRExprID, HMIRExprKind,
     aggregate::{HMIRAggregateOp, HMIRPattern},
-    op::HMIROp,
+    builtin::HMIRBuiltinOp,
+    op::{HMIROp, HMIRStageOp},
 };
 
 use super::{
@@ -41,14 +42,16 @@ impl BodyPrinter<'_> {
                 )
             })
             .to_string(),
+            HMIRExprKind::BindType { local, ty } => {
+                format!("bind {} = {}", self.local(*local), self.inline(*ty))
+            }
             HMIRExprKind::ScopeAccess { base, member } => {
                 format!("{}::{member}", self.inline(*base))
             }
             HMIRExprKind::Comptime(inner) => format!("comptime({})", self.inline(*inner)),
             HMIRExprKind::Piped(value) => format!("piped({})", self.inline(*value)),
-            HMIRExprKind::Splice { quote, args } => {
-                let args = args.iter().map(|arg| self.inline(*arg)).collect::<Vec<_>>();
-                format!("splice({})({})", self.inline(*quote), args.join(", "))
+            HMIRExprKind::Op(HMIROp::StageOp(HMIRStageOp::Reify { signature, value })) => {
+                format!("reify({}, {})", self.inline(*signature), self.inline(*value))
             }
             HMIRExprKind::Call {
                 callee,
@@ -62,11 +65,6 @@ impl BodyPrinter<'_> {
                 let args = args.chain(named).collect::<Vec<_>>();
                 let rendered = render_args(&args, &mut |id, _| self.inline(id));
                 format!("{}({})", self.inline(*callee), rendered.join(", "))
-            }
-            HMIRExprKind::Intrinsic(intrinsic) => {
-                let args = self.intrinsic_args(intrinsic);
-                let rendered = render_args(&args, &mut |id, _| self.inline(id));
-                format!("{}({})", intrinsic.path(), rendered.join(", "))
             }
             HMIRExprKind::Op(op) if self.is_place(op) => {
                 self.place_with(id, &mut |id| self.inline(id))
@@ -83,8 +81,7 @@ impl BodyPrinter<'_> {
     pub(super) fn is_place(&self, op: &HMIROp) -> bool {
         matches!(
             op,
-            HMIROp::AddressOf(_)
-                | HMIROp::Dereference(_)
+            HMIROp::BuiltinOp(HMIRBuiltinOp::AddressOf { .. } | HMIRBuiltinOp::Dereference(_))
                 | HMIROp::AggregateOp(
                     HMIRAggregateOp::Member { .. } | HMIRAggregateOp::Index { .. }
                 )
@@ -100,15 +97,24 @@ impl BodyPrinter<'_> {
             return value(id);
         };
         match op {
-            HMIROp::AggregateOp(HMIRAggregateOp::Member { base, name }) => {
-                format!("{}.{name}", self.place_base(*base, value))
+            HMIROp::AggregateOp(HMIRAggregateOp::Member {
+                base,
+                name,
+                indirect,
+            }) => {
+                let op = if *indirect { "->" } else { "." };
+                format!("{}{op}{name}", self.place_base(*base, value))
             }
             HMIROp::AggregateOp(HMIRAggregateOp::Index { base, index }) => {
                 let base = self.place_base(*base, value);
                 format!("{base}[{}]", value(*index))
             }
-            HMIROp::Dereference(pointer) => format!("*{}", value(*pointer)),
-            HMIROp::AddressOf(place) => format!("&{}", self.place_with(*place, value)),
+            HMIROp::BuiltinOp(HMIRBuiltinOp::Dereference(pointer)) => {
+                format!("*{}", value(*pointer))
+            }
+            HMIROp::BuiltinOp(HMIRBuiltinOp::AddressOf { operand: place, .. }) => {
+                format!("&{}", self.place_with(*place, value))
+            }
             _ => value(id),
         }
     }
@@ -116,7 +122,9 @@ impl BodyPrinter<'_> {
     fn place_base(&self, base: HMIRExprID, value: &mut dyn FnMut(HMIRExprID) -> String) -> String {
         let place = self.place_with(base, value);
         match self.body().expr(base).kind() {
-            HMIRExprKind::Op(HMIROp::Dereference(_) | HMIROp::AddressOf(_)) => {
+            HMIRExprKind::Op(HMIROp::BuiltinOp(
+                HMIRBuiltinOp::Dereference(_) | HMIRBuiltinOp::AddressOf { .. },
+            )) => {
                 format!("({place})")
             }
             _ => place,

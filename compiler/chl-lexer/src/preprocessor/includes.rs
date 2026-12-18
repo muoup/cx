@@ -14,6 +14,16 @@ use crate::{
     IncludeRoot,
 };
 
+const FREESTANDING_HEADERS: &[&str] = &[
+    "float.h",
+    "limits.h",
+    "stdalign.h",
+    "stdarg.h",
+    "stdbool.h",
+    "stddef.h",
+    "stdint.h",
+];
+
 pub(crate) fn handle_include(
     context: &mut LexingContext,
     directive_start: usize,
@@ -61,10 +71,11 @@ fn handle_include_impl(
     }
 
     let current_file = context.current_frame().file_path.clone();
+    let nostdinc = context.options.nostdinc;
     let path = match if include_next {
-        includes::resolve_next_path(&current_file, &context.includes, &file_name)
+        includes::resolve_next_path(&current_file, &context.includes, &file_name, nostdinc)
     } else {
-        includes::resolve_path(&current_file, &context.includes, &file_name)
+        includes::resolve_path(&current_file, &context.includes, &file_name, nostdinc)
     } {
         Some(path) => path,
         None => {
@@ -134,6 +145,7 @@ pub(crate) fn resolve_path(
     current_file: &std::path::Path,
     includes: &[IncludeRoot],
     file_name: &str,
+    nostdinc: bool,
 ) -> Option<PathBuf> {
     let is_quoted = file_name.starts_with('"') && file_name.ends_with('"');
     let is_angled = file_name.starts_with('<') && file_name.ends_with('>');
@@ -156,12 +168,17 @@ pub(crate) fn resolve_path(
     }
 
     #[cfg(not(feature = "ignore-system-headers"))]
-    if let Some(path) = system_include_dirs()
-        .iter()
-        .map(|dir| dir.join(inner))
-        .find(|path| path.is_file())
-    {
-        return Some(path);
+    if !nostdinc
+        && let Some(path) = system_include_dirs()
+            .iter()
+            .map(|dir| dir.join(inner))
+            .find(|path| path.is_file())
+        {
+            return Some(path);
+        }
+
+    if nostdinc && !FREESTANDING_HEADERS.contains(&inner) {
+        return None;
     }
 
     Some(PathBuf::from(chl_library_directory(&format!("libc/{inner}")))).filter(|path| path.is_file())
@@ -171,6 +188,7 @@ pub(crate) fn resolve_next_path(
     current_file: &std::path::Path,
     includes: &[IncludeRoot],
     file_name: &str,
+    #[cfg_attr(feature = "ignore-system-headers", allow(unused_variables))] nostdinc: bool,
 ) -> Option<PathBuf> {
     let is_angled = file_name.starts_with('<') && file_name.ends_with('>');
     if !is_angled {
@@ -193,14 +211,16 @@ pub(crate) fn resolve_next_path(
     }
 
     #[cfg(not(feature = "ignore-system-headers"))]
-    for directory in system_include_dirs() {
-        if !passed_current_dir {
-            passed_current_dir = is_current(directory);
-            continue;
-        }
-        let candidate = directory.join(inner);
-        if candidate.is_file() {
-            return Some(candidate);
+    if !nostdinc {
+        for directory in system_include_dirs() {
+            if !passed_current_dir {
+                passed_current_dir = is_current(directory);
+                continue;
+            }
+            let candidate = directory.join(inner);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
 

@@ -1,3 +1,4 @@
+use chl_hir::ast::types::DeclaredContextuality;
 use chl_hmir::{
     HMIRBodyContext, HMIRDefID, HMIRDefKind, HMIRFunction,
     body::{HMIRHole, HMIRLocal},
@@ -60,7 +61,7 @@ pub(crate) fn elaborate(
         };
         let unit = context.unit(def.brand());
         let source = unit.resolve_def(def).expect("a type call has a definition");
-        let Some(HMIRDefKind::Function(factory)) = declaration::canonical(source).kind() else {
+        let HMIRDefKind::Function(factory) = declaration::canonical(source).kind() else {
             continue;
         };
         let implicit_call = callee == id;
@@ -76,9 +77,12 @@ pub(crate) fn elaborate(
         let infer_arguments = parameter_pattern && generates_type;
         let prototype = factory.prototype();
         let default_hole = |index: usize| {
-            prototype.params()[index]
-                .default()
-                .is_some_and(|expr| is_hole(prototype.defaults(), expr))
+            let param = &prototype.params()[index];
+            !param.inferred()
+                && param.name().is_some()
+                && param
+                    .default()
+                    .is_some_and(|expr| is_hole(prototype.defaults(), expr))
         };
         let mut supplied = args
             .iter()
@@ -158,7 +162,7 @@ pub(crate) fn elaborate(
         }
     }
     Ok(expanded.map(|mut function| {
-        function.prepend_inferred_parameters(&locals);
+        function.prepend_inferred_parameters(locals.into_iter().map(|local| (local, None)));
         function
     }))
 }
@@ -187,8 +191,9 @@ fn collect_calls(
                 collect_calls(body, arg, false, calls);
             }
         }
+        HMIRExprKind::BindType { ty, .. } => collect_calls(body, *ty, true, calls),
         HMIRExprKind::Type(ty) => {
-            let _: Result<_, ()> = ty.kind().map(
+            let _: Result<_, ()> = ty.kind().map::<_, _, _, DeclaredContextuality, _>(
                 calls,
                 |calls, &inner| {
                     collect_calls(body, inner, true, calls);

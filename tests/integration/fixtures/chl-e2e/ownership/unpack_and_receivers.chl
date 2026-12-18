@@ -1,0 +1,162 @@
+/* CHL-STDOUT: unpack_fields 1 2 7 */
+/* CHL-STDOUT-NEXT: comptime_unpack 42 */
+/* CHL-STDOUT-NEXT: unpack_copyable 1 */
+/* CHL-STDOUT-NEXT: unpack_nested 1 */
+/* CHL-STDOUT-NEXT: unpack_match 1 2 */
+/* CHL-STDOUT-NEXT: consuming 0 5 */
+
+#include <stdio.h>
+
+struct nodrop_token : @nodrop {
+    int id;
+};
+
+struct nodrop_tokens : @nodrop {
+    nodrop_token left;
+    nodrop_token right;
+    int tag;
+};
+
+int nodrop_token::release(nodrop_token this) {
+    @unpack(move this) {
+        id: id
+    };
+    return id;
+}
+
+static void test_unpack_nodrop_fields() {
+    nodrop_tokens tokens = (nodrop_tokens) {
+        .left = (nodrop_token) { .id = 1 },
+        .right = (nodrop_token) { .id = 2 },
+        .tag = 7
+    };
+    @unpack(move tokens) {
+        left: left,
+        right: right,
+        tag: tag
+    };
+    int first = move left |> nodrop_token::release();
+    int second = move right |> nodrop_token::release();
+    printf("unpack_fields %d %d %d\n", first, second, tag);
+}
+
+struct int_pair {
+    int left;
+    int right;
+};
+
+comptime int comptime_unpacked_sum() {
+    @unpack((int_pair) {
+        .left = 20,
+        .right = 22
+    }) {
+        left: left,
+        right: right
+    };
+    return left + right;
+}
+
+comptime int folded_unpack_sum = comptime_unpacked_sum();
+
+static void test_comptime_unpack_owned_fields() {
+    printf("comptime_unpack %d\n", folded_unpack_sum);
+}
+
+struct nodrop_box : @nodrop {
+    int data;
+};
+
+static int consume_copyable_only(nodrop_box value) {
+    int v = value.data;
+    @unpack(move value) {};
+    return v;
+}
+
+static void test_unpack_nodrop_copyable_only() {
+    nodrop_box value = (nodrop_box) { .data = 1 };
+    printf("unpack_copyable %d\n", consume_copyable_only(move value));
+}
+
+struct nodrop_item : @nodrop {
+    int data;
+};
+
+struct nodrop_container : @nodrop {
+    nodrop_item item;
+    int count;
+};
+
+int nodrop_item::drop_sum(nodrop_item this) safe {
+    int d = this.data;
+    @unsafe {
+        @ownership.leak(this);
+    };
+    return d;
+}
+
+int nodrop_container::drop_extract(nodrop_container this) safe {
+    @unpack(move this) {
+        item: item,
+    };
+    return move item |> nodrop_item::drop_sum();
+}
+
+static void test_unpack_nested_nodrop_field() {
+    nodrop_container container = (nodrop_container) {
+        .item = (nodrop_item) { .data = 1 },
+        .count = 2
+    };
+    printf("unpack_nested %d\n", move container |> nodrop_container::drop_extract());
+}
+
+struct nodrop_pair : @nodrop {
+    int left;
+    int right;
+};
+
+enum union maybe_nodrop_pair : @nodrop {
+    none,
+    some :: nodrop_pair
+};
+
+static void test_unpack_owned_match_payload() {
+    maybe_nodrop_pair value = maybe_nodrop_pair::some((nodrop_pair) {
+        .left = 1,
+        .right = 2
+    });
+    int a = 0;
+    int b = 0;
+    match (move value) {
+        some(auto payload) => .{
+            @unpack(move payload) {
+                left: left,
+                right: right
+            };
+            a = left;
+            b = right;
+        },
+        none() => ()
+    }
+    printf("unpack_match %d %d\n", a, b);
+}
+
+static nodrop_item make_nodrop_item(int v) {
+    return (nodrop_item) { .data = v };
+}
+
+static void test_consuming_receiver() {
+    nodrop_item first = make_nodrop_item(0);
+    int r1 = move first |> nodrop_item::drop_sum();
+    int r2 = make_nodrop_item(5) |> nodrop_item::drop_sum();
+    printf("consuming %d %d\n", r1, r2);
+}
+
+int main() {
+    test_unpack_nodrop_fields();
+    test_comptime_unpack_owned_fields();
+    test_unpack_nodrop_copyable_only();
+    test_unpack_nested_nodrop_field();
+    test_unpack_owned_match_payload();
+    test_consuming_receiver();
+    return 0;
+}

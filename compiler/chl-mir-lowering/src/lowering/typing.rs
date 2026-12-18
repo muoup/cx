@@ -1,3 +1,4 @@
+use crate::context::GlobalContext;
 use rustc_hash::FxHashMap;
 
 use chl_lmir::types::{LMIRFloatType, LMIRIntegerType, LMIRType, LMIRTypeKind};
@@ -10,35 +11,37 @@ use chl_mir::ty::layout::{calculate_field_layouts, calculate_type_layout};
 use chl_mir::ty::registry::MIRTypeRegistry;
 use chl_mir::{
     MIRField, MIRFieldLayout, MIRFloatType, MIRFnPrototype, MIRFnSignature, MIRIntType, MIRTypeID,
-    MIRTypeKind, MIRUndefined,
+    MIRTypeKind, MIRTypeMetadata, MIRUndefined,
 };
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 use chl_util::identifier::CHLIdent;
 use chl_util::linkage::LinkageMode;
 
 pub(crate) fn convert_prototype(
     prototype: &MIRFnPrototype,
-    types: &MIRTypeRegistry,
+    global: &GlobalContext,
 ) -> LMIRFunctionPrototype {
     LMIRFunctionPrototype {
         name: prototype.symbol_name.clone(),
         linkage: convert_linkage(prototype.linkage),
-        signature: classify_signature(&prototype.signature, types),
+        section: prototype.section.clone(),
+        signature: classify_signature(&prototype.signature, global),
     }
 }
 
 pub(crate) fn classify_signature(
     signature: &MIRFnSignature,
-    types: &MIRTypeRegistry,
+    global: &GlobalContext,
 ) -> LMIRFunctionSignature {
+    let types = global.unit.types();
     let return_type = convert_type(signature.return_type(), types);
     let return_layout =
         (!return_type.is_void()).then(|| calculate_type_layout(types, signature.return_type()));
     let return_abi = match return_layout {
         Some(layout) => classify_return(
-            types.architecture(),
+            global,
             return_type.clone(),
-            layout.alignment() as u8,
+            layout.alignment() as u32,
             layout.size(),
         ),
         None => LMIRReturnABI::Void,
@@ -46,14 +49,7 @@ pub(crate) fn classify_signature(
     let params = signature
         .params()
         .iter()
-        .map(|param| {
-            classify_param(
-                types.architecture(),
-                param.name().cloned(),
-                param.ty(),
-                types,
-            )
-        })
+        .map(|param| classify_param(global, param.name().cloned(), param.ty()))
         .collect();
 
     LMIRFunctionSignature {
@@ -65,9 +61,9 @@ pub(crate) fn classify_signature(
 }
 
 fn classify_return(
-    architecture: &ArchitectureConfig,
+    global: &GlobalContext,
     return_type: LMIRType,
-    alignment: u8,
+    alignment: u32,
     size: usize,
 ) -> LMIRReturnABI {
     if return_type.is_void() {
@@ -81,18 +77,18 @@ fn classify_return(
             }],
         };
     }
-    if let Some(slots) = direct_aggregate_slots(architecture, &return_type, size) {
+    if let Some(slots) = direct_aggregate_slots(global, &return_type, size) {
         return LMIRReturnABI::Direct { slots };
     }
     LMIRReturnABI::IndirectSret { alignment }
 }
 
 fn classify_param(
-    architecture: &ArchitectureConfig,
+    global: &GlobalContext,
     name: Option<CHLIdent>,
     ty: MIRTypeID,
-    types: &MIRTypeRegistry,
 ) -> LMIRParameter {
+    let types = global.unit.types();
     let lowered = convert_type(ty, types);
     let aggregate_value = matches!(
         types.definition(ty).unwrap().kind(),
@@ -110,15 +106,15 @@ fn classify_param(
     } else {
         let layout = calculate_type_layout(types, ty);
 
-        if let Some(slots) = direct_aggregate_slots(architecture, &lowered, layout.size()) {
+        if let Some(slots) = direct_aggregate_slots(global, &lowered, layout.size()) {
             LMIRParameterABI::Direct { slots }
         } else if aggregate_value {
             LMIRParameterABI::ByValue {
-                alignment: layout.alignment() as u8,
+                alignment: layout.alignment() as u32,
             }
         } else {
             LMIRParameterABI::Indirect {
-                alignment: layout.alignment() as u8,
+                alignment: layout.alignment() as u32,
             }
         }
     };
@@ -166,7 +162,7 @@ pub(crate) fn convert_type(ty: MIRTypeID, types: &MIRTypeRegistry) -> LMIRType {
                 element: Box::new(storage_type(*element, types)),
                 size: 0,
             };
-            let alignment = calculate_type_layout(types, ty).alignment() as u8;
+            let alignment = calculate_type_layout(types, ty).alignment() as u32;
             return LMIRType { kind, alignment };
         }
         MIRTypeKind::Undefined(_) => return LMIRType::new(LMIRTypeKind::Opaque { bytes: 0 }, 1),
@@ -176,17 +172,26 @@ pub(crate) fn convert_type(ty: MIRTypeID, types: &MIRTypeRegistry) -> LMIRType {
     let kind = match &definition.kind() {
         MIRTypeKind::Integer { ty, .. } => LMIRTypeKind::Integer(convert_integer_type(*ty)),
         MIRTypeKind::Float { ty } => LMIRTypeKind::Float(convert_float_type(*ty)),
-        MIRTypeKind::Function { .. }
-        | MIRTypeKind::PointerTo { .. }
-        | MIRTypeKind::MemoryReference { .. } => LMIRTypeKind::Pointer {
+        MIRTypeKind::Function { .. } => LMIRTypeKind::Pointer {
             nullable: true,
+            noalias: false,
             dereferenceable: 0,
             bytes: types.architecture().pointer_size() as u8,
         },
-        MIRTypeKind::TaggedUnion { variants } => LMIRTypeKind::Struct {
-            name: format!("mir_type_{}", ty.index()),
-            fields: vec![
-                ("data".into(), lower_union(variants, types)),
+        MIRTypeKind::PointerTo { .. } | MIRTypeKind::MemoryReference { .. } => {
+            LMIRTypeKind::Pointer {
+                nullable: true,
+                noalias: definition.metadata().contains(MIRTypeMetadata::RESTRICT),
+                dereferenceable: 0,
+                bytes: types.architecture().pointer_size() as u8,
+            }
+        }
+        MIRTypeKind::TaggedUnion { variants } => {
+            let data = lower_union(variants, types);
+            let data_size = usize::from(data.size());
+            let total_size = calculate_type_layout(types, ty).size();
+            let mut fields = vec![
+                ("data".into(), data),
                 (
                     "tag".into(),
                     LMIRType::with_implicit_abi(
@@ -194,13 +199,24 @@ pub(crate) fn convert_type(ty: MIRTypeID, types: &MIRTypeRegistry) -> LMIRType {
                         LMIRTypeKind::Integer(LMIRIntegerType::I8),
                     ),
                 ),
-            ],
-        },
+            ];
+            let used = data_size + 1;
+            if total_size > used {
+                fields.push((
+                    "padding_tail".into(),
+                    LMIRType::new(LMIRTypeKind::Opaque { bytes: total_size - used }, 1),
+                ));
+            }
+            LMIRTypeKind::Struct {
+                name: format!("mir_type_{}", ty.index()),
+                fields,
+            }
+        }
         MIRTypeKind::Array { inner, length } => LMIRTypeKind::Array {
             element: Box::new(storage_type(*inner, types)),
             size: *length,
         },
-        MIRTypeKind::Structured { fields } => LMIRTypeKind::Struct {
+        MIRTypeKind::Structured { fields, .. } => LMIRTypeKind::Struct {
             name: format!("mir_type_{}", ty.index()),
             fields: struct_members(ty, fields, types).fields,
         },
@@ -213,10 +229,12 @@ pub(crate) fn convert_type(ty: MIRTypeID, types: &MIRTypeRegistry) -> LMIRType {
         MIRTypeKind::Undefined(_) => unreachable!("undefined types are converted above"),
     };
 
-    LMIRType {
-        kind,
-        alignment: calculate_type_layout(types, ty).alignment() as u8,
-    }
+    let alignment = if definition.metadata().contains(MIRTypeMetadata::UNALIGNED) {
+        1
+    } else {
+        calculate_type_layout(types, ty).alignment() as u32
+    };
+    LMIRType { kind, alignment }
 }
 
 pub(crate) fn storage_type(ty: MIRTypeID, types: &MIRTypeRegistry) -> LMIRType {
@@ -260,7 +278,6 @@ pub(crate) fn struct_members(
     let mut members = Vec::with_capacity(fields.len());
     let mut bitfield_bytes = FxHashMap::default();
     let mut end = 0usize;
-    let mut field_alignment = 1usize;
 
     for (index, (field, layout)) in fields.iter().zip(layouts).enumerate() {
         match layout {
@@ -292,11 +309,9 @@ pub(crate) fn struct_members(
             }
             MIRFieldLayout::Standard { offset, ty } => {
                 let lowered_type = storage_type(ty, types);
-                let alignment = usize::from(lowered_type.alignment()).max(1);
-                if end.next_multiple_of(alignment) != offset {
+                if offset > end {
                     pad(&mut lowered, format!("padding_{index}"), offset - end);
                 }
-                field_alignment = field_alignment.max(alignment);
                 end = offset + usize::from(lowered_type.size());
                 members.push(Some(StructMember::Field(lowered.len())));
                 lowered.push((
@@ -311,7 +326,7 @@ pub(crate) fn struct_members(
     }
 
     let size = calculate_type_layout(types, ty).size();
-    if end.next_multiple_of(field_alignment) != size {
+    if size > end {
         pad(&mut lowered, "padding_tail".to_owned(), size - end);
     }
 
@@ -329,7 +344,7 @@ fn lower_union(variants: &[MIRField], types: &MIRTypeRegistry) -> LMIRType {
         .fold((0, 1), |(size, alignment), layout| {
             (size.max(layout.size()), alignment.max(layout.alignment()))
         });
-    LMIRType::new(LMIRTypeKind::Opaque { bytes: size }, alignment as u8)
+    LMIRType::new(LMIRTypeKind::Opaque { bytes: size }, alignment as u32)
 }
 
 fn integer_slot_type(architecture: &ArchitectureConfig, size: usize) -> Option<LMIRType> {
@@ -346,51 +361,48 @@ fn integer_slot_type(architecture: &ArchitectureConfig, size: usize) -> Option<L
 }
 
 fn direct_aggregate_slots(
-    architecture: &ArchitectureConfig,
+    global: &GlobalContext,
     ty: &LMIRType,
     size: usize,
 ) -> Option<Vec<LMIRABISlot>> {
-    if let Some(slot) = direct_sse_aggregate_type(architecture, ty) {
-        return Some(vec![LMIRABISlot {
-            ty: slot,
-            offset: 0,
-        }]);
-    }
-    if let Some((fields, float)) = homogeneous_float_fields(ty) {
-        match (fields, float) {
-            (size @ (2 | 4), LMIRFloatType::F32) => {
-                let vector = LMIRType::with_implicit_abi(
-                    architecture,
-                    LMIRTypeKind::Vector {
-                        element: LMIRFloatType::F32,
-                        count: 2,
-                    },
-                );
-                return Some(if size == 2 {
-                    vec![LMIRABISlot {
-                        ty: vector,
-                        offset: 0,
-                    }]
-                } else {
-                    vec![
-                        LMIRABISlot {
-                            ty: vector.clone(),
-                            offset: 0,
+    let architecture = global.unit.types().architecture();
+    if global.sse_enabled {
+        if let Some((fields, float)) = homogeneous_float_fields(ty) {
+            match (fields, float) {
+                (size @ (2 | 4), LMIRFloatType::F32) => {
+                    let vector = LMIRType::with_implicit_abi(
+                        architecture,
+                        LMIRTypeKind::Vector {
+                            element: LMIRFloatType::F32,
+                            count: 2,
                         },
-                        LMIRABISlot {
+                    );
+                    return Some(if size == 2 {
+                        vec![LMIRABISlot {
                             ty: vector,
-                            offset: 8,
-                        },
-                    ]
-                });
+                            offset: 0,
+                        }]
+                    } else {
+                        vec![
+                            LMIRABISlot {
+                                ty: vector.clone(),
+                                offset: 0,
+                            },
+                            LMIRABISlot {
+                                ty: vector,
+                                offset: 8,
+                            },
+                        ]
+                    });
+                }
+                (1, _) => {
+                    return Some(vec![LMIRABISlot {
+                        ty: LMIRType::with_implicit_abi(architecture, LMIRTypeKind::Float(float)),
+                        offset: 0,
+                    }]);
+                }
+                _ => {}
             }
-            (1, _) => {
-                return Some(vec![LMIRABISlot {
-                    ty: LMIRType::with_implicit_abi(architecture, LMIRTypeKind::Float(float)),
-                    offset: 0,
-                }]);
-            }
-            _ => {}
         }
     }
     match size {
@@ -412,24 +424,6 @@ fn direct_aggregate_slots(
                 offset: 8,
             },
         ]),
-        _ => None,
-    }
-}
-
-fn direct_sse_aggregate_type(architecture: &ArchitectureConfig, ty: &LMIRType) -> Option<LMIRType> {
-    let (length, float) = homogeneous_float_fields(ty)?;
-    match (length, float) {
-        (1, _) => Some(LMIRType::with_implicit_abi(
-            architecture,
-            LMIRTypeKind::Float(float),
-        )),
-        (2, LMIRFloatType::F32) => Some(LMIRType::with_implicit_abi(
-            architecture,
-            LMIRTypeKind::Vector {
-                element: float,
-                count: 2,
-            },
-        )),
         _ => None,
     }
 }

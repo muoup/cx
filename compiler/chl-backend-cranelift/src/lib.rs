@@ -2,11 +2,6 @@ use crate::codegen::{codegen_fn_prototype, codegen_function};
 use crate::globals::{declare_global, define_global};
 use crate::log::raw;
 use crate::value_type::get_cranelift_type;
-use cranelift::codegen::ir;
-use cranelift::codegen::ir::FuncRef;
-use cranelift::prelude::{settings, Block, FunctionBuilder, InstBuilder, Value};
-use cranelift_module::{DataId, FuncId, Module};
-use cranelift_object::{ObjectBuilder, ObjectModule};
 use chl_lmir::types::{LMIRFloatType, LMIRTypeKind};
 use chl_lmir::{LMIRABISlot, LMIRFunctionSignature};
 use chl_lmir::{LMIRBlockID, LMIRRegister, LMIRUnit, LMIRValue};
@@ -14,8 +9,16 @@ use chl_log::catalogue::backend::*;
 use chl_log::error::context::CHLNoSourceContext;
 use chl_log::error::CHLError;
 use chl_log::{CHLRawResult, CHLResult};
-use chl_target::ArchitectureConfig;
+use chl_compile_config::{
+    ArchitectureConfig, CodeModel, CompilerConfig, OptimizationLevel, RelocModel,
+};
 use chl_util::identifier::CHLIdent;
+use cranelift::codegen::ir;
+use cranelift::codegen::ir::FuncRef;
+use cranelift::prelude::settings::Configurable;
+use cranelift::prelude::{settings, Block, FunctionBuilder, InstBuilder, Value};
+use cranelift_module::{DataId, FuncId, Module};
+use cranelift_object::{ObjectBuilder, ObjectModule};
 use rustc_hash::FxHashMap;
 
 mod codegen;
@@ -25,6 +28,7 @@ mod instruction;
 mod log;
 mod routines;
 mod value_type;
+mod varargs;
 
 #[derive(Debug, Clone)]
 pub(crate) enum CodegenValue {
@@ -143,7 +147,7 @@ impl FunctionState<'_> {
                 let gv = self
                     .builder
                     .ins()
-                    .global_value(self.pointer_type, global_ref);
+                    .symbol_value(self.pointer_type, global_ref);
 
                 Ok(CodegenValue::Value(gv))
             }
@@ -170,8 +174,79 @@ impl FunctionState<'_> {
     }
 }
 
-pub fn lmir_aot_codegen(bc: &LMIRUnit, output: &str) -> CHLResult<Vec<u8>> {
-    let settings_builder = settings::builder();
+pub fn lmir_aot_codegen(
+    bc: &LMIRUnit,
+    output: &str,
+    config: &CompilerConfig,
+) -> CHLResult<Vec<u8>> {
+    let codegen = &config.flags;
+    let code_model = codegen.code_model.unwrap_or_default();
+    let reloc_model = codegen.reloc_model.unwrap_or_default();
+    if codegen.no_red_zone {
+        return Err(CHLError::new(
+            raw(
+                &UNSUPPORTED_FEATURE,
+                ("--no-red-zone".into(), "Cranelift lowering".into()),
+            ),
+            CHLNoSourceContext::error("Cranelift does not support --no-red-zone"),
+        ));
+    }
+    if !matches!(code_model, CodeModel::Default | CodeModel::Small) {
+        return Err(CHLError::new(
+            raw(
+                &UNSUPPORTED_FEATURE,
+                (
+                    format!("code model '{code_model:?}'"),
+                    "Cranelift lowering".into(),
+                ),
+            ),
+            CHLNoSourceContext::error("Cranelift only supports default and small code models"),
+        ));
+    }
+    if !codegen.target_features.is_empty() {
+        return Err(CHLError::new(
+            raw(
+                &UNSUPPORTED_FEATURE,
+                (
+                    format!("target features '{}'", codegen.target_features.join(",")),
+                    "Cranelift lowering".into(),
+                ),
+            ),
+            CHLNoSourceContext::error("Cranelift does not support explicit target feature strings"),
+        ));
+    }
+    if reloc_model == RelocModel::DynamicNoPic {
+        return Err(CHLError::new(
+            raw(
+                &UNSUPPORTED_FEATURE,
+                (
+                    "relocation model 'dynamic-no-pic'".into(),
+                    "Cranelift lowering".into(),
+                ),
+            ),
+            CHLNoSourceContext::error("Cranelift does not support dynamic-no-pic"),
+        ));
+    }
+
+    let mut settings_builder = settings::builder();
+    let level = match config.optimization_level {
+        OptimizationLevel::O0 => "none",
+        OptimizationLevel::Osize => "speed_and_size",
+        OptimizationLevel::O1
+        | OptimizationLevel::O2
+        | OptimizationLevel::O3
+        | OptimizationLevel::Ofast => "speed",
+    };
+    settings_builder.set("opt_level", level).unwrap();
+    match reloc_model {
+        RelocModel::Static => {
+            settings_builder.set("is_pic", "false").unwrap();
+        }
+        RelocModel::Pic => {
+            settings_builder.set("is_pic", "true").unwrap();
+        }
+        RelocModel::Default | RelocModel::DynamicNoPic => {}
+    }
     let flags = settings::Flags::new(settings_builder);
 
     let native_builder = cranelift_native::builder().unwrap();
@@ -261,7 +336,10 @@ pub fn lmir_aot_codegen(bc: &LMIRUnit, output: &str) -> CHLResult<Vec<u8>> {
 
     global_state.object_module.finish().emit().map_err(|err| {
         CHLError::new(
-            raw(&OPERATION_FAILED, ("emit object file".into(), Some(err.to_string()))),
+            raw(
+                &OPERATION_FAILED,
+                ("emit object file".into(), Some(err.to_string())),
+            ),
             CHLNoSourceContext::error("failed to finalize Cranelift object module"),
         )
     })

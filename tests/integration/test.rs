@@ -66,6 +66,20 @@ fn expect_failure(input: &Path, expected_stage: FailureStage) {
             expected_stage, actual_stage, failure.rendered
         );
     }
+
+    let source = std::fs::read_to_string(input).expect("read failing fixture");
+    for expected in source.lines().filter_map(|line| {
+        line.trim()
+            .strip_prefix("/* CHL-ERROR: ")?
+            .strip_suffix(" */")
+    }) {
+        assert!(
+            failure.rendered.contains(expected),
+            "Expected diagnostic to contain {expected:?} for {}:\n{}",
+            input.display(),
+            failure.rendered,
+        );
+    }
 }
 
 fn classify_failure_stage(failure: &CompilationFailure) -> Option<FailureStage> {
@@ -106,21 +120,22 @@ fn reference_compiler() -> &'static ReferenceCompiler {
     })
 }
 
-fn expectation(input: &Path) -> Expectation {
+fn c_parity_expectation(input: &Path) -> Expectation {
     let stdout = expected_stdout(input)
         .unwrap_or_else(|error| panic!("Failed to parse {}: {error}", input.display()));
-    if input.extension().is_some_and(|extension| extension == "c") {
-        if stdout.is_some() {
-            panic!(
-                "{} hardcodes its stdout, but C fixtures are compared against the reference compiler",
-                input.display()
-            );
-        }
-        return reference_execution(input);
+    if stdout.is_some() {
+        panic!(
+            "{} hardcodes its stdout, but C parity fixtures are compared against the reference compiler",
+            input.display()
+        );
     }
+    reference_execution(input)
+}
 
-    let stdout = stdout
-        .unwrap_or_else(|| panic!("Missing inline or sidecar stdout for {}", input.display()));
+fn chl_e2e_expectation(input: &Path) -> Expectation {
+    let stdout = expected_stdout(input)
+        .unwrap_or_else(|error| panic!("Failed to parse {}: {error}", input.display()))
+        .unwrap_or_else(|| panic!("Missing inline CHL-STDOUT for {}", input.display()));
     Expectation {
         stdout,
         status: None,
@@ -160,14 +175,25 @@ fn reference_execution(input: &Path) -> Expectation {
     }
 }
 
-fn run_end_to_end_test(input: &Path, llvm_only: bool) {
-    let expected = expectation(input);
+#[allow(dead_code)]
+fn run_c_parity_test(input: &Path, llvm_only: bool) {
+    let expected = c_parity_expectation(input);
+    run_backends(input, &expected, llvm_only);
+}
+
+#[allow(dead_code)]
+fn run_chl_e2e_test(input: &Path, llvm_only: bool) {
+    let expected = chl_e2e_expectation(input);
+    run_backends(input, &expected, llvm_only);
+}
+
+fn run_backends(input: &Path, expected: &Expectation, llvm_only: bool) {
     let test_label = test_label(input);
     let mut failures = Vec::new();
 
     if !llvm_only {
         if let Err(failure) =
-            run_backend_end_to_end(input, &expected, &test_label, CompilerBackend::Cranelift)
+            run_backend_end_to_end(input, expected, &test_label, CompilerBackend::Cranelift)
         {
             failures.push(failure);
         }
@@ -175,7 +201,7 @@ fn run_end_to_end_test(input: &Path, llvm_only: bool) {
 
     if cfg!(feature = "backend-llvm") {
         if let Err(failure) =
-            run_backend_end_to_end(input, &expected, &test_label, CompilerBackend::LLVM)
+            run_backend_end_to_end(input, expected, &test_label, CompilerBackend::LLVM)
         {
             failures.push(failure);
         }
@@ -187,6 +213,85 @@ fn run_end_to_end_test(input: &Path, llvm_only: bool) {
             input.display(),
             failures.join("\n\n")
         );
+    }
+}
+
+#[allow(dead_code)]
+fn run_runtime_error_test(input: &Path, llvm_only: bool) {
+    let test_label = test_label(input);
+    let source = std::fs::read_to_string(input).expect("read runtime-error fixture");
+    let expected_errors = source
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("/* CHL-ERROR: ")?
+                .strip_suffix(" */")
+        })
+        .collect::<Vec<_>>();
+    let mut failures = Vec::new();
+
+    if !llvm_only {
+        if let Err(failure) = run_backend_runtime_error(
+            input,
+            &expected_errors,
+            &test_label,
+            CompilerBackend::Cranelift,
+        ) {
+            failures.push(failure);
+        }
+    }
+
+    if cfg!(feature = "backend-llvm") {
+        if let Err(failure) = run_backend_runtime_error(
+            input,
+            &expected_errors,
+            &test_label,
+            CompilerBackend::LLVM,
+        ) {
+            failures.push(failure);
+        }
+    }
+
+    if !failures.is_empty() {
+        panic!(
+            "Runtime error test failures for {}:\n\n{}",
+            input.display(),
+            failures.join("\n\n")
+        );
+    }
+}
+
+fn run_backend_runtime_error(
+    input: &Path,
+    expected_errors: &[&str],
+    test_label: &str,
+    backend: CompilerBackend,
+) -> Result<(), String> {
+    let backend_name = backend_name(backend);
+    let temp_dir = TestTempDir::new(&format!("{test_label}-{backend_name}"));
+    let compilation = compile_file(input, backend, CompilationMode::Executable, &temp_dir)
+        .map_err(|failure| format!("{backend_name} compilation failed:\n{}", failure.rendered))?;
+    let execution = run_binary(&compilation.output, &test_root().join("fixtures"))?;
+
+    match execution.status_code {
+        Some(0) => Err(format!(
+            "{backend_name} expected non-zero exit status, but exited with 0\nstdout:\n{}\nstderr:\n{}",
+            execution.stdout, execution.stderr
+        )),
+        Some(_) => {
+            for expected in expected_errors {
+                if !execution.stdout.contains(expected) && !execution.stderr.contains(expected) {
+                    return Err(format!(
+                        "{backend_name} expected output to contain {expected:?}\nstdout:\n{}\nstderr:\n{}",
+                        execution.stdout, execution.stderr
+                    ));
+                }
+            }
+            Ok(())
+        }
+        None => Err(format!(
+            "{backend_name} expected non-zero exit code, but terminated without an exit code"
+        )),
     }
 }
 

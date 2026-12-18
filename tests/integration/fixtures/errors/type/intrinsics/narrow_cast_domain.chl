@@ -1,0 +1,4 @@
+int main() {
+    long x = @builtin.cast.int(long, 1.5);
+    return (int) x;
+}

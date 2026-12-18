@@ -1,6 +1,6 @@
 use zed_extension_api::{self as zed, Command, LanguageServerId};
 
-struct CHLLSP;
+struct ChlLsp;
 
 const LSP_BINARY: &str = "chl-lsp";
 
@@ -16,7 +16,7 @@ fn checkout_binary_path() -> String {
         .into_owned()
 }
 
-impl zed::Extension for CHLLSP {
+impl zed::Extension for ChlLsp {
     fn new() -> Self {
         Self
     }
@@ -36,4 +36,4 @@ impl zed::Extension for CHLLSP {
     }
 }
 
-zed::register_extension!(CHLLSP);
+zed::register_extension!(ChlLsp);

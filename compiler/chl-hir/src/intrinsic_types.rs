@@ -1,4 +1,4 @@
-use chl_target::ArchitectureConfig;
+use chl_compile_config::ArchitectureConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HIRIntrinsicType {
@@ -20,10 +20,12 @@ pub fn is_intrinsic_type(name: &str) -> bool {
     false
 }
 
-pub const INTRINSIC_IMPORTS: &[&str] = &["std/intrinsic/assertion.chl"];
+pub const INTRINSIC_IMPORTS: &[&str] = &["core/intrinsic/assertion.chl"];
+
+type IntrinsicTypeResolver = fn(&ArchitectureConfig) -> Option<HIRIntrinsicType>;
 
 // TODO: Better architecture-specific handling of integer-like types and other intrinsics
-pub const INTRINSIC_TYPES: &[(&str, fn(&ArchitectureConfig) -> Option<HIRIntrinsicType>)] = &[
+pub const INTRINSIC_TYPES: &[(&str, IntrinsicTypeResolver)] = &[
     ("void", |_| Some(HIRIntrinsicType::Void)),
     ("unreachable", |_| Some(HIRIntrinsicType::Unreachable)),
     ("bool", |_| Some(HIRIntrinsicType::Bool)),
@@ -284,5 +286,5 @@ pub const INTRINSIC_TYPES: &[(&str, fn(&ArchitectureConfig) -> Option<HIRIntrins
     ("_Complex long double", |_| {
         Some(HIRIntrinsicType::Float { bytes: 8 })
     }),
-    ("_str", |_| Some(HIRIntrinsicType::Str)),
+    ("str", |_| Some(HIRIntrinsicType::Str)),
 ];

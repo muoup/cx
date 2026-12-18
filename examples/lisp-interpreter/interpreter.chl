@@ -21,16 +21,16 @@ void interpret(lisp_node& node) {
     interpreter::interpreter::interpret(interpret, node);
 }
 
-void run(const _str& source) {
+void run(const str ref* source) {
     parser::parse(source)
-        |> std::tap(|auto t| => interpret(t))
+        |> std::tap(interpret)
         |> lisp_node::drop();
 }
 
 private:
 
 struct binding {
-    const _str& name;
+    const str ref* name;
     f64 value;
 };
 
@@ -53,7 +53,7 @@ void interpreter::register_program_functions(interpreter& this, lisp_node* body,
     this.program_length = body_length;
 }
 
-f64 find_local(std::span(binding) locals, const _str& name) {
+f64 find_local(std::span(binding) locals, const str ref* name) {
     for (usize i = 0; i < locals.length; i++) {
         if (std::str::equals(locals.data[i].name, name)) {
             return locals.data[i].value;
@@ -64,7 +64,7 @@ f64 find_local(std::span(binding) locals, const _str& name) {
     return 0.0;
 }
 
-lisp_node* interpreter::find_function(interpreter& this, const _str& name) {
+lisp_node* interpreter::find_function(interpreter& this, const str ref* name) {
     for (usize i = 0; i < this.program_length; i++) {
         lisp_node* node = &this.program_body[i];
         match (*node) {
@@ -80,7 +80,7 @@ lisp_node* interpreter::find_function(interpreter& this, const _str& name) {
     return NULL;
 }
 
-f64 interpreter::call_function(interpreter& this, const _str& name, std::span(lisp_node) args, std::span(binding) locals) {
+f64 interpreter::call_function(interpreter& this, const str ref* name, std::span(lisp_node) args, std::span(binding) locals) {
     lisp_node* fn_node = this |> interpreter::find_function(name);
     if (fn_node == NULL) {
         std::printf("Unknown function: %s\n", name);
@@ -99,13 +99,13 @@ f64 interpreter::call_function(interpreter& this, const _str& name, std::span(li
                 }
 
                 binding local = {
-                    .name = std::vector::at(fn_def.params, i) |> std::string::as_str(),
+                    .name = std::string::as_str(std::vector::at(fn_def.params, i)),
                     .value = arg_value
                 };
                 std::vector::push(call_locals, move local);
             }
 
-            std::span(binding) call_local_span = std::vector::span(call_locals);
+            std::span(binding) call_local_span = std::vector::as_span(call_locals);
 
             for (usize i = 0; i < fn_def.body.length; i++) {
                 result = this |> interpreter::eval(std::vector::at(fn_def.body, i), call_local_span);
@@ -122,7 +122,7 @@ f64 interpreter::call_function(interpreter& this, const _str& name, std::span(li
 f64 interpreter::eval(interpreter& this, lisp_node& node, std::span(binding) locals) {
     match (node) {
         Program(auto& body) => .{
-            this |> interpreter::register_program_functions(std::vector::span(body).data, body.length);
+            this |> interpreter::register_program_functions(std::vector::as_span(body).data, body.length);
 
             f64 result = 0.0;
             for (usize i = 0; i < body.length; i++) {
@@ -135,7 +135,7 @@ f64 interpreter::eval(interpreter& this, lisp_node& node, std::span(binding) loc
         Symbol(auto& name) => return find_local(locals, name |> std::string::as_str()),
         FnDef(_) => return 0.0,
         FnCall(auto& fn_call) => .{
-            auto args = std::vector::span(fn_call.args);
+            auto args = std::vector::as_span(fn_call.args);
 
             return this |> interpreter::call_function(fn_call.name |> std::string::as_str(), args, locals);
         },

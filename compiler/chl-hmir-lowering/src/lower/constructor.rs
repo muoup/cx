@@ -11,7 +11,7 @@ use crate::{
         HMIREnvironment,
         function::{FnContext, LocalLoweringContext, RuntimeContext},
     },
-    eval::{aggregate::variant, storage},
+    eval::aggregate::variant,
     value::{self, place::HMIRPlaceBrand},
 };
 
@@ -24,7 +24,7 @@ pub(crate) fn lower(
     let span = TokenRange::internal();
     let prototype = env.module().function(function).prototype().clone();
     let brand = HMIRPlaceBrand::runtime(function);
-    let runtime = FnContext::Runtime(RuntimeContext::new(prototype, brand));
+    let runtime = FnContext::Runtime(Box::new(RuntimeContext::new(prototype, brand)));
     let mut context = LocalLoweringContext::new(env, None, runtime);
 
     emit::open_scope(&mut context);
@@ -40,7 +40,7 @@ pub(crate) fn lower(
     };
     let value = variant::construct(&mut context, ty, index, payload, &span)?;
     let value = Some(runtime::value(&mut context, &value, &span)?);
-    storage::close_scope(&mut context, &span)?;
+    emit::close_scope(&mut context, &span);
     context
         .runtime_mut()
         .emit(MIRInstructionKind::Return { value }, span.clone());

@@ -11,7 +11,7 @@ use chl_hir::ast::expression::{
     HIRUnpackBinding,
 };
 use chl_hir::ast::pattern::{HIRBindingMode, HIRPattern};
-use chl_hir::ast::types::{HIRTypeKind, HIRTypeLookup};
+use chl_hir::ast::types::{DeclaredContextuality, HIRTypeKind, HIRTypeLookup};
 use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
 use chl_namespace::module::QualifiedName;
@@ -21,11 +21,11 @@ use chl_util::identifier::CHLIdent;
 use chl_util::unsafe_float::FloatWrapper;
 
 use crate::parse::operators::{
-    binop_prec, parse_binop, parse_postfix_unop, parse_prefix_unop, unop_prec, PrecOperator,
+    binop_prec, parse_binop, parse_postfix_unop, parse_prefix_unop, take_emit, unop_prec, PrecOperator,
 };
 use crate::parse::types::{
-    application_suffix, parse_abstract_type, parse_args, parse_typed_declarator, starts_type,
-    TypePosition,
+    application_suffix, parse_abstract_type, parse_args, parse_declaration_head, parse_declarator,
+    parse_typed_declarator, starts_type, DeclaratorKind, TypePosition,
 };
 use crate::parse::{
     parse_block, parse_expression_block, parse_intrinsic, try_parse_qualified_name,
@@ -135,7 +135,7 @@ pub(crate) fn parse_expr(data: &mut ParserData) -> CHLResult<HIRExpression> {
     let mut op_stack = Vec::new();
     let mut expr_stack = Vec::new();
 
-    parse_expr_val(data, &mut expr_stack, &mut op_stack)?;
+    parse_expr_val(data, &mut expr_stack, &mut op_stack, TypePosition::Expression)?;
     while let Some(()) = parse_expr_op_concat(data, &mut expr_stack, &mut op_stack)? {}
 
     let ternary = if try_next!(data.tokens, punctuator!(QuestionMark)) {
@@ -229,17 +229,36 @@ pub(crate) fn parse_expr_op_concat(
         },
     )?;
 
-    // REVIEW: This is a code smell -- this should be better generalizable
-    if matches!(op, HIRBinOp::MethodCall) {
-        let start_index = data.tokens.index;
-        let callee = expr_stack.pop().expect("a call has a callee");
-        let call = parse_call(data, callee)?;
-        expr_stack.push(parse_scope_suffix(data, call, start_index)?);
-        parse_postfix(data, expr_stack, op_stack)?;
-    } else {
-        op_stack.push(PrecOperator::BinOp(op));
-        parse_expr_val(data, expr_stack, op_stack)?;
-    }
+    let start_index = data.tokens.index;
+    let expr = match op {
+        HIRBinOp::MethodCall => {
+            let callee = expr_stack.pop().expect("a call has a callee");
+            parse_call(data, callee)?
+        }
+        HIRBinOp::Access { .. } => {
+            let Some(member) = try_parse_simple_identifier(&mut data.tokens) else {
+                return parse_point_error(&data.tokens, &EXPECTED_SYNTAX, ("a member name".into(), None));
+            };
+            let member = HIRExprKind::Identifier {
+                name: QualifiedName::root(member),
+            };
+            expr_stack.push(data.expr_from(start_index, member));
+            op_stack.push(PrecOperator::BinOp(op));
+            compress_one_expr(data, expr_stack, op_stack)?
+        }
+        _ => {
+            let position = if matches!(op, HIRBinOp::As) {
+                TypePosition::AsTarget
+            } else {
+                TypePosition::Expression
+            };
+            op_stack.push(PrecOperator::BinOp(op));
+            parse_expr_val(data, expr_stack, op_stack, position)?;
+            return Ok(Some(()));
+        }
+    };
+    expr_stack.push(parse_scope_suffix(data, expr, start_index)?);
+    parse_postfix(data, expr_stack, op_stack)?;
     Ok(Some(()))
 }
 
@@ -490,6 +509,12 @@ fn compress_one_expr(
     };
 
     match op {
+        PrecOperator::Emit(start, qualifier) => {
+            let rhs = expr_stack.pop().expect("emit has an operand");
+            let end = data.tokens.index;
+            let range = data.token_range(start, start + 1).cover(&rhs.range);
+            Ok(HIRExprKind::Emit { expr: Box::new(rhs), qualifier }.into_expr(start, end, range))
+        }
         PrecOperator::UnOp(un_op) => {
             let rhs = expr_stack.pop().unwrap();
             let range = rhs.range.clone();
@@ -547,21 +572,45 @@ pub(crate) fn compress_stack(
     Ok(())
 }
 
-pub(crate) fn parse_expr_val(
+fn parse_expr_val(
     data: &mut ParserData,
     expr_stack: &mut Vec<HIRExpression>,
     op_stack: &mut Vec<PrecOperator>,
+    position: TypePosition,
 ) -> CHLResult<()> {
     let start_index = data.tokens.index;
 
-    while let Some(op) = parse_prefix_unop(data)? {
-        op_stack.push(PrecOperator::UnOp(op));
+    let as_target = matches!(position, TypePosition::AsTarget);
+    let mut qualifier_block = DeclaredContextuality::Implicit;
+    loop {
+        let start = data.tokens.index;
+        if let Some(qualifier) = take_emit(data) {
+            if peek_kind!(data.tokens, punctuator!(Dollar)) {
+                qualifier_block = qualifier;
+                data.tokens.back();
+                break;
+            }
+            op_stack.push(PrecOperator::Emit(start, qualifier));
+        } else if peek_kind!(data.tokens, operator!(Minus) | operator!(Plus))
+            && crate::parse::types::qualified_type(data)
+        {
+            break;
+        } else if let Some(op) = parse_prefix_unop(data, !as_target)? {
+            op_stack.push(PrecOperator::UnOp(op));
+        } else {
+            break;
+        }
     }
 
     // A type in value position, 'opt(int)' as a comptime argument or the head of 'T::member'
-    let acc = if !data.c_mode && !data.in_include() && starts_type(data, TypePosition::Expression)? {
+    let acc = if !data.c_mode && !data.in_include() && starts_type(data, position)? {
         let type_start = data.tokens.index;
-        let ty = parse_abstract_type(data, TagScope::Value)?;
+        let ty = if as_target {
+            let (base, _) = parse_declaration_head(data, TagScope::Value)?;
+            parse_declarator(data, &base, TagScope::Value, DeclaratorKind::AsTarget)?.1
+        } else {
+            parse_abstract_type(data, TagScope::Value)?
+        };
         if peek_kind!(data.tokens, identifier!()) {
             return parse_point_error(
                 &data.tokens,
@@ -586,7 +635,7 @@ pub(crate) fn parse_expr_val(
             suffix: literal.suffix,
             val: literal.value.into(),
         },
-        TokenKind::StringLiteral(value) => HIRExprKind::StringLiteral { val: value.clone() },
+        TokenKind::StringLiteral(value) => HIRExprKind::StringLiteral { val: value.clone(), c_mode: data.c_mode || data.in_include() },
 
         // In value position this is the address of a label rather than a logical and.
         operator!(DoubleAmpersand) => {
@@ -630,8 +679,17 @@ pub(crate) fn parse_expr_val(
                 for parameter in &params {
                     data.note_local_name(parameter.name.clone(), LocalName::Value);
                 }
-                if try_next!(data.tokens, keyword!(Then)) {
-                    Ok(data.expr_from(data.tokens.index - 1, HIRExprKind::Then))
+                if peek_kind!(data.tokens, keyword!(Then)) {
+                    let index = data.tokens.index;
+                    if !data.then_in_block(index) {
+                        return parse_point_error(
+                            &data.tokens,
+                            &EXPECTED_SYNTAX,
+                            ("a continuation in an enclosing block".into(), Some("at 'then'".into())),
+                        );
+                    }
+                    data.tokens.next();
+                    Ok(data.expr_from(index, HIRExprKind::Then))
                 } else if try_next!(data.tokens, punctuator!(ThickArrow)) {
                     data.change_comma_mode(false);
                     let body = parse_expr(data);
@@ -693,7 +751,11 @@ pub(crate) fn parse_expr_val(
 
         TokenKind::Keyword(keyword) => {
             let keyword = *keyword;
-            parse_keyword_expr(data, keyword)?.kind
+            let mut kind = parse_keyword_expr(data, keyword)?.kind;
+            if let HIRExprKind::Emit { qualifier, .. } = &mut kind {
+                *qualifier = qualifier_block;
+            }
+            kind
         }
 
         TokenKind::Punctuator(PunctuatorType::OpenParen)
@@ -1022,15 +1084,19 @@ pub(crate) fn parse_keyword_expr(
             })
         }
 
-        KeywordType::Comptime => parse_point_error(&data.tokens, &RESERVED_KEYWORD, "comptime".into()),
-        KeywordType::Emit => {
-            // 'f(emit a, b)' passes two arguments
+        KeywordType::Comptime | KeywordType::Emit => {
+            if keyword_type == KeywordType::Emit {
+                assert_token_matches!(data.tokens, punctuator!(Dollar), "'$' after 'emit'");
+            }
+            // 'f(emit $ a, b)' passes two arguments.
             data.change_comma_mode(false);
             let expr = parse_expr(data);
             data.pop_comma_mode();
 
-            Ok(HIRExprKind::Emit {
-                expr: Box::new(expr?),
+            let expr = Box::new(expr?);
+            Ok(match keyword_type {
+                KeywordType::Comptime => HIRExprKind::Comptime { expr },
+                _ => HIRExprKind::Emit { expr, qualifier: DeclaredContextuality::Implicit },
             })
         }
         _ => {

@@ -9,25 +9,25 @@ use chl_hmir::{
     body::HMIRLocalID,
     expr::HMIRExprID,
     ty::{
-        HMIRTypeID, HMIRTypeKind,
-        aggregate::{HMIRFieldDef, HMIRTypeSemantics},
+        HMIRTypeID, HMIRTypeKind, PointerKind,
+        aggregate::{HMIRFieldDef, HMIRTypeQualifiers},
         context::HMIRTypeContext,
     },
 };
-use chl_intrinsics::AggregateIntrinsic;
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 use chl_util::identifier::CHLIdent;
 
 use crate::{
-    emit,
+    emit::{self, op::AggregateOp},
     env::{
         HMIREnvironment,
         function::{LocalLoweringContext, memory::member_layout},
+        resolver::demand,
     },
     eval::{
         EvalResult,
-        arithmetic::{binary_operands, eval_operand},
+        arithmetic::{binary_operands, eval_input},
         coerce, comptime, deduce, eval, expr,
         flow::Evaluation,
         place, storage, types,
@@ -43,7 +43,11 @@ pub(crate) fn eval_aggregate(
     op: &HMIRAggregateOp,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     match op {
-        HMIRAggregateOp::Member { base, name } => eval_member(context, body, span, *base, name),
+        HMIRAggregateOp::Member {
+            base,
+            name,
+            indirect,
+        } => eval_member(context, body, span, *base, name, *indirect),
         HMIRAggregateOp::Initialize { ty, fields } => {
             initializer::eval_initializer(context, body, span, *ty, fields)
         }
@@ -64,24 +68,22 @@ pub(crate) fn eval_index(
     base: HMIRExprID,
     subscript: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    let base = (eval_operand(context, body, span, base))?.ready()?;
-    let subscript = (eval_operand(context, body, span, subscript))?.ready()?;
-    Ok(Evaluation::Ready(index(context, base, subscript, span)?))
-}
-
-// The element 'base[subscript]' references, where either operand may be the pointer
-pub(crate) fn index(
-    context: &mut LocalLoweringContext,
-    base: HMIRValue,
-    subscript: HMIRValue,
-    span: &TokenRange,
-) -> CHLResult<HMIRValue> {
-    let pointer = match context.env().pointer_inner(base.ty()) {
-        Some(_) => base.clone(),
-        None => subscript.clone(),
+    let mut operand = |expr| -> EvalResult<_> {
+        let value = eval_input(context, body, expr)?;
+        let env = context.env();
+        let unaligned =
+            types::is_unaligned(env, value.ty()) && env.is_array(env.referent(value.ty()));
+        Ok((coerce::promotion::operand(context, value, span)?, unaligned))
+    };
+    let (base, base_unaligned) = operand(base)?;
+    let (subscript, subscript_unaligned) = operand(subscript)?;
+    let (pointer, unaligned) = match context.env().pointer_inner(base.ty()) {
+        Some(_) => (base.clone(), base_unaligned),
+        None => (subscript.clone(), subscript_unaligned),
     };
     let element = binary_operands(context, span, HMIRBinaryOp::Add, base, subscript)?;
-    place::dereference(context, element, Some(&pointer), span)
+    let value = place::dereference(context, element, Some((&pointer, unaligned)), span)?;
+    Ok(Evaluation::Ready(value))
 }
 
 pub(crate) fn eval_member(
@@ -90,20 +92,35 @@ pub(crate) fn eval_member(
     span: &TokenRange,
     base: HMIRExprID,
     name: &CHLIdent,
+    indirect: bool,
 ) -> EvalResult<Evaluation<HMIRValue>> {
     let base = eval(context, body, base)?.ready()?;
     let base = coerce::collapse(context, base, span)?;
     let owner = context.env().referent(base.ty());
+    if context.env().pointer_kind(owner) == Some(PointerKind::Ref) {
+        if !indirect {
+            let member = (types::name(context.env(), owner), name.to_string());
+            let error = hmir_error(span, &typecheck::UNKNOWN_MEMBER, member);
+            return Err(error
+                .with_note(
+                    "use '->' to access a member through a reference pointer",
+                    None,
+                )
+                .into());
+        }
+        let base = place::dereference(context, base, None, span)?;
+        return Ok(Evaluation::Ready(member(context, base, name, span, false)?));
+    }
     let opaque = matches!(base.kind(), HMIRValueKind::Immediate(HMIRImmValue::Opaque));
     if context.is_runtime() && types::comptime_only(context.env(), owner) && !opaque {
         let mut child = comptime::child(context);
-        let field = member(&mut child, base, name, span)?;
+        let field = member(&mut child, base, name, span, true)?;
         let value = emit::comptime::storage::contents(&mut child, &field, span)?;
         return Ok(Evaluation::Ready(comptime::converge(
             &mut child, value, span,
         )?));
     }
-    Ok(Evaluation::Ready(member(context, base, name, span)?))
+    Ok(Evaluation::Ready(member(context, base, name, span, true)?))
 }
 
 fn member(
@@ -111,14 +128,16 @@ fn member(
     base: HMIRValue,
     name: &CHLIdent,
     span: &TokenRange,
+    coerce_base: bool,
 ) -> CHLResult<HMIRValue> {
     let opaque = matches!(base.kind(), HMIRValueKind::Immediate(HMIRImmValue::Opaque));
-    let mut value = if opaque {
+    let mut value = if opaque || !coerce_base {
         base
     } else {
         coerce::aggregate(context, base, span)?
     };
     let mut ty = context.env().referent(value.ty());
+    demand::force(context.env_mut(), ty)?;
     let Some(path) = member_path(context.env(), ty, name) else {
         let member = (types::name(context.env(), ty), name.to_string());
         return Err(hmir_error(span, &typecheck::UNKNOWN_MEMBER, member));
@@ -145,11 +164,22 @@ pub(crate) fn field(
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
     let owner = context.env().referent(base.ty());
-    let semantics = context.env().semantics(owner);
-    let qualifiers = HMIRTypeSemantics {
-        constant: semantics.constant,
-        volatile: semantics.volatile,
-        ..Default::default()
+    if matches!(
+        context.env().resolve_kind(owner),
+        HMIRTypeKind::Union { .. }
+    ) && types::contains_nonnull_pointer(context.env(), ty)
+    {
+        expr::require_nonsafe(
+            context,
+            span,
+            "accessing a union field containing a non-null pointer",
+        )?;
+    }
+    let owner_qualifiers = context.env().qualifiers(owner);
+    let qualifiers = HMIRTypeQualifiers {
+        constant: owner_qualifiers.constant,
+        volatile: owner_qualifiers.volatile,
+        restrict: false,
     };
     let ty = types::qualify::specify(context, ty, qualifiers, span);
     let bitfield = match member_fields(context.env(), owner)
@@ -159,15 +189,31 @@ pub(crate) fn field(
         Some(_) => member_layout(context.env_mut(), owner, index, span)?.1,
         None => None,
     };
-    let reference = types::reference(context.env_mut(), ty, bitfield, span);
+    let owner_packed = matches!(
+        context.env().resolve_kind(owner),
+        HMIRTypeKind::Struct { packed: true, .. } | HMIRTypeKind::Union { packed: true, .. }
+    );
+    let base_unaligned = types::is_unaligned(context.env(), base.ty());
+    let maybe_unaligned = base_unaligned
+        || (owner_packed && context.env().alignment(ty).is_none());
+    let unaligned = maybe_unaligned && types::access_alignment(context.env_mut(), ty, span)? > 1;
+    let reference = types::realize(
+        context.env_mut(),
+        HMIRTypeKind::ReferenceTo {
+            inner: ty,
+            bitfield,
+            unaligned,
+        },
+        span,
+    );
     let base = base.clone();
     let projection = match context.env().resolve_kind(owner) {
-        HMIRTypeKind::TaggedUnion { .. } => AggregateIntrinsic::SumVariant {
+        HMIRTypeKind::TaggedUnion { .. } => AggregateOp::SumVariant {
             value: base,
             variant: index,
             sum: owner,
         },
-        _ => AggregateIntrinsic::StructField {
+        _ => AggregateOp::StructField {
             base,
             field: index,
             aggregate: owner,
@@ -193,8 +239,9 @@ pub(crate) fn eval_unpack(
     expr::require_impure(context, span, "@unpack")?;
     let source = (eval(context, body, value))?.ready()?;
     let source_ty = source.ty();
+    demand::force(context.env_mut(), source_ty)?;
     let fields = match context.env().resolve_kind(source_ty) {
-        HMIRTypeKind::Struct { fields } if !context.env().is_reference(source_ty) => fields.clone(),
+        HMIRTypeKind::Struct { fields, .. } if !context.env().is_reference(source_ty) => fields.clone(),
         _ => {
             let mismatch = (
                 "@unpack".into(),
@@ -280,7 +327,7 @@ pub(crate) fn member_fields<'a>(
     ty: HMIRTypeID,
 ) -> &'a [HMIRFieldDef<HMIRTypeID>] {
     match env.resolve_kind(ty) {
-        HMIRTypeKind::Struct { fields } | HMIRTypeKind::Union { fields } => fields,
+        HMIRTypeKind::Struct { fields, .. } | HMIRTypeKind::Union { fields, .. } => fields,
         _ => &[],
     }
 }

@@ -8,7 +8,7 @@ use super::{global, run_file};
 use crate::config::CONFIG_FILE;
 use crate::config::schema::{IncludeSpec, IncludeSpecSource, Mount, MountTarget};
 
-const RESERVED_PACKAGES: &[&str] = &["std"];
+const RESERVED_PACKAGES: &[&str] = &["std", "core", "core_adapter"];
 const GLOB_CHARACTERS: &[char] = &['*', '?', '['];
 
 pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
@@ -54,6 +54,31 @@ pub(super) fn register(lua: &Lua, state: &Shared) -> Result<()> {
     })?;
     global(lua, state, "stdlib", |lua, state, prefix: Value| {
         mount(lua, state, &prefix, MountTarget::Std)
+    })?;
+    global(lua, state, "core_adapter", |lua, state, name: Value| {
+        let name = string(lua, &name, "core_adapter")?;
+        if name.is_empty() {
+            return Err(fail(lua, "core_adapter name cannot be empty"));
+        }
+        let mut state = state.borrow_mut();
+        let package = state.package();
+        if package.core_adapter.is_some() {
+            return Err(fail(lua, "core_adapter is declared more than once"));
+        }
+        package.core_adapter = Some(name);
+        Ok(())
+    })?;
+    global(lua, state, "flags", |lua, state, values: Variadic<Value>| {
+        let mut parsed = Vec::with_capacity(values.len());
+        for value in values {
+            parsed.push(string(lua, &value, "flags")?);
+        }
+        let mut state = state.borrow_mut();
+        let flags = &mut state.package().flags;
+        for flag in parsed {
+            flags.apply(&flag).map_err(|msg| fail(lua, msg))?;
+        }
+        Ok(())
     })?;
     Ok(())
 }

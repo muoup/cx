@@ -1,13 +1,10 @@
-use std::mem;
-
 use chl_hmir::{
     HMIRDefID, HMIRUnitID,
     body::HMIRLocalID,
     expr::HMIRExprID,
-    ty::{aggregate::HMIRTypeSemantics, context::HMIRTypeContext},
+    ty::{aggregate::HMIRTypeQualifiers, context::HMIRTypeContext},
     unit::function::HMIRContract,
 };
-use chl_intrinsics::InternalIntrinsic;
 use chl_log::{
     CHLResult,
     catalogue::{self, typecheck},
@@ -16,10 +13,9 @@ use chl_log::{
 use chl_tokens::TokenRange;
 
 use crate::{
-    emit,
+    emit::{self, op::InternalOp},
     env::function::{
-        ComptimeContext, Expectations, FnContext, LocalLoweringContext, Permission,
-        runtime::RuntimeScope,
+        Expectations, LocalLoweringContext, Permission, runtime::RuntimeScope,
     },
     eval::{
         EvalResult, coerce, eval,
@@ -107,6 +103,9 @@ pub(crate) fn call(
     span: &TokenRange,
     emit: impl FnOnce(&mut LocalLoweringContext) -> EvalResult<Evaluation<HMIRValue>>,
 ) -> EvalResult<Evaluation<HMIRValue>> {
+    if context.is_runtime() && !context.is_emitting() {
+        return emit(context);
+    }
     let function = symbol::function(context.env_mut(), def)?;
     let contract = function.signature().contract();
     if contract.precondition().is_none() && contract.postcondition().is_none() {
@@ -213,30 +212,26 @@ fn condition(
     expression: HMIRExprID,
     span: &TokenRange,
 ) -> CHLResult<HMIRValue> {
-    let state = mem::replace(
-        context.context_mut(),
-        FnContext::Comptime(ComptimeContext::new()),
-    );
-    let evaluation = context.evaluation();
-    let mut child = context.child(None, state, Some(evaluation)).sourced(owner);
     let permission = match contract.is_safe() {
         true => Permission::Safe,
         false => Permission::Nonsafe,
     };
     let expectations = Expectations::new(permission).expecting_pure();
-    let value = child.with_expectations(expectations, |child| {
-        match eval(child, contract.body(), expression) {
-            Ok(Evaluation::Ready(value)) => coerce::condition(child, value, span),
-            Ok(Evaluation::Incomplete(incomplete)) => Err(incomplete.error()),
-            Err(EvalExit::Stop(_)) => {
-                let requirement = ("a contract condition".into(), "a value".into(), None);
-                Err(hmir_error(span, &typecheck::TYPE_REQUIREMENT, requirement))
-            }
-            Err(EvalExit::Diagnostic(error)) => Err(error),
-        }
-    });
-    *context.context_mut() = child.into_context();
-    value
+    context.without_signature(|context| {
+        context.relocated(owner, |context| {
+            context.with_expectations(expectations, |context| {
+                match eval(context, contract.body(), expression) {
+                    Ok(Evaluation::Ready(value)) => coerce::condition(context, value, span),
+                    Ok(Evaluation::Incomplete(incomplete)) => Err(incomplete.error()),
+                    Err(EvalExit::Stop(_)) => {
+                        let requirement = ("a contract condition".into(), "a value".into(), None);
+                        Err(hmir_error(span, &typecheck::TYPE_REQUIREMENT, requirement))
+                    }
+                    Err(EvalExit::Diagnostic(error)) => Err(error),
+                }
+            })
+        })
+    })
 }
 
 fn observe(
@@ -248,7 +243,7 @@ fn observe(
         return Ok(value);
     }
     let storage = coerce::temporary(context, &value, span)?;
-    let constant = HMIRTypeSemantics {
+    let constant = HMIRTypeQualifiers {
         constant: true,
         ..Default::default()
     };
@@ -301,16 +296,16 @@ fn assert(
     message: Option<&str>,
     span: &TokenRange,
 ) -> CHLResult<()> {
-    if message.is_some() && !context.env().settings().assertions() {
+    if message.is_some() && context.env().config.unsafe_flags.no_assert {
         return Ok(());
     }
     let condition = condition.clone();
     let intrinsic = match message {
-        Some(message) => InternalIntrinsic::Assert {
+        Some(message) => InternalOp::Assert {
             condition,
             message: Some(message.into()),
         },
-        None => InternalIntrinsic::Assume { condition },
+        None => InternalOp::Assume { condition },
     };
     let unit = types::unit(context.env_mut());
     emit::intrinsics::internal(context, &intrinsic, unit, span)?;

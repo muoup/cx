@@ -44,6 +44,7 @@ pub(super) fn lower_call(
                             LMIRInstructionKind::Load {
                                 memory: source,
                                 ty: slot.ty.clone(),
+                                volatile: false,
                             },
                             slot.ty.clone(),
                         ));
@@ -105,6 +106,7 @@ pub(super) fn lower_call(
                     memory: address.clone(),
                     value: returned,
                     ty: context.ty(ty),
+                    volatile: false,
                 },
             );
             memory::assign(
@@ -134,6 +136,7 @@ pub(super) fn lower_return(context: &mut FunctionContext<'_, '_>, value: Option<
                 src: source.clone(),
                 size: context.integer(size as i128, LMIRIntegerType::I64),
                 alignment: *alignment,
+                volatile: false,
             },
         );
         memory::void(context, LMIRInstructionKind::Return { value: None });
@@ -166,7 +169,7 @@ fn signature(context: &FunctionContext<'_, '_>, callee: &MIRValue) -> LMIRFuncti
         return context.global.prototypes[name].signature.clone();
     }
     let ty = callee_type(context, callee);
-    classify_signature(callable(context, ty), context.types())
+    classify_signature(callable(context, ty), context.global)
 }
 
 fn parameter_type(context: &FunctionContext<'_, '_>, callee: &MIRValue, index: usize) -> MIRTypeID {

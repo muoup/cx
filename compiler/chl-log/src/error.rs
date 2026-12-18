@@ -7,7 +7,7 @@ use crate::error::note::CHLNote;
 use chl_tokens::TokenRange;
 
 pub fn write_bug_report_notes(f: &mut dyn std::io::Write) -> std::io::Result<()> {
-    writeln!(f, "note: this is a bug in the chl compiler, not in your code")?;
+    writeln!(f, "note: this is a bug in the Chloro compiler, not in your code")?;
     writeln!(
         f,
         "note: please report it at {ISSUE_TRACKER}, including the input that triggered it"
@@ -39,6 +39,7 @@ pub type CHLRawResult<T> = Result<T, CHLRawError>;
 pub type CHLMaybeRawResult<T> = Result<T, CHLErrorMaybeRaw>;
 
 pub mod context;
+pub mod frame;
 pub mod message;
 pub mod note;
 
@@ -46,6 +47,7 @@ pub struct CHLError {
     error: CHLRawError,
     context: CHLErrorContext,
     notes: Vec<CHLNote>,
+    frames: Vec<frame::CHLCallFrame>,
 }
 
 impl CHLError {
@@ -54,6 +56,7 @@ impl CHLError {
             error,
             context,
             notes: Vec::new(),
+            frames: Vec::new(),
         }
     }
 
@@ -70,9 +73,44 @@ impl CHLError {
         self.error.code()
     }
 
+    pub fn with_span(mut self, span: &TokenRange) -> Self {
+        self.context = context::from_token_range(span);
+        self
+    }
+
+    pub fn with_message(mut self, error: CHLRawError) -> Self {
+        self.error = error;
+        self
+    }
+
     pub fn with_note(mut self, message: impl Into<String>, span: Option<&TokenRange>) -> Self {
         self.notes.push(CHLNote::new(message, span));
         self
+    }
+
+    pub fn with_cause(mut self, cause: CHLError) -> Self {
+        self.notes
+            .push(CHLNote::from_context(cause.error.message(), cause.context));
+        self.notes.extend(cause.notes);
+        self.frames.extend(cause.frames);
+        self
+    }
+
+    pub fn with_frame(mut self, frame: frame::CHLCallFrame) -> Self {
+        let Some((file, start, end)) = frame.span.source_bounds() else { return self };
+        if self.frames.last().is_some_and(|inner| inner.span == frame.span)
+            || self.source_span().is_some_and(|primary| {
+                primary.file == file && primary.byte_start == start && primary.byte_end == end
+            })
+        {
+            return self;
+        }
+        self.frames.push(frame);
+        self
+    }
+
+    pub fn frames(&self) -> &[frame::CHLCallFrame] {
+        &self.frames
     }
 
     pub fn notes(&self) -> &[CHLNote] {
@@ -97,6 +135,7 @@ impl CHLError {
         for note in self.notes() {
             note.dump(f)?;
         }
+        frame::dump(&self.frames, f)?;
         if self.is_internal() {
             write_bug_report_notes(f)?;
         }

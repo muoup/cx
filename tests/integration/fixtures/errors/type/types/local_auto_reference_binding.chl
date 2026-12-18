@@ -1,0 +1,6 @@
+/* CHL-ERROR: a reference cannot be used in a local variable declaration */
+int main() {
+    int value = 1;
+    const auto& alias = value;
+    return alias;
+}

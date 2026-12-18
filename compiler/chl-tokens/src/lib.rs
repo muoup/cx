@@ -21,12 +21,6 @@ impl<'a> TokenIter<'a> {
         }
     }
 
-    pub fn next(&mut self) -> Option<&'a Token> {
-        let next = self.slice.get(self.index)?;
-        self.index += 1;
-        Some(next)
-    }
-
     pub fn peek(&self) -> Option<&'a Token> {
         self.slice.get(self.index)
     }
@@ -68,7 +62,7 @@ impl<'a> TokenIter<'a> {
     pub fn goto_statement_end(&mut self) -> Option<()> {
         let mut bracket_stack = 0;
 
-        while let Some(token) = self.next() {
+        for token in self.by_ref() {
             match token.kind {
                 TokenKind::Punctuator(PunctuatorType::OpenBrace) => bracket_stack += 1,
                 TokenKind::Punctuator(PunctuatorType::CloseBrace) => bracket_stack -= 1,
@@ -79,5 +73,15 @@ impl<'a> TokenIter<'a> {
         }
 
         Some(())
+    }
+}
+
+impl<'a> Iterator for TokenIter<'a> {
+    type Item = &'a Token;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let next = self.slice.get(self.index)?;
+        self.index += 1;
+        Some(next)
     }
 }

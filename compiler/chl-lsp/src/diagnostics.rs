@@ -31,10 +31,12 @@ pub fn from_failures(
             Some(span) => source.range(span.byte_start, span.byte_end),
             None => source.line(None),
         };
-        let related_information = (!error.notes().is_empty()).then(|| {
+        let related_information = (!error.notes().is_empty() || !error.frames().is_empty()).then(|| {
+            let frames = error.frames().iter().map(|frame| frame.note()).collect::<Vec<_>>();
             error
                 .notes()
                 .iter()
+                .chain(&frames)
                 .map(|note| DiagnosticRelatedInformation {
                     location: note_location(note, sources).unwrap_or_else(|| Location {
                         uri: uri.clone(),

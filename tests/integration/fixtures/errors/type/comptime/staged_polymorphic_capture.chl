@@ -1,0 +1,4 @@
+/* CHL-ERROR: error[T0017] */
+comptime ^int wrap(^int x) => -emit (x + 1);
+
+int main() => wrap(emit 1);

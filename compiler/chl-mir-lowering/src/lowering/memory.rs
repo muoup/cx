@@ -53,15 +53,12 @@ pub(crate) fn offset(
 }
 
 pub(crate) fn allocate(context: &mut FunctionContext<'_, '_>, ty: MIRTypeID) -> LMIRValue {
-    if context.ty(ty).is_void() {
-        return LMIRValue::NULL;
-    }
     let layout = calculate_type_layout(context.types(), ty);
     temp(
         context,
         LMIRInstructionKind::Allocate {
             ty: context.ty(ty),
-            alignment: layout.alignment() as u8,
+            alignment: layout.alignment() as u32,
         },
         context.pointer(),
     )
@@ -77,6 +74,7 @@ pub(crate) fn store(
     if lowered.is_void() {
         return;
     }
+    let volatile = context.is_volatile(ty);
     if lowered.is_memory_resident() {
         let layout = calculate_type_layout(context.types(), ty);
         void(
@@ -85,7 +83,8 @@ pub(crate) fn store(
                 dest: address,
                 src: value,
                 size: context.integer(layout.size() as i128, LMIRIntegerType::I64),
-                alignment: layout.alignment() as u8,
+                alignment: lowered.alignment(),
+                volatile,
             },
         );
     } else {
@@ -95,6 +94,7 @@ pub(crate) fn store(
                 memory: address,
                 value,
                 ty: lowered,
+                volatile,
             },
         );
     }
@@ -112,11 +112,13 @@ pub(crate) fn load(
     if lowered.is_memory_resident() {
         address
     } else {
+        let volatile = context.is_volatile(ty);
         temp(
             context,
             LMIRInstructionKind::Load {
                 memory: address,
                 ty: lowered.clone(),
+                volatile,
             },
             lowered,
         )

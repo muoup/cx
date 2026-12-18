@@ -1,0 +1,10 @@
+struct nodrop_struct : @nodrop {
+    int value;
+};
+
+comptime void discard(nodrop_struct resource) {}
+
+int main() {
+    discard((nodrop_struct) { .value = 1 });
+    return 0;
+}

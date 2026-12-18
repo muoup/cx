@@ -1,7 +1,10 @@
 use crate::log::error;
 use chl_log::CHLResult;
 
-use chl_pipeline_data::{CompilerBackend, OptimizationLevel, UnsafeFlags};
+use chl_pipeline_data::config::{
+    parse_code_model, parse_reloc_model, CompilationFlags, CoreAdapter, ProfileSettings,
+};
+use chl_pipeline_data::{CompilerBackend, CompilerConfig, OptimizationLevel};
 
 use crate::help::{self, Topic};
 
@@ -39,24 +42,14 @@ pub struct FileArgs {
     pub predefined_macros: Vec<(String, String)>,
     pub output_file: Option<String>,
     pub compile_only: bool,
-    pub backend: CompilerBackend,
-    pub optimization_level: OptimizationLevel,
-    pub unsafe_flags: UnsafeFlags,
-    pub verbose: bool,
-    pub dump: bool,
-    pub require_explicit_return: Option<bool>,
+    pub common: CommonArgs,
 }
 
 #[derive(Debug)]
 pub struct BuildArgs {
     pub targets: Vec<String>,
     pub profile: Option<String>,
-    pub backend: Option<CompilerBackend>,
-    pub optimization_level: Option<OptimizationLevel>,
-    pub unsafe_flags: UnsafeFlags,
-    pub verbose: bool,
-    pub dump: bool,
-    pub require_explicit_return: Option<bool>,
+    pub common: CommonArgs,
 }
 
 #[derive(Debug)]
@@ -66,13 +59,22 @@ pub struct RunArgs {
 }
 
 #[derive(Debug, Default)]
-struct CommonArgs {
-    backend: Option<CompilerBackend>,
-    optimization_level: Option<OptimizationLevel>,
-    unsafe_flags: UnsafeFlags,
-    verbose: bool,
-    dump: bool,
-    require_explicit_return: Option<bool>,
+pub struct CommonArgs {
+    pub settings: ProfileSettings,
+    pub verbose: bool,
+    pub dump: bool,
+    pub core_adapter: Option<CoreAdapter>,
+    pub flags: CompilationFlags,
+}
+
+impl CommonArgs {
+    pub fn compiler(&self) -> CompilerConfig {
+        let backend = self.settings.backend.unwrap_or_else(default_backend);
+        CompilerConfig {
+            flags: self.flags.clone(),
+            ..self.settings.compiler(backend)
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -101,7 +103,10 @@ pub(crate) fn default_backend() -> CompilerBackend {
     }
 }
 
-fn parse_common_flags(args: impl IntoIterator<Item = String>) -> ParsedCommonArgs {
+fn parse_common_flags(
+    args: impl IntoIterator<Item = String>,
+    topic: Topic,
+) -> CHLResult<ParsedCommonArgs> {
     let mut common = CommonArgs::default();
     let mut rest = Vec::new();
     let mut args_iter = args.into_iter();
@@ -115,33 +120,91 @@ fn parse_common_flags(args: impl IntoIterator<Item = String>) -> ParsedCommonArg
             continue;
         }
 
+        if let Some(value) = arg.strip_prefix("--core-adapter=") {
+            common.core_adapter = Some(
+                CoreAdapter::parse_builtin(value).map_err(|msg| error(msg, Some(topic)))?,
+            );
+            continue;
+        }
+        if arg == "--core-adapter" {
+            let value = args_iter.next().ok_or_else(|| {
+                error("option '--core-adapter' requires a value (hosted or bare)", Some(topic))
+            })?;
+            common.core_adapter = Some(
+                CoreAdapter::parse_builtin(&value).map_err(|msg| error(msg, Some(topic)))?,
+            );
+            continue;
+        }
+
+        if CompilationFlags::is_flag(&arg) {
+            common
+                .flags
+                .apply(&arg)
+                .map_err(|msg| error(msg, Some(topic)))?;
+            continue;
+        }
+        if arg == "--code-model" {
+            let value = args_iter.next().ok_or_else(|| {
+                error("option '--code-model' requires a value", Some(topic))
+            })?;
+            common.flags.code_model =
+                Some(parse_code_model(&value).map_err(|msg| error(msg, Some(topic)))?);
+            continue;
+        }
+        if arg == "--reloc-model" {
+            let value = args_iter.next().ok_or_else(|| {
+                error("option '--reloc-model' requires a value", Some(topic))
+            })?;
+            common.flags.reloc_model =
+                Some(parse_reloc_model(&value).map_err(|msg| error(msg, Some(topic)))?);
+            continue;
+        }
+        if arg == "--target-features" {
+            let value = args_iter.next().ok_or_else(|| {
+                error("option '--target-features' requires a value", Some(topic))
+            })?;
+            common
+                .flags
+                .push_target_features(&value)
+                .map_err(|msg| error(msg, Some(topic)))?;
+            continue;
+        }
+
         match arg.as_str() {
             #[cfg(feature = "backend-llvm")]
-            "--backend-llvm" => common.backend = Some(CompilerBackend::LLVM),
-            "--backend-cranelift" => common.backend = Some(CompilerBackend::Cranelift),
-            "-O0" => common.optimization_level = Some(OptimizationLevel::O0),
-            "-O1" => common.optimization_level = Some(OptimizationLevel::O1),
-            "-O2" => common.optimization_level = Some(OptimizationLevel::O2),
-            "-O3" => common.optimization_level = Some(OptimizationLevel::O3),
-            "-Osize" => common.optimization_level = Some(OptimizationLevel::Osize),
-            "-Ofast" => common.optimization_level = Some(OptimizationLevel::Ofast),
+            "--backend-llvm" => common.settings.backend = Some(CompilerBackend::LLVM),
+            "--backend-cranelift" => common.settings.backend = Some(CompilerBackend::Cranelift),
+            "-O0" => common.settings.optimization = Some(OptimizationLevel::O0),
+            "-O1" => common.settings.optimization = Some(OptimizationLevel::O1),
+            "-O2" => common.settings.optimization = Some(OptimizationLevel::O2),
+            "-O3" => common.settings.optimization = Some(OptimizationLevel::O3),
+            "-Osize" => common.settings.optimization = Some(OptimizationLevel::Osize),
+            "-Ofast" => common.settings.optimization = Some(OptimizationLevel::Ofast),
             "--unsafe" => {
-                common.unsafe_flags = UnsafeFlags {
-                    no_assert: true,
-                    no_analysis: true,
-                }
+                common.settings.no_assert = Some(true);
+                common.settings.no_analysis = Some(true);
             }
-            "--unsafe-no-assert" => common.unsafe_flags.no_assert = true,
-            "--unsafe-no-analysis" => common.unsafe_flags.no_analysis = true,
+            "--unsafe-no-assert" => common.settings.no_assert = Some(true),
+            "--unsafe-no-analysis" => common.settings.no_analysis = Some(true),
             "--verbose" => common.verbose = true,
             "--dump" => common.dump = true,
-            "--allow-implicit-return" => common.require_explicit_return = Some(false),
-            "--require-explicit-return" => common.require_explicit_return = Some(true),
+            flag if flag.starts_with("-W") => {
+                let name = &flag[2..];
+                let (name, enabled) = match name.strip_prefix("no-") {
+                    Some(name) => (name, false),
+                    None => (name, true),
+                };
+                common
+                    .settings
+                    .strict_flags
+                    .set(name, enabled)
+                    .map_err(|msg| error(msg, Some(topic)))?;
+            }
             _ => rest.push(arg),
         }
     }
 
-    ParsedCommonArgs { common, rest }
+    Ok(ParsedCommonArgs { common, rest })
 }
 
 pub fn parse_args(args: impl IntoIterator<Item = String>) -> CHLResult<Command> {
@@ -198,7 +261,7 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> CHLResult<Command> 
 }
 
 fn parse_build_args(args: impl IntoIterator<Item = String>, topic: Topic) -> CHLResult<BuildArgs> {
-    let ParsedCommonArgs { common, rest } = parse_common_flags(args);
+    let ParsedCommonArgs { common, rest } = parse_common_flags(args, topic)?;
     let mut targets = Vec::new();
     let mut profile = None;
 
@@ -236,17 +299,12 @@ fn parse_build_args(args: impl IntoIterator<Item = String>, topic: Topic) -> CHL
     Ok(BuildArgs {
         targets,
         profile,
-        backend: common.backend,
-        optimization_level: common.optimization_level,
-        unsafe_flags: common.unsafe_flags,
-        verbose: common.verbose,
-        dump: common.dump,
-        require_explicit_return: common.require_explicit_return,
+        common,
     })
 }
 
 fn parse_file_args(args: impl IntoIterator<Item = String>) -> CHLResult<Command> {
-    let ParsedCommonArgs { common, rest } = parse_common_flags(args);
+    let ParsedCommonArgs { common, rest } = parse_common_flags(args, Topic::File)?;
     let FileSpecificArgs {
         input_files,
         include_dirs,
@@ -285,12 +343,7 @@ fn parse_file_args(args: impl IntoIterator<Item = String>) -> CHLResult<Command>
         predefined_macros,
         output_file,
         compile_only,
-        backend: common.backend.unwrap_or_else(default_backend),
-        optimization_level: common.optimization_level.unwrap_or_default(),
-        unsafe_flags: common.unsafe_flags,
-        verbose: common.verbose,
-        dump: common.dump,
-        require_explicit_return: common.require_explicit_return,
+        common,
     }))
 }
 

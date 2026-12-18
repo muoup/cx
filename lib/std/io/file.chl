@@ -1,4 +1,4 @@
-import std::{optional, collections::string, memory::allocation, panic} as std;
+import std::{optional, collections::string, memory::allocator, memory::allocator::heap, panic} as std;
 
 extern "C":
 
@@ -15,12 +15,12 @@ struct file : @nodrop {
 std::opt(file) file::open(const char* path, const char* mode) {
     FILE* handle = fopen(path, mode);
 
-    return std::opt::if_then(emit handle != NULL, emit (file) { .handle = handle });
+    return std::opt::if_then(emit (handle != NULL), emit (file) { .handle = handle });
 }
 
 void file::close(file this) {
     fclose(this.handle);
-    @leak(this);
+    @ownership.leak(this);
 }
 
 void file::write(file& this, const char* data) {
@@ -56,7 +56,7 @@ std::opt(usize) file::read(file& this, char* buffer, usize buffer_size) {
     return _::some(received);
 }
 
-std::string(.A = A) file::read_to_string(comptime std::allocator A = std::heap_allocator, file& this) {
+std::string(.A = A) file::read_to_string(comptime std::string::allocator_type A = std::string::default_allocator(), file& this) {
     auto text = std::string::new(.A = A);
     int byte;
     while ((byte = fgetc(this.handle)) != EOF) {

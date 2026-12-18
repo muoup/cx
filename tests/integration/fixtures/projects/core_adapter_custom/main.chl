@@ -1,0 +1,7 @@
+void require_positive(int x) where pre: (x > 0) {}
+
+int main() {
+    volatile int n = 0;
+    require_positive(n);
+    return 0;
+}

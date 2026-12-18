@@ -4,19 +4,12 @@ use chl_hmir::{
     ty::{HMIRTypeID, HMIRTypeKind, context::HMIRTypeContext},
 };
 use chl_log::{CHLResult, catalogue::typecheck};
-use chl_mir::{MIRFnPrototype, MIRFnSignature, MIRType, MIRTypeKind};
 use chl_tokens::TokenRange;
-use chl_util::{identifier::CHLIdent, linkage::LinkageMode};
 
 use crate::{
     emit,
-    env::{
-        function::{
-            FnContext, LocalLoweringContext, RuntimeContext,
-            runtime::{Emission, RuntimeScope},
-            scope::Bindings,
-        },
-        resolver::demand,
+    env::function::{
+        FnContext, LocalLoweringContext, RuntimeContext, runtime::RuntimeScope, scope::Bindings,
     },
     log::hmir_error,
     value::{
@@ -50,9 +43,9 @@ pub(crate) fn typed(
     as_is: bool,
     evaluate: impl FnOnce(&mut LocalLoweringContext) -> EvalResult<Evaluation<HMIRValue>>,
 ) -> EvalResult<Evaluation<HMIRTypeID>> {
-    let mut child = detached(context, Emission::Unevaluated, false, span)?;
+    let mut child = detached(context, true, false, span)?;
     let result = match evaluate(&mut child) {
-        Err(EvalExit::Stop(StopReason::Runtime(RuntimeStop::Diverged))) => {
+        Err(EvalExit::Stop(stop)) if matches!(*stop, StopReason::Runtime(RuntimeStop::Diverged)) => {
             return Ok(Evaluation::Ready(types::realize(
                 child.env_mut(),
                 HMIRTypeKind::Unreachable,
@@ -65,7 +58,7 @@ pub(crate) fn typed(
     let result = result.map(&mut child, move |context, value| {
         let referent = context.env().referent(value.ty());
         let ty = match context.env().resolve_kind(referent) {
-            HMIRTypeKind::Type => {
+            HMIRTypeKind::Type(_) => {
                 let value = coerce::promotion::std_rvalue(context, value, &span)?;
                 value::as_type(&value).ok_or_else(|| {
                     hmir_error(
@@ -78,7 +71,6 @@ pub(crate) fn typed(
             _ if as_is => value.ty(),
             _ => referent,
         };
-        demand::prepare(context.env_mut(), ty)?;
         Ok(ty)
     })?;
     Ok(match result {
@@ -91,11 +83,21 @@ pub(crate) fn typed(
 
 pub(crate) fn detached<'parent, 'global, 'hmir>(
     context: &'parent mut LocalLoweringContext<'_, 'global, 'hmir>,
-    emission: Emission,
+    unevaluated: bool,
     deferred: bool,
     span: &TokenRange,
 ) -> CHLResult<LocalLoweringContext<'parent, 'global, 'hmir>> {
     let frozen = comptime::inputs(context).into_iter().collect::<Bindings>();
+    let from_comptime = context.is_comptime() || context.detached_from_comptime();
+    let runtime_captures = match context.context() {
+        FnContext::Comptime(comptime) => comptime
+            .runtime_captures
+            .iter()
+            .filter(|(local, _)| context.get_local(local).is_none())
+            .map(|(&local, value)| (local, value.clone()))
+            .collect::<Vec<_>>(),
+        FnContext::Runtime(_) => Vec::new(),
+    };
     let locals = context
         .visible_locals()
         .into_iter()
@@ -113,21 +115,20 @@ pub(crate) fn detached<'parent, 'global, 'hmir>(
             Ok((local, value, owned))
         })
         .collect::<CHLResult<Vec<_>>>()?;
-    let void = context
-        .env_mut()
-        .module_mut()
-        .intern_type(MIRType::new(MIRTypeKind::Void));
-    let prototype = MIRFnPrototype::new(
-        MIRFnSignature::new(Vec::new(), void, false, false),
-        LinkageMode::Static,
-        CHLIdent::new("__chl_unevaluated"),
-        None,
-    );
-    let mut runtime = RuntimeContext::new(prototype, HMIRPlaceBrand::DETACHED);
-    runtime.set_emission(emission);
+    let mut runtime = RuntimeContext::unevaluated(HMIRPlaceBrand::DETACHED);
+    runtime.set_from_comptime(from_comptime);
     runtime.freeze(frozen.clone());
     let evaluation = context.evaluation();
-    let mut child = context.child(None, FnContext::Runtime(runtime), Some(evaluation));
+    let expectations = match unevaluated {
+        true => context.expectations().unevaluated(),
+        false => context.expectations(),
+    };
+    let mut child = context.child(None, FnContext::Runtime(Box::new(runtime)), Some(evaluation));
+    child.set_expectations(expectations);
+    for (local, value) in runtime_captures {
+        let value = shadow(&mut child, value, span)?;
+        emit::storage::bind_local(&mut child, local, value);
+    }
     for (local, value, owned) in locals {
         let value = match (owned, frozen.get(&local)) {
             (Some(inner), _) => {
@@ -160,15 +161,37 @@ fn shadow(
     let value = match value::into_application(value) {
         Ok(application) => {
             let application = application.try_map(|operand| shadow(context, operand, span))?;
-            return Ok(value::application(ty, application));
+            return Ok(value::application(context.env(), ty, application));
         }
         Err(value) => value,
     };
     match value.kind() {
+        HMIRValueKind::Aggregate(fields) => {
+            let fields = fields
+                .iter()
+                .map(|v| shadow(context, v.clone(), span))
+                .collect::<CHLResult<_>>()?;
+            Ok(HMIRValue::new(ty, HMIRValueKind::Aggregate(fields)))
+        }
+        HMIRValueKind::Union { variant, payload } => {
+            let payload = Box::new(shadow(context, payload.as_ref().clone(), span)?);
+            Ok(HMIRValue::new(
+                ty,
+                HMIRValueKind::Union {
+                    variant: *variant,
+                    payload,
+                },
+            ))
+        }
         HMIRValueKind::Quote(node) => {
             let quote = shadowed(context, node.get(), span)?;
-            Ok(HMIRValue::new(value.ty(), quote.into_kind()))
+            Ok(HMIRValue::new(value.ty(), quote.into_kind(context.env())))
         }
+        HMIRValueKind::Staged(inner) => {
+            let inner = shadow(context, inner.as_ref().clone(), span)?;
+            Ok(HMIRValue::new(value.ty(), HMIRValueKind::Staged(Box::new(inner))))
+        }
+        HMIRValueKind::Immediate(HMIRImmValue::Opaque) => placeholder(context, value.ty(), span),
         HMIRValueKind::Immediate(_) => Ok(value),
         _ => placeholder(context, value.ty(), span),
     }

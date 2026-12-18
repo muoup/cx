@@ -1,0 +1,13 @@
+/* CHL-STDOUT: PANIC: Called `opt::unwrap()` on a `None` value */
+
+import std::optional;
+
+static void test_unwrap_none_panic() {
+    std::optional::opt(int) empty = std::optional::opt(int)::none();
+    move empty |> std::optional::opt::unwrap();
+}
+
+int main() {
+    test_unwrap_none_panic();
+    return 0;
+}

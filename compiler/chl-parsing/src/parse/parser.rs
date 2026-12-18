@@ -1,20 +1,20 @@
 use rustc_hash::FxHashMap;
 
 use chl_hir::ast::{
+    HIR, HIRDefinition, HIRStmt,
     expression::{HIRExprKind, HIRExpression},
     function::{HIRFunctionKind, HIRParameter},
     modifiers::{HIRSymbolNameScheme, LinkageMode},
     types::HIRTypeKind,
-    HIRDefinition, HIRStmt, HIR,
 };
-use chl_log::catalogue::parse::*;
 use chl_log::CHLResult;
+use chl_log::catalogue::parse::*;
 use chl_namespace::lookup::candidates;
 use chl_namespace::module::{ModulePath, NamespacePath, QualifiedName};
 use chl_preparse_data::registry::GlobalPreparseRegistry;
 use chl_preparse_data::symbol_data::PreparseSymbolKind;
 use chl_preparse_data::{NamespaceAliases, PreparseContents, VisibilityMode};
-use chl_tokens::{TokenIter, TokenRange};
+use chl_tokens::{TokenIter, TokenRange, punctuator};
 use chl_util::identifier::CHLIdent;
 
 use crate::log::parse_point_error;
@@ -30,6 +30,7 @@ pub struct ParserData<'a> {
     pub visibility: VisibilityMode,
     pub symbol_naming: HIRSymbolNameScheme,
     pub expr_commas: Vec<bool>,
+    pub(super) block_start: Option<usize>,
     name_scopes: Vec<FxHashMap<CHLIdent, LocalName>>,
     namespace_aliases: NamespaceAliases,
     pub(super) c_function_linkages: FxHashMap<QualifiedName, LinkageMode>,
@@ -66,6 +67,7 @@ impl<'a> ParserData<'a> {
             symbol_naming: HIRSymbolNameScheme::Namespaced,
             include_states: Vec::new(),
             expr_commas: vec![true],
+            block_start: None,
             pp_contents,
             registry,
             name_scopes: vec![FxHashMap::default()],
@@ -82,6 +84,26 @@ impl<'a> ParserData<'a> {
     pub fn back(&mut self) -> &mut Self {
         self.tokens.back();
         self
+    }
+
+    pub(super) fn then_in_block(&self, index: usize) -> bool {
+        self.block_start.is_some_and(|start| {
+            let mut depth = 0;
+            for token in &self.tokens.slice[start..index] {
+                match token.kind {
+                    punctuator!(OpenParen) | punctuator!(OpenBracket) | punctuator!(OpenBrace) => {
+                        depth += 1;
+                    }
+                    punctuator!(CloseParen)
+                    | punctuator!(CloseBracket)
+                    | punctuator!(CloseBrace) => {
+                        depth -= 1;
+                    }
+                    _ => {}
+                }
+            }
+            depth == 0
+        })
     }
 
     pub fn change_comma_mode(&mut self, expr_comma: bool) {
@@ -116,17 +138,22 @@ impl<'a> ParserData<'a> {
     }
 
     pub fn add_stmt(&mut self, stmt: HIRStmt) {
-        self.add_declaration(stmt, false);
+        self.add_declaration(stmt, self.naming(LinkageMode::Standard), false);
     }
 
-    pub(super) fn add_declaration(&mut self, stmt: HIRStmt, overwrite: bool) {
+    pub(super) fn add_declaration(
+        &mut self,
+        stmt: HIRStmt,
+        naming: HIRSymbolNameScheme,
+        overwrite: bool,
+    ) {
         let namespace = self.current_module_namespace();
         self.register_stmt_namespace_aliases(&namespace, &stmt);
         self.ast.definition_stmts.push(HIRDefinition {
-            namespace,
-            stmt,
-            ordered: self.c_mode || self.in_include(),
+            visibility: self.visibility,
+            naming,
             overwrite,
+            stmt,
         })
     }
 
@@ -182,7 +209,7 @@ impl<'a> ParserData<'a> {
 
     pub(super) fn note_parameter(&mut self, parameter: &HIRParameter) {
         if let Some(name) = &parameter.name {
-            let kind = if matches!(parameter.ty.kind, HIRTypeKind::Universe) {
+            let kind = if matches!(parameter.ty.kind, HIRTypeKind::Universe(_)) {
                 LocalName::Type
             } else {
                 LocalName::Value

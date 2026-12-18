@@ -1,7 +1,6 @@
 use chl_hmir::ty::intrinsic::{HMIRFloatWidth, HMIRIntType};
-use chl_intrinsics::FloatBinaryOp;
 
-use crate::emit::comptime::{ScalarFault, int};
+use crate::emit::{comptime::{ScalarFault, int}, op::FloatBinaryOp};
 
 pub fn round(value: f64, width: HMIRFloatWidth) -> f64 {
     match width {
@@ -31,7 +30,7 @@ pub fn arithmetic(op: FloatBinaryOp, lhs: f64, rhs: f64, width: HMIRFloatWidth) 
                 FloatBinaryOp::Sub => lhs - rhs,
                 FloatBinaryOp::Mul => lhs * rhs,
                 FloatBinaryOp::Div => lhs / rhs,
-                _ => unreachable!("'{}' has no floating arithmetic form", op.path()),
+                _ => unreachable!("'{}' has no floating arithmetic form", op.name()),
             }) as f64
         }
         HMIRFloatWidth::F64 => match op {
@@ -39,7 +38,7 @@ pub fn arithmetic(op: FloatBinaryOp, lhs: f64, rhs: f64, width: HMIRFloatWidth) 
             FloatBinaryOp::Sub => lhs - rhs,
             FloatBinaryOp::Mul => lhs * rhs,
             FloatBinaryOp::Div => lhs / rhs,
-            _ => unreachable!("'{}' has no floating arithmetic form", op.path()),
+            _ => unreachable!("'{}' has no floating arithmetic form", op.name()),
         },
     }
 }

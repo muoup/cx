@@ -1,22 +1,30 @@
 use std::mem::{Discriminant, discriminant};
 
-use chl_hmir::ty::{HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRTypeSemantics};
+use chl_hmir::ty::{
+    HMIRNominal, HMIRTypeID, HMIRTypeKind, HMIRUndefined,
+    aggregate::{HMIRTypeQualifiers, HMIRTypeTraits},
+};
 use smallvec::SmallVec;
 
-// The structure of a type, laid out by position so that each kind fills its lists in a fixed shape
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub(super) struct TypeKey {
     kind: Discriminant<HMIRTypeKind>,
-    semantics: HMIRTypeSemantics,
-    types: SmallVec<[HMIRTypeID; 4]>,
+    qualifiers: HMIRTypeQualifiers,
+    traits: HMIRTypeTraits,
+    pub(super) types: SmallVec<[HMIRTypeID; 4]>,
     scalars: SmallVec<[u64; 4]>,
     names: Vec<Option<String>>,
 }
 
-pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey {
+pub(super) fn key(
+    kind: &HMIRTypeKind,
+    qualifiers: HMIRTypeQualifiers,
+    traits: HMIRTypeTraits,
+) -> TypeKey {
     let mut key = TypeKey {
         kind: discriminant(kind),
-        semantics,
+        qualifiers,
+        traits,
         types: SmallVec::new(),
         scalars: SmallVec::new(),
         names: Vec::new(),
@@ -28,16 +36,33 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
             key.scalars.push(int.signed() as u64);
         }
         HMIRTypeKind::Float(float) => key.scalars.push(float.width().bytes() as u64),
-        HMIRTypeKind::PointerTo(inner) | HMIRTypeKind::Staged(inner) => {
-            key.types.push(*inner)
-        }
-        HMIRTypeKind::Nominal { inner, strong_identifier } => {
+        HMIRTypeKind::PointerTo { inner, kind } => {
             key.types.push(*inner);
-            key.scalars.extend(strong_identifier.map(|id| id.0));
+            key.scalars.push(*kind as u64);
         }
-        HMIRTypeKind::Strong { .. } => unreachable!("an unevaluated strong type has no key"),
-        HMIRTypeKind::ReferenceTo { inner, bitfield } => {
+        HMIRTypeKind::Type(mode) => key.scalars.push(*mode as u64),
+        HMIRTypeKind::Staged(inner, independent) => {
             key.types.push(*inner);
+            key.scalars.push(*independent as u64);
+        }
+        HMIRTypeKind::Nominal(nominal) => {
+            key.types.push(*nominal.inner());
+            match nominal {
+                HMIRNominal::Qualified(_) => key.scalars.push(0),
+                HMIRNominal::Strong(_) => key.scalars.push(1),
+                HMIRNominal::Aligned { alignment, .. } => {
+                    key.scalars.push(2);
+                    key.scalars.push(*alignment);
+                }
+            }
+        }
+        HMIRTypeKind::ReferenceTo {
+            inner,
+            bitfield,
+            unaligned,
+        } => {
+            key.types.push(*inner);
+            key.scalars.push(*unaligned as u64);
             if let Some(bitfield) = bitfield {
                 key.scalars.push(bitfield.offset as u64);
                 key.scalars.push(bitfield.width as u64);
@@ -58,13 +83,22 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
             }
             key.types.push(*signature.return_type());
         }
-        HMIRTypeKind::Struct { fields }
-        | HMIRTypeKind::Union { fields }
-        | HMIRTypeKind::TaggedUnion { fields } => {
+        HMIRTypeKind::Struct { fields, packed }
+        | HMIRTypeKind::Union { fields, packed } => {
+            key.scalars.push(*packed as u64);
             for field in fields {
                 key.types.push(*field.ty());
                 key.names.push(field.name().map(|name| name.as_string()));
                 key.scalars.push(field.bit_width().map_or(0, |width| width as u64 + 1));
+                key.scalars.push(field.has_payload() as u64);
+            }
+        }
+        HMIRTypeKind::TaggedUnion { fields } => {
+            for field in fields {
+                key.types.push(*field.ty());
+                key.names.push(field.name().map(|name| name.as_string()));
+                key.scalars.push(field.bit_width().map_or(0, |width| width as u64 + 1));
+                key.scalars.push(field.has_payload() as u64);
             }
         }
         HMIRTypeKind::Undefined(HMIRUndefined::Array { element }) => key.types.push(*element),
@@ -82,7 +116,6 @@ pub(super) fn key(kind: &HMIRTypeKind, semantics: HMIRTypeSemantics) -> TypeKey 
         }
         HMIRTypeKind::Void
         | HMIRTypeKind::Unreachable
-        | HMIRTypeKind::Type
         | HMIRTypeKind::Dependent => {}
     }
     key

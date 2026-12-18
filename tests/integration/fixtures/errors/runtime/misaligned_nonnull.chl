@@ -1,0 +1,16 @@
+/* CHL-ERROR: Cannot convert a misaligned pointer to a non-null pointer */
+struct Packed : @packed {
+    u8 tag;
+    int value;
+};
+
+alignas(4) Packed data;
+
+int nonnull* checked(int* raw) safe {
+    return raw as int nonnull*;
+}
+
+int main() {
+    checked(&data.value);
+    return 0;
+}

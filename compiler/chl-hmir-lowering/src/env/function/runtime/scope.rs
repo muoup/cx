@@ -79,7 +79,6 @@ pub(crate) struct RuntimeScope {
     yields: Option<Vec<(MIRBasicBlockID, HMIRValue)>>,
     yield_type: Option<HMIRTypeID>,
     quote: Option<HMIRBodyID>,
-    sealed: bool,
     places: Vec<HMIRPlaceID>,
 }
 
@@ -91,21 +90,15 @@ impl RuntimeScope {
         }
     }
 
-    // A sealed quote cannot be jumped out of
-    pub(crate) fn quoted(self, body: HMIRBodyID, sealed: bool) -> Self {
+    pub(crate) fn quoted(self, body: HMIRBodyID) -> Self {
         Self {
             quote: Some(body),
-            sealed,
             ..self
         }
     }
 
     pub(crate) fn quote(&self) -> Option<HMIRBodyID> {
         self.quote
-    }
-
-    pub(crate) fn sealed(&self) -> bool {
-        self.sealed
     }
 
     pub(crate) fn deferred(&self) -> bool {

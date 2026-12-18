@@ -234,7 +234,7 @@ impl<'a> TokenAccumulator<'a> {
 
         let text = self.cursor.source()[self.last_consume..up_to].to_string();
         if text.chars().any(|c| !c.is_whitespace()) {
-            let kind = TokenKind::from_str(text);
+            let kind = TokenKind::from(text);
             self.add_token(
                 match self.language_mode {
                     LanguageMode::C => kind.into_c_mode(),

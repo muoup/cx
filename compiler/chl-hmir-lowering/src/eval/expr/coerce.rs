@@ -6,20 +6,22 @@ use chl_hmir::{
     HMIRBinaryOp, HMIRBodyContext, HMIRCoerceMode,
     expr::HMIRExprID,
     ty::{
-        HMIRTypeID, HMIRTypeKind, HMIRUndefined, aggregate::HMIRTypeSemantics,
-        context::HMIRTypeContext, intrinsic::HMIRIntWidth,
+        Contextuality, HMIRTypeID, HMIRTypeKind, HMIRUndefined, PointerKind,
+        aggregate::HMIRTypeQualifiers, context::HMIRTypeContext, intrinsic::HMIRIntWidth,
     },
 };
-use chl_intrinsics::{FloatIntrinsic, IntIntrinsic, InternalIntrinsic, PointerIntrinsic};
 use chl_log::{CHLResult, catalogue::typecheck};
 use chl_tokens::TokenRange;
 
 use crate::{
-    emit::{self, intrinsics},
+    emit::{
+        self, intrinsics,
+        op::{FloatOp, IntOp, InternalOp, PointerOp},
+    },
     env::{HMIREnvironment, function::LocalLoweringContext},
     eval::{
-        EvalResult, arithmetic, eval, eval_expected, eval_type, flow::Evaluation, place, storage,
-        types,
+        EvalResult, arithmetic, eval_expected, eval_type, flow::Evaluation, place, storage,
+        types::{self, alike, conversion_names},
     },
     log::hmir_error,
     value::{self, HMIRValue, HMIRValueKind, immediate::HMIRImmValue},
@@ -54,38 +56,98 @@ pub(crate) fn eval_coerce(
     value: HMIRExprID,
     target: HMIRExprID,
 ) -> EvalResult<Evaluation<HMIRValue>> {
-    if matches!(mode, HMIRCoerceMode::Truthy) {
-        let value = (eval(context, body, value))?.ready()?;
-        return Ok(Evaluation::Ready(condition(context, value, span)?));
-    }
     let target = (eval_type(context, body, target))?.ready()?;
     let value =
         eval_expected(context, body, value, Some(target))?.complete(context, body, Some(target))?;
     Ok(Evaluation::Ready(match mode {
-        HMIRCoerceMode::Implicit => implicit::standard(context, value, target, span)?,
-        HMIRCoerceMode::CCast => explicit::standard(context, value, target, span)?,
-        HMIRCoerceMode::EnumMember => {
-            let Some(number) = value::as_int(&value) else {
-                let subject = ("enum member".into(), "a compile-time integer".into(), None);
-                return Err(hmir_error(span, &typecheck::TYPE_REQUIREMENT, subject).into());
-            };
-            let typed = value::int(context.env(), number, target);
-            if number < 0 && !types::int_type(context.env(), value.ty()).signed() {
-                return Err(
-                    hmir_error(span, &typecheck::ENUM_MEMBER_RANGE, (number as u128).to_string()).into(),
-                );
-            }
-            if value::as_int(&typed) != Some(number) {
-                return Err(
-                    hmir_error(span, &typecheck::ENUM_MEMBER_RANGE, number.to_string()).into(),
-                );
-            }
-            typed
+        HMIRCoerceMode::CCast | HMIRCoerceMode::As => {
+            explicit::standard(context, value, target, span)?
         }
-
-        // REVIEW: This is a temporary solution to allow for the use of explicit casts in the compiler. It should be removed once the compiler is fully implemented.
-        _ => explicit::standard(context, value, target, span)?,
+        _ => narrow_cast(context, mode, value, target, span)?,
     }))
+}
+
+fn narrow_cast(
+    context: &mut LocalLoweringContext,
+    mode: HMIRCoerceMode,
+    value: HMIRValue,
+    target: HMIRTypeID,
+    span: &TokenRange,
+) -> CHLResult<HMIRValue> {
+    let value = promotion::operand(context, value, span)?;
+    let path = mode.path();
+    let expect = |context: &LocalLoweringContext, ty: HMIRTypeID, ok: bool, expected: &str| {
+        if ok {
+            return Ok(());
+        }
+        let subject = format!("'{}' operand of '@{path}'", types::name(context.env(), ty));
+        Err(hmir_error(
+            span,
+            &typecheck::UNEXPECTED_KIND,
+            (subject, expected.into()),
+        ))
+    };
+
+    match mode {
+        HMIRCoerceMode::Int => {
+            expect(context, value.ty(), context.env().is_int(value.ty()), "an integer")?;
+            expect(context, target, context.env().is_int(target), "an integer type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::IntToFloat => {
+            expect(context, value.ty(), context.env().is_int(value.ty()), "an integer")?;
+            expect(context, target, context.env().is_float(target), "a floating type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::FloatToInt => {
+            expect(context, value.ty(), context.env().is_float(value.ty()), "a floating value")?;
+            expect(context, target, context.env().is_int(target), "an integer type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::Float => {
+            expect(context, value.ty(), context.env().is_float(value.ty()), "a floating value")?;
+            expect(context, target, context.env().is_float(target), "a floating type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::IntToPtr => {
+            expect(context, value.ty(), context.env().is_int(value.ty()), "an integer")?;
+            expect(context, target, context.env().is_pointer(target), "a pointer type")?;
+            let raw = types::raw_pointer(context.env_mut(), target, span);
+            let pointer = cast(context, &value, raw, span)?;
+            place::check_pointer(context, &pointer, target, span)?;
+            Ok(pointer.with_ty(target))
+        }
+        HMIRCoerceMode::PtrToInt => {
+            expect(context, value.ty(), context.env().is_pointer(value.ty()), "a pointer")?;
+            expect(context, target, context.env().is_int(target), "an integer type")?;
+            cast(context, &value, target, span)
+        }
+        HMIRCoerceMode::Bitcast => {
+            let env = context.env();
+            let compatible = match (env.resolve_kind(value.ty()), env.resolve_kind(target)) {
+                (
+                    HMIRTypeKind::PointerTo { kind: from, .. },
+                    HMIRTypeKind::PointerTo { kind: to, .. },
+                ) => {
+                    from >= to
+                        && (*to != PointerKind::Ref || alike(env, value.ty(), target, false))
+                }
+                (HMIRTypeKind::Int(from), HMIRTypeKind::Int(to)) => from.width() == to.width(),
+                _ => false,
+            };
+            if !compatible {
+                let subject = format!("'{}' operand of '@{path}'", types::name(env, value.ty()));
+                let expected = format!(
+                    "a pointer or an integer the size of '{}'",
+                    types::name(env, target)
+                );
+                return Err(hmir_error(span, &typecheck::UNEXPECTED_KIND, (subject, expected)));
+            }
+            place::check_pointer(context, &value, target, span)?;
+            intrinsics::internal(context, &InternalOp::Bitcast { value, target }, target, span)
+        }
+        HMIRCoerceMode::CCast | HMIRCoerceMode::As => unreachable!(),
+    }
 }
 
 // Collapses a type T&...& to T&, any non-reference type remains unchanged
@@ -134,30 +196,30 @@ pub(crate) fn cast(
     match (env.resolve_kind(value.ty()), env.resolve_kind(target)) {
         (HMIRTypeKind::Int(from), HMIRTypeKind::Int(_)) => {
             let sign_extend = from.signed() && from.width() != HMIRIntWidth::I1;
-            let cast = IntIntrinsic::Cast { value, target, sign_extend };
+            let cast = IntOp::Cast { value, target, sign_extend };
             intrinsics::int(context, &cast, target, span)
         }
         (HMIRTypeKind::Int(from), HMIRTypeKind::Float(_)) => {
-            let cast = IntIntrinsic::ToFloat { value, target, signed: from.signed() };
+            let cast = IntOp::ToFloat { value, target, signed: from.signed() };
             intrinsics::int(context, &cast, target, span)
         }
-        (HMIRTypeKind::Int(from), HMIRTypeKind::PointerTo(_)) => {
-            let cast = IntIntrinsic::ToPtr { value, sign_extend: from.signed() };
+        (HMIRTypeKind::Int(from), HMIRTypeKind::PointerTo { .. }) => {
+            let cast = IntOp::ToPtr { value, sign_extend: from.signed() };
             intrinsics::int(context, &cast, target, span)
         }
         (HMIRTypeKind::Float(_), HMIRTypeKind::Int(to)) => {
-            let cast = FloatIntrinsic::ToInt { value, target, signed: to.signed() };
+            let cast = FloatOp::ToInt { value, target, signed: to.signed() };
             intrinsics::float(context, &cast, target, span)
         }
         (HMIRTypeKind::Float(_), HMIRTypeKind::Float(_)) => {
-            intrinsics::float(context, &FloatIntrinsic::Cast { value, target }, target, span)
+            intrinsics::float(context, &FloatOp::Cast { value, target }, target, span)
         }
-        (HMIRTypeKind::PointerTo(_), HMIRTypeKind::Int(_)) => {
-            let cast = PointerIntrinsic::ToInt { ptr: value, target };
+        (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::Int(_)) => {
+            let cast = PointerOp::ToInt { ptr: value, target };
             intrinsics::pointer(context, &cast, target, span)
         }
-        (HMIRTypeKind::PointerTo(_), HMIRTypeKind::PointerTo(_)) => {
-            let cast = InternalIntrinsic::Bitcast { value, target };
+        (HMIRTypeKind::PointerTo { .. }, HMIRTypeKind::PointerTo { .. }) => {
+            let cast = InternalOp::Bitcast { value, target };
             intrinsics::internal(context, &cast, target, span)
         }
         _ => unreachable!("conversions are between scalar types"),
@@ -171,7 +233,7 @@ pub(crate) fn aggregate(
     span: &TokenRange
 ) -> CHLResult<HMIRValue> {
     let coerced = match context.env().resolve_kind(value.ty()) {
-        HMIRTypeKind::ReferenceTo { inner, bitfield: _ } => {
+        HMIRTypeKind::ReferenceTo { inner, .. } => {
             let env = context.env();
             match *inner {
                 inner if env.is_reference(inner) => {
@@ -184,9 +246,7 @@ pub(crate) fn aggregate(
             }
         },
 
-        HMIRTypeKind::PointerTo(_) => {
-            place::dereference(context, value, None, span)?
-        },
+        HMIRTypeKind::PointerTo { .. } => place::dereference(context, value, None, span)?,
 
         _ => temporary(context, &value, span)?
     };
@@ -244,7 +304,14 @@ fn truth(
         }
         HMIRTypeKind::Int(_) => value::int(env, 0, ty),
         HMIRTypeKind::Float(_) => value::float(env, 0.0, ty),
-        HMIRTypeKind::PointerTo(_) => HMIRValue::new(ty, HMIRImmValue::Int(0)),
+        HMIRTypeKind::PointerTo {
+            kind: PointerKind::Standard,
+            ..
+        } => HMIRValue::new(ty, HMIRImmValue::Int(0)),
+        HMIRTypeKind::PointerTo { .. } => {
+            let boolean = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
+            return Ok(Coercion::Applied(value::int(context.env(), 1, boolean)));
+        }
         _ => return Ok(Coercion::Unapplied(value)),
     };
     let boolean = types::int(context.env_mut(), HMIRIntWidth::I1, false, span);
@@ -266,50 +333,56 @@ pub(crate) fn pointer(
     span: &TokenRange,
 ) -> HMIRTypeID {
     let env = context.env();
-    let (pointee, other) = match env.is_void(right) {
+    let (pointee, other) = match env.is_void(right) || (env.is_str(left) && is_char(env, right)) {
         true => (right, left),
         false => (left, right),
     };
-    let other = env.semantics(other);
-    let qualifiers = HMIRTypeSemantics {
+    let other = env.qualifiers(other);
+    let qualifiers = HMIRTypeQualifiers {
         constant: other.constant,
         volatile: other.volatile,
-        ..Default::default()
+        restrict: false,
     };
     let pointee = types::qualify::specify(context, pointee, qualifiers, span);
-    types::pointer(context.env_mut(), pointee, span)
+    types::pointer(context.env_mut(), pointee, PointerKind::Standard, span)
 }
 
 fn compatible(env: &HMIREnvironment, lhs: HMIRTypeID, rhs: HMIRTypeID) -> bool {
-    if env.same_type(lhs, rhs) {
-        return true;
-    }
-    if env.strong_identifier(lhs) != env.strong_identifier(rhs)
-        || env.semantics(lhs).move_semantics != env.semantics(rhs).move_semantics
+    if env.strong_id(lhs) != env.strong_id(rhs)
+        || env.traits(lhs).move_semantics != env.traits(rhs).move_semantics
     {
         return false;
     }
-    let pointees = |lhs, rhs| {
-        compatible(env, lhs, rhs)
-            || matches!((env.resolve_kind(lhs), env.resolve_kind(rhs)),
-                (HMIRTypeKind::Str(Some(_)), HMIRTypeKind::Str(None)))
-                && env.semantics(lhs).move_semantics == env.semantics(rhs).move_semantics
-    };
     match (env.resolve_kind(lhs), env.resolve_kind(rhs)) {
-        (HMIRTypeKind::Staged(lhs), HMIRTypeKind::Staged(rhs)) => compatible(env, *lhs, *rhs),
-        (HMIRTypeKind::PointerTo(lhs), HMIRTypeKind::PointerTo(rhs)) => {
-            env.is_void(*lhs) || env.is_void(*rhs) || pointees(*lhs, *rhs)
+        (HMIRTypeKind::Staged(lhs, x), HMIRTypeKind::Staged(rhs, y)) => {
+            x == y && compatible(env, *lhs, *rhs)
         }
+        (
+            HMIRTypeKind::PointerTo {
+                inner: lhs,
+                kind: from,
+            },
+            HMIRTypeKind::PointerTo {
+                inner: rhs,
+                kind: to,
+            },
+        ) => from == to && pointer_pointees(env, *lhs, *rhs, *to),
         (
             HMIRTypeKind::ReferenceTo {
                 inner: lhs,
                 bitfield: lhs_bitfield,
+                unaligned: lhs_unaligned,
             },
             HMIRTypeKind::ReferenceTo {
                 inner: rhs,
                 bitfield: rhs_bitfield,
+                unaligned: rhs_unaligned,
             },
-        ) => lhs_bitfield == rhs_bitfield && pointees(*lhs, *rhs),
+        ) => {
+            lhs_bitfield == rhs_bitfield
+                && (!*lhs_unaligned || *rhs_unaligned)
+                && compatible_pointees(env, *lhs, *rhs)
+        }
         (
             HMIRTypeKind::Array {
                 element: lhs,
@@ -324,15 +397,41 @@ fn compatible(env: &HMIREnvironment, lhs: HMIRTypeID, rhs: HMIRTypeID) -> bool {
             HMIRTypeKind::Undefined(HMIRUndefined::Array { element: lhs }),
             HMIRTypeKind::Undefined(HMIRUndefined::Array { element: rhs }),
         ) => compatible(env, *lhs, *rhs),
-        _ => false,
+        _ => env.same_type(lhs, rhs),
     }
+}
+
+fn pointer_pointees(
+    env: &HMIREnvironment,
+    from: HMIRTypeID,
+    to: HMIRTypeID,
+    kind: PointerKind,
+) -> bool {
+    env.is_void(to)
+        || (kind != PointerKind::Ref && env.is_void(from))
+        || compatible_pointees(env, from, to)
+}
+
+fn compatible_pointees(env: &HMIREnvironment, from: HMIRTypeID, to: HMIRTypeID) -> bool {
+    if [from, to]
+        .into_iter()
+        .filter_map(|ty| env.pointer_kind(ty))
+        .any(|kind| kind != PointerKind::Standard)
+    {
+        return types::alike(env, from, to, false);
+    }
+    compatible(env, from, to)
+        || matches!(
+            (env.resolve_kind(from), env.resolve_kind(to)),
+            (HMIRTypeKind::Str(Some(_)), HMIRTypeKind::Str(None))
+        ) && env.traits(from).move_semantics == env.traits(to).move_semantics
 }
 
 fn qualified(env: &HMIREnvironment, from: HMIRTypeID, to: HMIRTypeID) -> bool {
     let pointee = |ty| env.pointer_inner(ty).or_else(|| env.reference_inner(ty));
     match (pointee(from), pointee(to)) {
         (Some(from), Some(to)) => {
-            let (from, to) = (env.semantics(from), env.semantics(to));
+            let (from, to) = (env.qualifiers(from), env.qualifiers(to));
             (!from.constant || to.constant) && (!from.volatile || to.volatile)
         }
         _ => true,
@@ -352,12 +451,27 @@ fn applied(
 ) -> CHLResult<HMIRValue> {
     match coercion {
         Coercion::Applied(value) => Ok(value),
-        Coercion::Unapplied(_) => {
-            let names = (
-                types::name(context.env(), source),
-                types::name(context.env(), target),
-            );
-            Err(hmir_error(span, &typecheck::INVALID_CONVERSION, names))
+        Coercion::Unapplied(value) => {
+            let env = context.env();
+            let names = conversion_names(env, source, target);
+            let error = hmir_error(span, &typecheck::INVALID_CONVERSION, names);
+            if matches!(
+                env.resolve_kind(target),
+                HMIRTypeKind::Type(Contextuality::Independent | Contextuality::Polymorphic)
+            ) && let Some(ty) = value::as_type(&value)
+                && let HMIRTypeKind::Struct { fields, .. }
+                | HMIRTypeKind::Union { fields, .. }
+                | HMIRTypeKind::TaggedUnion { fields } = env.resolve_kind(ty)
+                && let Some(field) = fields.iter().find(|field| types::contextual(env, *field.ty()))
+                && let Some(name) = field.name()
+            {
+                let ty = types::name(env, *field.ty());
+                let note = format!(
+                    "field '{name}' has contextual type '{ty}', so the enclosing type requires '+type'"
+                );
+                return Err(error.with_note(note, None));
+            }
+            Err(error)
         }
     }
 }

@@ -1,3 +1,0 @@
-int calls_noreturn(fn* stop() _Noreturn -> void) {
-    stop();
-}

@@ -1,0 +1,64 @@
+/* CHL-STDOUT: unreachable 1 */
+/* CHL-STDOUT-NEXT: lvalue_cond 50 11 3 70 */
+/* CHL-STDOUT-NEXT: lvalue_match 9 2 40 */
+
+#include <stdio.h>
+import std::optional;
+
+unreachable todo_halt() {
+    while (1) {}
+}
+
+static int choose_reachable(int condition) {
+    return condition ? 1 : todo_halt();
+}
+
+static void test_unreachable_bottom() {
+    if (0) {
+        int value = todo_halt();
+        printf("dead %d\n", value);
+    }
+    printf("unreachable %d\n", choose_reachable(1));
+}
+
+static int& pass_ref(int& value) { return value; }
+
+static void test_lvalue_conditional() {
+    int x = 1;
+    int y = 2;
+    int condition = 1;
+    (condition ? x : y) = 5;
+    auto selected = &(condition ? pass_ref(x) : pass_ref(y));
+    *selected = 50;
+    long wide = 3;
+    auto mixed = condition ? y : wide;
+    mixed = 70;
+    (x, y) = 9;
+    auto last = &(x, y);
+    *last = 11;
+    printf("lvalue_cond %d %d %ld %ld\n", x, y, wide, mixed);
+}
+
+static void test_lvalue_match() {
+    int x = 1;
+    int y = 2;
+    std::optional::opt(int) flag = std::optional::opt(int)::some(1);
+    auto selected = &(match (flag) {
+        some(_) => x,
+        none() => y,
+    });
+    *selected = 9;
+    auto copied = match (flag) {
+        some(auto value) => value,
+        none() => y,
+    };
+    copied = 40;
+    printf("lvalue_match %d %d %d\n", x, y, copied);
+}
+
+int main() {
+    test_unreachable_bottom();
+    test_lvalue_conditional();
+    test_lvalue_match();
+    return 0;
+}

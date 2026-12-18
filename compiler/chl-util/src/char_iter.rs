@@ -24,19 +24,6 @@ impl CharIter<'_> {
         }
     }
 
-    pub fn next(&mut self) -> Option<char> {
-        if self.peek() == Some('\n') {
-            self.line += 1;
-        }
-
-        if let Some(c) = self.peek() {
-            self.current_iter += 1;
-            Some(c)
-        } else {
-            None
-        }
-    }
-
     pub fn skip_whitespace(&mut self) {
         while let Some(c) = self.peek() {
             if c.is_whitespace() {
@@ -112,5 +99,19 @@ impl CharIter<'_> {
             .as_bytes()
             .get(self.current_iter + 1)
             .is_some_and(condition)
+    }
+}
+
+impl Iterator for CharIter<'_> {
+    type Item = char;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.peek() == Some('\n') {
+            self.line += 1;
+        }
+
+        let c = self.peek()?;
+        self.current_iter += 1;
+        Some(c)
     }
 }

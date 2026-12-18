@@ -1,0 +1,110 @@
+/* CHL-STDOUT: adopt_copy 20 30 */
+/* CHL-STDOUT-NEXT: adopt_local 9 */
+/* CHL-STDOUT-NEXT: adopt_snapshot 7 3 */
+/* CHL-STDOUT-NEXT: adopt_place 41 41 */
+/* CHL-STDOUT-NEXT: adopt_ref_slot 6 */
+/* CHL-STDOUT-NEXT: adopt_ref_val 9 */
+/* CHL-STDOUT-NEXT: adopt_mem 7 */
+
+#include <stdio.h>
+#include <stdlib.h>
+
+struct int_pair {
+    int left;
+    int right;
+};
+
+struct nodrop_struct : @nodrop {
+    int data;
+};
+
+static void test_adopt_assignment_copy() {
+    int_pair* ptr = malloc(sizeof(int_pair));
+    *ptr = (int_pair) { .left = 1, .right = 2 };
+
+    int_pair alias = @unsafe(@ownership.adopt(*ptr));
+    alias.right = 20;
+    int v1 = (*ptr).right;
+
+    auto reference = &*ptr;
+    int_pair through = @unsafe(@ownership.adopt(*reference));
+    through.right = 30;
+    int v2 = (*ptr).right;
+
+    free(ptr);
+    printf("adopt_copy %d %d\n", v1, v2);
+}
+
+static void test_adopt_local_wrapped() {
+    int source = 7;
+    int alias = @ownership.adopt(@unsafe(source));
+    alias = 9;
+    printf("adopt_local %d\n", source);
+}
+
+static void test_adopt_move_snapshot() {
+    int original = 3;
+    int adopted = @unsafe(@ownership.adopt(original));
+    int moved = move adopted;
+    original = 7;
+    printf("adopt_snapshot %d %d\n", original, moved);
+}
+
+static int consume_nodrop(nodrop_struct value) {
+    int d = value.data;
+    @ownership.leak(value);
+    return d;
+}
+
+static void test_adopt_place_alias() {
+    nodrop_struct* ptr = malloc(sizeof(nodrop_struct));
+    ptr->data = 7;
+
+    nodrop_struct value = @unsafe(@ownership.adopt(*ptr));
+    value.data = 41;
+    int v1 = (*ptr).data;
+    int v2 = consume_nodrop(move value);
+    free(ptr);
+    printf("adopt_place %d %d\n", v1, v2);
+}
+
+struct slot_holder {
+    int ref* reference;
+};
+
+static void test_adopt_reference_slot() {
+    int value = 1;
+    slot_holder holder = { .reference = &value };
+    slot_holder* pointer = &holder;
+    int ref* adopted = @unsafe(@ownership.adopt(pointer->reference));
+    *adopted = 6;
+    printf("adopt_ref_slot %d\n", value);
+}
+
+static void test_adopt_reference_value() {
+    int x = 7;
+    auto r = &x;
+    int alias = @unsafe(@ownership.adopt(*r));
+    alias = 9;
+    printf("adopt_ref_val %d\n", x);
+}
+
+static void test_adopt_memory_place() {
+    nodrop_struct* ptr = malloc(sizeof(nodrop_struct));
+    ptr->data = 7;
+    nodrop_struct value = @unsafe(@ownership.adopt(*ptr));
+    int v = consume_nodrop(move value);
+    free(ptr);
+    printf("adopt_mem %d\n", v);
+}
+
+int main() {
+    test_adopt_assignment_copy();
+    test_adopt_local_wrapped();
+    test_adopt_move_snapshot();
+    test_adopt_place_alias();
+    test_adopt_reference_slot();
+    test_adopt_reference_value();
+    test_adopt_memory_place();
+    return 0;
+}

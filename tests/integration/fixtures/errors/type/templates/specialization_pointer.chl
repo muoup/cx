@@ -1,0 +1,12 @@
+int inner(comptime type T, int x) {
+    return x.missing;
+}
+
+int main() {
+    auto cb : fn*(int) -> int = inner(int);
+    return cb(1);
+}
+
+/* CHL-ERROR: error[T0003] */
+/* CHL-ERROR: note: while specializing 'inner(T = int)' */
+/* CHL-ERROR: specialization_pointer.chl:6:5 */

@@ -1,0 +1,195 @@
+/* CHL-STDOUT: sum_type Hello, World! 0 42 3.140000 Hello, World! 1 2.000000 c */
+/* CHL-STDOUT-NEXT: ctors circle 0 3 0.00 | empty 2 0 0.00 | alias 1 0 2.50 | stored 0 7 0.00 | stored-empty 2 0 0.00 | designated 1 0 1.50 | coerced 1 0 10.00 | calls 2 | maybe 0 1 5 | id 1 1 1 0 */
+/* CHL-STDOUT-NEXT: unit_payload 1 1 1 */
+/* CHL-STDOUT-NEXT: tag_tests runtime 1 0 0 | indirect 1 1 | qualified 1 0 1 | once 1 1 | globals 1 1 1 | generated 1 0 1 0 | imported 1 1 1 0 2 */
+/* CHL-STDOUT-NEXT: void_variant 1 */
+
+#include <stdio.h>
+#include <string.h>
+import std::optional;
+
+enum union output_value {
+    integer :: int,
+    fp      :: double,
+    string  :: const char*,
+    data    :: struct { int a; double b; char c; },
+    error
+};
+
+static output_value generate_output(int i) {
+    switch (i) {
+        case 0: return output_value::integer(42);
+        case 1: return output_value::fp(3.14);
+        case 2: return output_value::string("Hello, World!");
+        case 3: return output_value::data({ 1, 2.0, 'c' });
+        default: break;
+    }
+    return output_value::error();
+}
+
+static void test_sum_type() {
+    output_value out1 = generate_output(0);
+    output_value out2 = generate_output(1);
+    output_value out3 = generate_output(2);
+    output_value out4 = generate_output(3);
+
+    const char* ext3 = (out3 is string(auto s)) ? s : "none";
+    int ext2_is_str = (out2 is string(auto s2)) ? 1 : 0;
+
+    int v1 = match (out1) { integer(auto i) => i, _ => 0 };
+    double v2 = match (out2) { fp(auto d) => d, _ => 0.0 };
+    const char* v3 = match (out3) { string(auto s) => s, _ => "" };
+    int da = 0;
+    double db = 0.0;
+    char dc = '?';
+    match (out4) {
+        data(auto d) => .{ da = d.a; db = d.b; dc = d.c; },
+        _ => (),
+    }
+    printf("sum_type %s %d %d %f %s %d %f %c\n", ext3, ext2_is_str, v1, v2, v3, da, db, dc);
+}
+
+enum union shape {
+    circle :: int,
+    square :: double,
+    empty
+};
+
+typedef shape figure;
+
+enum union maybe_int {
+    none,
+    some :: int
+};
+
+int ctor_calls = 0;
+
+static int next_ctor_val() {
+    ctor_calls++;
+    return ctor_calls * 10;
+}
+
+static void format_shape(const char* label, shape value) {
+    unsigned char* bytes = (unsigned char*)&value;
+    int integer;
+    double real;
+    memcpy(&integer, bytes, sizeof(integer));
+    memcpy(&real, bytes, sizeof(real));
+    printf("%s %d %d %.2f | ", label, bytes[8], integer, real);
+}
+
+static int maybe_tag(maybe_int value) {
+    unsigned char* bytes = (unsigned char*)&value;
+    return bytes[4];
+}
+
+static void test_variant_constructors() {
+    printf("ctors ");
+    format_shape("circle", shape::circle(3));
+    format_shape("empty", shape::empty());
+    figure alias = figure::square(2.5);
+    format_shape("alias", alias);
+
+    shape (*make)(int) = shape::circle;
+    format_shape("stored", make(7));
+    shape (*vacant)() = shape::empty;
+    format_shape("stored-empty", vacant());
+
+    shape designated = { .square = 1.5 };
+    format_shape("designated", designated);
+
+    format_shape("coerced", shape::square(next_ctor_val()));
+    shape (*real)(double) = shape::square;
+    shape once = real(next_ctor_val());
+    printf("calls %d | ", ctor_calls);
+
+    maybe_int none = maybe_int::none();
+    maybe_int some = maybe_int::some(5);
+    unsigned char* bytes = (unsigned char*)&some;
+    int payload;
+    memcpy(&payload, bytes, sizeof(payload));
+    printf("maybe %d %d %d | ", maybe_tag(none), maybe_tag(some), payload);
+
+    printf("id %d %d %d %d\n",
+        shape::circle == shape::circle,
+        make == figure::circle,
+        vacant == shape::empty,
+        (void*)shape::circle == (void*)shape::square);
+}
+
+std::optional::opt(T) pack_unit(comptime type T, T var) => _::some(move var);
+static void tick_count(int& count) { count += 1; }
+
+static void test_unit_variant_payload() {
+    int count = 0;
+    auto present = pack_unit(void, tick_count(count));
+    std::optional::opt(void) absent = _::none();
+    printf("unit_payload %d %d %d\n", count, present is some(auto unit), absent is none());
+}
+
+comptime type maybe(comptime type T) => enum union { nothing, just :: T };
+comptime type some(type T) = T;
+typedef maybe(int) int_maybe;
+typedef std::optional::opt(int) opt_int;
+
+int tag_test_calls = 0;
+
+static shape make_shape(int which) {
+    tag_test_calls++;
+    if (which == 0) return shape::empty();
+    return shape::circle(which);
+}
+
+shape global_shape = shape::square(4);
+comptime shape frozen_shape = shape::circle(1);
+shape zeroed_shape;
+
+static void test_variant_tag_tests() {
+    shape s = shape::circle(3);
+    auto r = &s;
+    shape* p = &s;
+    int once_empty = make_shape(0) is empty();
+    int once_calls = tag_test_calls;
+
+    maybe(int) m = maybe(int)::just(5);
+    int_maybe n = int_maybe::nothing();
+
+    opt_int o = opt_int::some(7);
+    std::optional::opt(int) e = std::optional::opt(int)::none();
+    std::optional::opt(int)::some(tag_test_calls++);
+
+    printf("tag_tests runtime %d %d %d | indirect %d %d | qualified %d %d %d | once %d %d | globals %d %d %d | generated %d %d %d %d | imported %d %d %d %d %d\n",
+        s is circle(_), s is square(_), s is empty(),
+        (*r) is circle(_), (*p) is circle(_),
+        s is figure::circle(_), s is shape::empty(), (*r) is figure::circle(_),
+        once_empty, once_calls,
+        global_shape is square(_), frozen_shape is circle(_), zeroed_shape is circle(_),
+        m is just(_), m is maybe(int)::nothing(), n is int_maybe::nothing(), n is maybe(int)::just(_),
+        o is some(_), o is std::optional::opt(some(int))::some(_), e is opt_int::none(), e is some(_), tag_test_calls);
+}
+
+typedef void nothing_type;
+
+enum union void_maybe {
+    none,
+    empty :: nothing_type,
+    some :: int
+};
+
+static int inspect_void_maybe(void_maybe* slot) {
+    return slot == (void_maybe*)0;
+}
+
+static void test_void_variants() {
+    void_maybe* slot = (void_maybe*)0;
+    printf("void_variant %d\n", inspect_void_maybe(slot));
+}
+
+int main() {
+    test_sum_type();
+    test_variant_constructors();
+    test_unit_variant_payload();
+    test_variant_tag_tests();
+    test_void_variants();
+    return 0;
+}
