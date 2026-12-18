@@ -284,16 +284,9 @@ fn parse_declaration(data: &mut ParserData) -> CHLResult<HIRExpression> {
                 }
             }
 
-            let mut noreturn = specifiers.noreturn;
-            let mut section = specifiers.section.clone();
-            let mut trailing_alignments = Vec::new();
-            super::types::parse_trailing_decl_attrs(
-                data,
-                &mut noreturn,
-                &mut section,
-                &mut trailing_alignments,
-            )?;
-            let ty = super::types::apply_alignments(ty, &trailing_alignments);
+            let trailing = super::types::parse_trailing_decl_attrs(data)?;
+            let section = trailing.section.or_else(|| specifiers.section.clone());
+            let ty = super::types::apply_alignments(ty, &trailing.alignments);
             if section.is_some() && specifiers.linkage != LinkageMode::Static {
                 let range = data.token_range(start_index, data.tokens.index);
                 return crate::log::parse_underline_error(
