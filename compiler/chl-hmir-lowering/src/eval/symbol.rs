@@ -74,8 +74,7 @@ pub(crate) fn complete(env: &mut HMIREnvironment, def: HMIRDefID, ty: HMIRTypeID
         .remove(&base)
         .map(|entry| entry.recorded);
     result?;
-    #[cfg(debug_assertions)]
-    if let Some(recorded) = recorded {
+    if cfg!(debug_assertions) && let Some(recorded) = recorded {
         let span = env.resolve_type_id(ty).decl_span().clone();
         types::verify_symbolic_layout(env, ty, recorded, &span)?;
     }
